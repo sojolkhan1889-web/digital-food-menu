@@ -228,8 +228,8 @@ export const enrichCampaigns = (store, restaurantsMap = new Map()) => {
 };
 
 // 2. Fetch full Super Admin Digital Marketing Dashboard state (Live database, zero dummy data)
-export const fetchDigitalMarketingOverview = async (restaurantsList = []) => {
-  const store = await loadDigitalMarketingStore();
+export const fetchDigitalMarketingOverview = async (restaurantsList = [], forceRefresh = false) => {
+  const store = await loadDigitalMarketingStore(forceRefresh);
   const restaurantsMap = new Map();
   (restaurantsList || []).forEach(r => restaurantsMap.set(String(r.id), r));
 
