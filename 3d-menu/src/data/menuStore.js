@@ -1354,6 +1354,34 @@ export const fetchAllPlatformOffers = async () => {
   }
 };
 
+// --- Fetch Active Featured Sliders for a Single Restaurant (Digital Marketing Selector) ---
+export const getRestaurantFeaturedSlidersFromStore = async (restaurantId) => {
+  const targetId = String(restaurantId || '');
+  if (!targetId) return [];
+  try {
+    const [slidersRes, foodsRes] = await Promise.all([
+      safeQuery(supabase.from('featured_sliders').select('*').eq('restaurant_id', targetId).order('display_order', { ascending: true })),
+      safeQuery(supabase.from('food_items').select('id, restaurant_id, title, price, old_price, image').eq('restaurant_id', targetId))
+    ]);
+
+    const sliders = Array.isArray(slidersRes.data) ? slidersRes.data : [];
+    const foods = Array.isArray(foodsRes.data) ? foodsRes.data : [];
+
+    return sliders
+      .filter(sl => sl.is_active !== false)
+      .map(sl => {
+        const linkedFood =
+          foods.find(f => String(f.id) === String(sl.food_id)) ||
+          foods.find(f => String(f.title || '').toLowerCase() === String(sl.food_title || sl.title || '').toLowerCase()) ||
+          initialFoods.find(f => String(f.id) === String(sl.food_id) || f.title === sl.food_title);
+        return parseFeaturedSliderRow(sl, linkedFood);
+      });
+  } catch (err) {
+    console.warn('Error loading restaurant featured sliders:', err);
+    return [];
+  }
+};
+
 // --- In-Memory Cache for Supabase Egress Protection ---
 const remoteDataCache = new Map();
 const CACHE_TTL_MS = 25000; // 25 seconds throttle for repeat views

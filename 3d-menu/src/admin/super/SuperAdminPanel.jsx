@@ -9,7 +9,8 @@ import {
   ShoppingBag, AlertCircle, Clock3, ChevronLeft, Search, X, Download,
   Plus, LogOut, ShieldCheck, ClipboardCheck, PackageOpen, RefreshCw,
   ExternalLink, QrCode, CheckCircle2, TrendingUp, Check, Trash2, Box,
-  CreditCard, CheckSquare, DollarSign, Layers, Copy, LayoutGrid, PauseCircle
+  CreditCard, CheckSquare, DollarSign, Layers, Copy, LayoutGrid, PauseCircle,
+  Megaphone
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import './superAdminStyles.css';
@@ -47,6 +48,7 @@ import { generateLiveSettlementCycles, computeSettlementSummary } from './digita
 import RevenueOverviewView from './RevenueOverviewView';
 import RestaurantDuesView from './RestaurantDuesView';
 import PaymentTransactionsView from './PaymentTransactionsView';
+import DigitalMarketingView from './DigitalMarketingView';
 import { fetchSuperAdminDGMMetrics, fetchDGMBillingLedger } from '../../data/dgmSessionStore';
 import { isSameCalendarDay } from '../../data/menuStore';
 import { supabase } from '../../lib/supabaseClient';
@@ -60,6 +62,7 @@ const NAV = [
   { name: 'Design & Themes', icon: Paintbrush, routes: ['Theme Library', 'Festival Campaigns'] },
   { name: 'Media & 3D Library', icon: ImageIcon, routes: ['Food Photos', '3D Models', 'Media Library'] },
   { name: 'Reports & Analytics', icon: ChartNoAxesCombined, routes: ['Menu Engagement', 'Business Reports'] },
+  { name: 'Digital Marketing', icon: Megaphone, routes: [] },
   { name: 'Support Center', icon: Headset, routes: [] },
   { name: 'Users & Roles', icon: Users, routes: ['Admins', 'Roles & Permissions'] },
   { name: 'Platform Settings', icon: Settings, routes: ['Service Fee Rules', 'Security & Audit Logs', 'System Configuration'] },
@@ -936,6 +939,11 @@ export default function SuperAdminPanel({ onLogout, onGoToCustomerMenu, onGoToRe
                   setDigitalBillsPreset({ statusFilter: status, cycleId });
                   setCurrent('Digital Bills');
                 }}
+                onShowToast={showToast}
+              />
+            ) : current === 'Digital Marketing' ? (
+              <DigitalMarketingView
+                restaurants={restaurants}
                 onShowToast={showToast}
               />
             ) : current === 'Support Center' ? (

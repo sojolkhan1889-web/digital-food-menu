@@ -89,7 +89,6 @@ import {
   saveStoredFeaturedSliders,
   syncSliderToSupabase,
   deleteSliderFromSupabase,
-  fetchAllPlatformOffers,
   getRestaurantProfile,
   saveRestaurantProfile,
   saveStoredRestaurantProfile,
@@ -123,8 +122,14 @@ import {
   confirmFineDineTableSession,
   handleNonFineDineDeviceVisit,
   confirmNonFineDineSession,
-  updateDgmSessionOrderAmount
+  updateDgmSessionOrderAmount,
+  getOrCreateVisitorToken
 } from './data/dgmSessionStore';
+import {
+  getEligibleMoreOffers,
+  recordAdImpression,
+  recordAdClick
+} from './admin/super/digitalMarketingService';
 import RestaurantHeader from './components/RestaurantHeader';
 import LanguageSelectionModal from './components/LanguageSelectionModal';
 import {
@@ -252,6 +257,52 @@ export const parseSafeTableNumber = (str) => {
   }
   return null;
 };
+
+/**
+ * Offer card wrapper inside More Offers modal.
+ * Enforces Developer Guide Impression Rule: >=50% visible on screen for at least 1 continuous second.
+ */
+function MoreOffersCardItem({ isSponsored, campaignId, offer, scrollContainerRef, onValidImpression, onClick, className, children }) {
+  const cardRef = useRef(null);
+
+  useEffect(() => {
+    if (!isSponsored || !campaignId || !offer?.id || !cardRef.current) return;
+    let timerId = null;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const entry = entries[0];
+        if (!entry) return;
+        if (entry.isIntersecting && entry.intersectionRatio >= 0.5) {
+          if (!timerId) {
+            timerId = setTimeout(() => {
+              onValidImpression(campaignId, offer);
+            }, 1000);
+          }
+        } else if (timerId) {
+          clearTimeout(timerId);
+          timerId = null;
+        }
+      },
+      {
+        root: scrollContainerRef?.current || null,
+        threshold: 0.5
+      }
+    );
+
+    observer.observe(cardRef.current);
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      observer.disconnect();
+    };
+  }, [isSponsored, campaignId, offer?.id, scrollContainerRef, onValidImpression]);
+
+  return (
+    <div ref={cardRef} onClick={onClick} className={className}>
+      {children}
+    </div>
+  );
+}
 
 export default function App() {
   // Master Admin Dynamic Configuration State
@@ -1558,13 +1609,39 @@ export default function App() {
     return `/${String(rawSlug).replace(/^\/+/, '')}`;
   };
 
+  const modalImpressionRecordedRef = useRef(new Set());
+  const moreOffersSessionIdRef = useRef('');
+
+  const handleValidSponsoredImpression = async (campaignId, offer) => {
+    if (!campaignId || !offer?.id) return;
+    const dedupKey = `${campaignId}:${offer.id}`;
+    if (modalImpressionRecordedRef.current.has(dedupKey)) return;
+    modalImpressionRecordedRef.current.add(dedupKey);
+    try {
+      await recordAdImpression({
+        campaignId,
+        offerId: offer.id,
+        offerTitle: offer.title,
+        sourceRestaurantId: currentRestoId,
+        sourceRestaurantName: restaurantProfile?.name || activeRestaurant?.name || currentRestoId,
+        visitorToken: getOrCreateVisitorToken(),
+        modalSessionId: moreOffersSessionIdRef.current || 'default'
+      });
+    } catch {}
+  };
+
   const handleOpenMoreOffers = async () => {
+    moreOffersSessionIdRef.current = `ms_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+    modalImpressionRecordedRef.current.clear();
     setIsMoreOffersOpen(true);
     if (platformOfferGroups.length === 0) {
       setIsLoadingPlatformOffers(true);
     }
     try {
-      const groups = await fetchAllPlatformOffers();
+      const groups = await getEligibleMoreOffers(
+        currentRestoId,
+        restaurantProfile?.currency || activeRestaurant?.currency || '৳'
+      );
       if (Array.isArray(groups)) {
         setPlatformOfferGroups(groups);
       }
@@ -1601,7 +1678,20 @@ export default function App() {
     }
   };
 
-  const handleVisitRestaurantPrimaryMenu = (resto) => {
+  const handleVisitRestaurantPrimaryMenu = async (resto, campaignId = null, sampleOffer = null) => {
+    if (campaignId) {
+      await Promise.race([
+        recordAdClick({
+          campaignId,
+          offerId: sampleOffer?.id || null,
+          offerTitle: sampleOffer?.title || '',
+          sourceRestaurantId: currentRestoId,
+          sourceRestaurantName: restaurantProfile?.name || activeRestaurant?.name || currentRestoId,
+          actionType: 'view_menu'
+        }),
+        new Promise(r => setTimeout(r, 350))
+      ]).catch(() => {});
+    }
     try {
       if (String(resto?.id) !== String(currentRestoId)) {
         saveMoreOffersOriginForCrossNav();
@@ -1617,8 +1707,21 @@ export default function App() {
     }
   };
 
-  const handleExplorePlatformOffer = (resto, offer) => {
+  const handleExplorePlatformOffer = async (resto, offer, campaignId = null) => {
     if (!offer) return;
+    if (campaignId) {
+      await Promise.race([
+        recordAdClick({
+          campaignId,
+          offerId: offer.id,
+          offerTitle: offer.title,
+          sourceRestaurantId: currentRestoId,
+          sourceRestaurantName: restaurantProfile?.name || activeRestaurant?.name || currentRestoId,
+          actionType: 'explore_offer'
+        }),
+        new Promise(r => setTimeout(r, 350))
+      ]).catch(() => {});
+    }
     if (String(resto?.id) === String(currentRestoId)) {
       setIsMoreOffersOpen(false);
       selectOfferFromCarousel(offer);
@@ -5776,9 +5879,9 @@ export default function App() {
                   </p>
                 </div>
               ) : (
-                platformOfferGroups.map(({ restaurant: rMeta, offers: rOffers }) => (
+                platformOfferGroups.map(({ campaignId, isSponsored, restaurant: rMeta, offers: rOffers }) => (
                   <div
-                    key={rMeta.id}
+                    key={`${isSponsored ? 'ad_' + campaignId : 'org'}_${rMeta.id}`}
                     className="rounded-[24px] bg-white/[0.03] border border-white/15 p-3.5 sm:p-4 space-y-3 shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
                   >
                     {/* Restaurant Card Header */}
@@ -5799,16 +5902,30 @@ export default function App() {
                           <h4 className="text-white font-extrabold text-base sm:text-lg leading-tight truncate">
                             {rMeta.name}
                           </h4>
-                          <div className="flex items-center gap-1.5 text-xs text-slate-300 mt-0.5">
-                            <Sparkles className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
-                            <span className="font-medium truncate">{t('special_offers', customerLanguage)}</span>
-                          </div>
+                          {isSponsored ? (
+                            <div className="mt-0.5 space-y-0.5">
+                              <div className="flex items-center gap-1.5 text-xs leading-tight">
+                                <Sparkles className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
+                                <span className="text-[#F59E0B] font-bold">
+                                  {t('sponsored_label', customerLanguage)}
+                                </span>
+                              </div>
+                              <div className="text-xs text-slate-300 font-medium leading-tight">
+                                {t('special_offers', customerLanguage)}
+                              </div>
+                            </div>
+                          ) : (
+                            <div className="flex items-center gap-1.5 text-xs text-slate-300 mt-0.5">
+                              <Sparkles className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
+                              <span className="font-medium">{t('special_offers', customerLanguage)}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
 
                       <button
                         type="button"
-                        onClick={() => handleVisitRestaurantPrimaryMenu(rMeta)}
+                        onClick={() => handleVisitRestaurantPrimaryMenu(rMeta, isSponsored ? campaignId : null, rOffers[0])}
                         className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#F59E0B]/70 bg-[#F59E0B]/[0.06] hover:bg-[#F59E0B]/20 active:scale-95 text-[#F59E0B] text-xs font-bold transition-all cursor-pointer shrink-0"
                       >
                         <span>{t('view_menu', customerLanguage)}</span>
@@ -5819,9 +5936,14 @@ export default function App() {
                     {/* Stacked Offer Cards for This Restaurant */}
                     <div className="space-y-2.5">
                       {rOffers.map((offer) => (
-                        <div
-                          key={`${rMeta.id}_${offer.id}`}
-                          onClick={() => handleExplorePlatformOffer(rMeta, offer)}
+                        <MoreOffersCardItem
+                          key={`${isSponsored ? 'ad_' + campaignId : 'org'}_${rMeta.id}_${offer.id}`}
+                          isSponsored={Boolean(isSponsored)}
+                          campaignId={campaignId}
+                          offer={offer}
+                          scrollContainerRef={moreOffersScrollContainerRef}
+                          onValidImpression={handleValidSponsoredImpression}
+                          onClick={() => handleExplorePlatformOffer(rMeta, offer, isSponsored ? campaignId : null)}
                           className="relative overflow-hidden rounded-2xl border border-[#F59E0B]/55 hover:border-[#F59E0B] bg-gradient-to-r from-[#17110b] via-[#120d08] to-[#1e140b] min-h-[126px] p-3.5 sm:p-4 flex items-center justify-between gap-3 cursor-pointer group transition-all shadow-md"
                         >
                           {offer.bgImage && (
@@ -5857,7 +5979,7 @@ export default function App() {
                             <div
                               onClick={(e) => {
                                 e.stopPropagation();
-                                handleExplorePlatformOffer(rMeta, offer);
+                                handleExplorePlatformOffer(rMeta, offer, isSponsored ? campaignId : null);
                               }}
                               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F59E0B] hover:bg-[#d97706] active:scale-95 text-black font-black text-xs shadow-md transition-all cursor-pointer w-fit"
                             >
@@ -5878,7 +6000,7 @@ export default function App() {
                               />
                             </div>
                           )}
-                        </div>
+                        </MoreOffersCardItem>
                       ))}
                     </div>
                   </div>
