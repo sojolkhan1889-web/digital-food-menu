@@ -1911,9 +1911,9 @@ export default function RestaurantPanel({
           </div>
         )}
 
-        {/* 3-State Platform Fee Settlement Banners (Pending / Overdue / After Submit Payment) */}
-        {/* Automatically vanishes once Super Admin verifies payment & balance clears */}
-        {activeTab !== 'settlement' && settlementLifecycle.reminderMode === 'verification_pending' && (
+        {/* Per-Cycle Platform Fee Settlement Banners (Pending above Overdue + Verification Pending) */}
+        {/* Each cycle banner renders independently and vanishes once submitted/verified by Super Admin */}
+        {activeTab !== 'settlement' && settlementLifecycle.pendingVerificationTotal > 0 && (
           <div className="mx-4 sm:mx-6 mt-3 px-4 sm:px-6 py-3.5 rounded-[12px] bg-gradient-to-r from-[#1D63D0] via-[#1352B8] to-[#0B3C91] text-white shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
             <div className="flex items-center gap-3.5 min-w-0">
               <div className="w-11 h-11 rounded-[10px] bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
@@ -1955,93 +1955,109 @@ export default function RestaurantPanel({
           </div>
         )}
 
-        {activeTab !== 'settlement' && settlementLifecycle.reminderMode === 'overdue' && (
-          <div className="mx-4 sm:mx-6 mt-3 px-4 sm:px-6 py-3.5 rounded-[12px] bg-gradient-to-r from-[#C81E1E] via-[#B91C1C] to-[#991B1B] text-white shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-[10px] bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
-                <AlertTriangle className="w-6 h-6 text-white" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-base sm:text-[18px] font-extrabold tracking-tight leading-snug">
-                  Platform fee payment overdue
+        {activeTab !== 'settlement' && settlementLifecycle.pendingCycles
+          .filter(c => c.submittableRemaining > 0)
+          .map(cycle => (
+            <div
+              key={`pending_banner_${cycle.id}`}
+              className="mx-4 sm:mx-6 mt-3 px-4 sm:px-6 py-3.5 rounded-[12px] bg-gradient-to-r from-[#FACC15] via-[#FBBF24] to-[#F59E0B] text-[#0F172A] shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-[10px] bg-black/10 flex items-center justify-center shrink-0">
+                  <Clock className="w-6 h-6 text-[#0F172A]" />
                 </div>
-                <div className="text-xs sm:text-[13px] text-red-100 mt-0.5 flex items-center flex-wrap gap-2">
-                  <span>Due {formatDhakaDate(settlementLifecycle.primaryCycle?.paymentDueDate)} ·</span>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold">
-                    {settlementLifecycle.maxDaysOverdue} day{settlementLifecycle.maxDaysOverdue === 1 ? '' : 's'} overdue
-                  </span>
-                </div>
-                {settlementLifecycle.anyRejected && (
-                  <div className="mt-1 text-[11.5px] font-semibold text-amber-200">
-                    Previous submission rejected ({settlementLifecycle.anyRejected.transactionRef}): {settlementLifecycle.anyRejected.rejectionReason}
+                <div className="min-w-0">
+                  <div className="text-base sm:text-[18px] font-extrabold tracking-tight leading-snug text-[#0F172A]">
+                    Platform fee payment pending
                   </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between lg:justify-end gap-5 sm:gap-6 shrink-0">
-              <div className="hidden lg:block h-10 w-px bg-white/25" />
-              <div>
-                <div className="text-[11px] font-semibold text-red-100">Outstanding amount</div>
-                <div className="text-xl sm:text-2xl font-extrabold font-mono leading-tight">
-                  ৳{settlementLifecycle.overdueTotal.toFixed(2)}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsSettlementModalOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-white hover:bg-slate-100 text-[#0F172A] text-xs sm:text-sm font-bold shadow-sm cursor-pointer transition-colors shrink-0"
-              >
-                <span>Settle Due</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
-            </div>
-          </div>
-        )}
-
-        {activeTab !== 'settlement' && settlementLifecycle.reminderMode === 'pending' && (
-          <div className="mx-4 sm:mx-6 mt-3 px-4 sm:px-6 py-3.5 rounded-[12px] bg-gradient-to-r from-[#FACC15] via-[#FBBF24] to-[#F59E0B] text-[#0F172A] shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="flex items-center gap-3.5 min-w-0">
-              <div className="w-11 h-11 rounded-[10px] bg-black/10 flex items-center justify-center shrink-0">
-                <Clock className="w-6 h-6 text-[#0F172A]" />
-              </div>
-              <div className="min-w-0">
-                <div className="text-base sm:text-[18px] font-extrabold tracking-tight leading-snug text-[#0F172A]">
-                  Platform fee payment pending
-                </div>
-                <div className="text-xs sm:text-[13px] text-[#0F172A]/85 mt-0.5 flex items-center flex-wrap gap-2">
-                  <span>Please settle your platform fee within 3 days.</span>
-                  <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-[#0F172A]/45 bg-black/5 text-[#0F172A] text-[11px] font-bold">
-                    {settlementLifecycle.graceDaysRemaining} day{settlementLifecycle.graceDaysRemaining === 1 ? '' : 's'} remaining
-                  </span>
-                </div>
-                {settlementLifecycle.anyRejected && (
-                  <div className="mt-1 text-[11.5px] font-bold text-[#991B1B]">
-                    Previous submission rejected ({settlementLifecycle.anyRejected.transactionRef}): {settlementLifecycle.anyRejected.rejectionReason}
+                  <div className="text-xs sm:text-[13px] text-[#0F172A]/85 mt-0.5 flex items-center flex-wrap gap-2">
+                    <span>{cycle.periodLabel ? `${cycle.periodLabel} · ` : ''}Due {formatDhakaDate(cycle.paymentDueDate)} ·</span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-[#0F172A]/45 bg-black/5 text-[#0F172A] text-[11px] font-bold">
+                      {cycle.graceDaysRemaining} day{cycle.graceDaysRemaining === 1 ? '' : 's'} remaining
+                    </span>
                   </div>
-                )}
-              </div>
-            </div>
-
-            <div className="flex items-center justify-between lg:justify-end gap-5 sm:gap-6 shrink-0">
-              <div className="hidden lg:block h-10 w-px bg-black/15" />
-              <div>
-                <div className="text-[11px] font-semibold text-[#0F172A]/80">Outstanding amount</div>
-                <div className="text-xl sm:text-2xl font-extrabold font-mono leading-tight text-[#0F172A]">
-                  ৳{settlementLifecycle.pendingTotal.toFixed(2)}
+                  {cycle.latestRejectedTxn && (
+                    <div className="mt-1 text-[11.5px] font-bold text-[#991B1B]">
+                      Previous submission rejected ({cycle.latestRejectedTxn.transactionRef}): {cycle.latestRejectedTxn.rejectionReason}
+                    </div>
+                  )}
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsSettlementModalOpen(true)}
-                className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#0B1324] hover:bg-[#17233D] text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer transition-colors shrink-0"
-              >
-                <span>Settle Due</span>
-                <ArrowRight className="w-4 h-4" />
-              </button>
+
+              <div className="flex items-center justify-between lg:justify-end gap-5 sm:gap-6 shrink-0">
+                <div className="hidden lg:block h-10 w-px bg-black/15" />
+                <div>
+                  <div className="text-[11px] font-semibold text-[#0F172A]/80">Outstanding amount</div>
+                  <div className="text-xl sm:text-2xl font-extrabold font-mono leading-tight text-[#0F172A]">
+                    ৳{cycle.submittableRemaining.toFixed(2)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSettlementCycleId(cycle.id);
+                    setIsSettlementModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-[#0B1324] hover:bg-[#17233D] text-white text-xs sm:text-sm font-bold shadow-sm cursor-pointer transition-colors shrink-0"
+                >
+                  <span>Settle Due</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-          </div>
-        )}
+          ))}
+
+        {activeTab !== 'settlement' && settlementLifecycle.overdueCycles
+          .filter(c => c.submittableRemaining > 0)
+          .map(cycle => (
+            <div
+              key={`overdue_banner_${cycle.id}`}
+              className="mx-4 sm:mx-6 mt-3 px-4 sm:px-6 py-3.5 rounded-[12px] bg-gradient-to-r from-[#C81E1E] via-[#B91C1C] to-[#991B1B] text-white shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-4"
+            >
+              <div className="flex items-center gap-3.5 min-w-0">
+                <div className="w-11 h-11 rounded-[10px] bg-white/15 border border-white/20 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-6 h-6 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-base sm:text-[18px] font-extrabold tracking-tight leading-snug">
+                    Platform fee payment overdue
+                  </div>
+                  <div className="text-xs sm:text-[13px] text-red-100 mt-0.5 flex items-center flex-wrap gap-2">
+                    <span>{cycle.periodLabel ? `${cycle.periodLabel} · ` : ''}Due {formatDhakaDate(cycle.paymentDueDate)} ·</span>
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-white/20 text-white text-[11px] font-bold">
+                      {cycle.daysOverdue} day{cycle.daysOverdue === 1 ? '' : 's'} overdue
+                    </span>
+                  </div>
+                  {cycle.latestRejectedTxn && (
+                    <div className="mt-1 text-[11.5px] font-semibold text-amber-200">
+                      Previous submission rejected ({cycle.latestRejectedTxn.transactionRef}): {cycle.latestRejectedTxn.rejectionReason}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between lg:justify-end gap-5 sm:gap-6 shrink-0">
+                <div className="hidden lg:block h-10 w-px bg-white/25" />
+                <div>
+                  <div className="text-[11px] font-semibold text-red-100">Outstanding amount</div>
+                  <div className="text-xl sm:text-2xl font-extrabold font-mono leading-tight">
+                    ৳{cycle.submittableRemaining.toFixed(2)}
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSelectedSettlementCycleId(cycle.id);
+                    setIsSettlementModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-2 px-5 py-2.5 rounded-[10px] bg-white hover:bg-slate-100 text-[#0F172A] text-xs sm:text-sm font-bold shadow-sm cursor-pointer transition-colors shrink-0"
+                >
+                  <span>Settle Due</span>
+                  <ArrowRight className="w-4 h-4" />
+                </button>
+              </div>
+            </div>
+          ))}
 
         {/* Dynamic Section Content with Full Native Scrolling */}
         <main className={`p-4 sm:p-6 flex-1 space-y-6 w-full mx-auto pb-16 ${

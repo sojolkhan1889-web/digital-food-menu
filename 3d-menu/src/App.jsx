@@ -3048,32 +3048,14 @@ export default function App() {
       };
     }
 
-    // If not in verified Table QR mode (e.g. Primary QR / generic browse), do not prompt waiter confirmation
-    if (!isTableMode) {
-      if (autoConfirmTimerRef.current) {
-        clearTimeout(autoConfirmTimerRef.current);
-        autoConfirmTimerRef.current = null;
-      }
-      pendingUnconfirmedItemRef.current = null;
-      setIsDetailSheetOpen(false);
-      return;
-    }
-
-    setIsDetailSheetOpen(false);
-    setAutoConfirmSource('customization');
-
-    // Cancel existing timer if any
+    // Closing the customization sheet never triggers the waiter confirmation popup;
+    // the popup ONLY triggers when closing 'Your Order List' in Table QR mode.
     if (autoConfirmTimerRef.current) {
       clearTimeout(autoConfirmTimerRef.current);
+      autoConfirmTimerRef.current = null;
     }
-
-    // Immediately show mandatory order confirmation popup right upon exiting customization (200ms)
-    // Customer won't have time to navigate anywhere else before answering
-    if (isDgmOrderPopupActive && !isFineDineConfirmed && !isDirectOrderManagementEnabled) {
-      autoConfirmTimerRef.current = setTimeout(() => {
-        setIsAutoConfirmPopupOpen(true);
-      }, 200);
-    }
+    pendingUnconfirmedItemRef.current = null;
+    setIsDetailSheetOpen(false);
   };
 
   // When customer clicks "Confirm Your Order" inside Order List (Order Management Premium Feature)
@@ -3201,7 +3183,7 @@ export default function App() {
       return;
     }
     if (!isDirectOrderManagementEnabled) {
-      if (!isDgmOrderPopupActive || isFineDineConfirmed) {
+      if (!isTableMode || isFineDineConfirmed) {
         if (autoConfirmTimerRef.current) {
           clearTimeout(autoConfirmTimerRef.current);
           autoConfirmTimerRef.current = null;
@@ -4793,7 +4775,7 @@ export default function App() {
       {/* Matches reference screenshot media_1794458766645_e708b220.jpg */}
       {/* Table QR mode only: hidden for Primary QR generic browse mode */}
       {/* ======================================================== */}
-      {isAutoConfirmPopupOpen && isDgmOrderPopupActive && !isFineDineConfirmed && !isDirectOrderManagementEnabled && (
+      {isAutoConfirmPopupOpen && isTableMode && !isFineDineConfirmed && !isDirectOrderManagementEnabled && (
         <div
           className="fixed inset-0 z-[75] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-[fadeIn_0.2s_ease-out] select-none"
         >
@@ -5176,8 +5158,8 @@ export default function App() {
                     </div>
                   </div>
 
-                  {/* 3. Direct Order Management (Confirm Your Order) OR Waiter Confirmation Card */}
-                  {isDirectOrderManagementEnabled ? (
+                  {/* 3. Table QR Only: Direct Order Management (Confirm Your Order) OR Waiter Confirmation Card */}
+                  {isTableMode && isDirectOrderManagementEnabled ? (
                     directPlacedOrder ? (
                       <div className="space-y-3 pt-1">
                         {/* Green Confirmation Banner */}
@@ -5293,7 +5275,7 @@ export default function App() {
                         </button>
                       </div>
                     )
-                  ) : isDgmOrderPopupActive && !isFineDineConfirmed ? (
+                  ) : isTableMode && !isFineDineConfirmed ? (
                     <div className="p-4 sm:p-5 rounded-2xl bg-[#121826]/95 border border-white/10 space-y-3.5 shadow-md">
                       <div className="flex items-start gap-3.5">
                         <div className="w-11 h-11 rounded-2xl bg-amber-500/20 border border-amber-500/30 flex items-center justify-center text-amber-500 shrink-0 shadow-[0_0_15px_rgba(245,158,11,0.2)]">
@@ -5336,7 +5318,7 @@ export default function App() {
                         </button>
                       </div>
                     </div>
-                  ) : isDgmOrderPopupActive && isFineDineConfirmed ? (
+                  ) : isTableMode && isFineDineConfirmed ? (
                     <div className="p-4 sm:p-5 rounded-2xl bg-emerald-950/40 border border-emerald-500/30 space-y-3 shadow-md">
                       <div className="flex items-center gap-2.5 text-emerald-400 font-bold text-sm sm:text-base">
                         <CheckCircle2 className="w-5 h-5 text-emerald-400 shrink-0" />

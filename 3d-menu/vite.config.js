@@ -9,5 +9,13 @@ export default defineConfig({
     tailwindcss(),
     mediaUploadPlugin(),
   ],
+  server: {
+    watch: {
+      awaitWriteFinish: {
+        stabilityThreshold: 150,
+        pollInterval: 50,
+      },
+    },
+  },
 })
 
