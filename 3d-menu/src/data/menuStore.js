@@ -1197,6 +1197,163 @@ const safeQuery = async (promise) => {
   }
 };
 
+// --- Shared Featured Slider Parser ---
+const parseFeaturedSliderRow = (sl, fallbackFood = null) => {
+  let parsedImage = sl.image;
+  let parsedBgImage = null;
+  let parsedIncludedType = 'list';
+  let parsedIncludedHeading = 'Combo includes';
+  let parsedIncludedHeadingNative = null;
+  let parsedIncludedItems = [];
+  let parsedIncludedItemsNative = null;
+  let parsedBadgeNative = null;
+  let parsedTitleNative = null;
+  let parsedSubtitleNative = null;
+  let parsedAutoNotification = false;
+
+  if (typeof sl.image === 'string' && sl.image.startsWith('{"')) {
+    try {
+      const parsed = JSON.parse(sl.image);
+      parsedImage = parsed.cutout || sl.image;
+      parsedBgImage = parsed.bg || null;
+      parsedIncludedType = parsed.includedType || 'list';
+      parsedIncludedHeading = parsed.includedHeading || 'Combo includes';
+      parsedIncludedHeadingNative = parsed.includedHeading_native || parsed.includedHeading_bn || null;
+      parsedIncludedItems = Array.isArray(parsed.includedItems) ? parsed.includedItems : [];
+      parsedIncludedItemsNative = Array.isArray(parsed.includedItems_native) ? parsed.includedItems_native : (Array.isArray(parsed.includedItems_bn) ? parsed.includedItems_bn : null);
+      parsedBadgeNative = parsed.badge_native || parsed.badge_bn || null;
+      parsedTitleNative = parsed.title_native || parsed.title_bn || null;
+      parsedSubtitleNative = parsed.subtitle_native || parsed.subtitle_bn || null;
+      parsedAutoNotification = Boolean(parsed.autoNotification);
+    } catch (e) {}
+  }
+
+  if (parsedIncludedItems.length === 0 && sl.subtitle) {
+    const lines = sl.subtitle
+      .split(/\n|\+/)
+      .map(s => s.trim().replace(/^[-•*]\s*/, ''))
+      .filter(Boolean);
+    if (lines.length > 0) {
+      parsedIncludedItems = lines;
+    }
+  }
+
+  const offerPrice = Number(sl.price || fallbackFood?.price || 0);
+  const rawOld = Number(fallbackFood?.old_price || fallbackFood?.oldPrice || 0);
+  const rawMenuPrice = Number(fallbackFood?.price || 0);
+  const oldPrice = rawOld > offerPrice ? rawOld : (rawMenuPrice > offerPrice ? rawMenuPrice : undefined);
+
+  return {
+    id: sl.id,
+    restaurantId: sl.restaurant_id,
+    badge: sl.badge,
+    badge_native: parsedBadgeNative || sl.badge_native || sl.badge_bn,
+    badge_bn: parsedBadgeNative || sl.badge_bn || sl.badge_native,
+    title: sl.title,
+    title_native: parsedTitleNative || sl.title_native || sl.title_bn,
+    title_bn: parsedTitleNative || sl.title_bn || sl.title_native,
+    subtitle: sl.subtitle,
+    subtitle_native: parsedSubtitleNative || sl.subtitle_native || sl.subtitle_bn,
+    subtitle_bn: parsedSubtitleNative || sl.subtitle_bn || sl.subtitle_native,
+    includedType: parsedIncludedType,
+    includedHeading: parsedIncludedHeading,
+    includedHeading_native: parsedIncludedHeadingNative,
+    includedHeading_bn: parsedIncludedHeadingNative,
+    includedItems: parsedIncludedItems,
+    includedItems_native: parsedIncludedItemsNative,
+    includedItems_bn: parsedIncludedItemsNative,
+    foodId: sl.food_id,
+    foodTitle: sl.food_title,
+    price: offerPrice,
+    oldPrice,
+    image: resolveFoodImage(parsedImage, fallbackFood),
+    bgImage: parsedBgImage,
+    isPng: sl.is_png,
+    isActive: sl.is_active,
+    autoNotification: parsedAutoNotification,
+    displayOrder: sl.display_order
+  };
+};
+
+// --- Fetch All Active Registered Restaurants & Their Live Offers (Platform-wide) ---
+export const fetchAllPlatformOffers = async () => {
+  try {
+    const [restosRes, settingsRes, slidersRes, foodsRes] = await Promise.all([
+      safeQuery(supabase.from('restaurants').select('id, name, slug, status, currency, logo, display_id').order('display_id', { ascending: true, nullsFirst: false })),
+      safeQuery(supabase.from('restaurant_settings').select('id, restaurant_id, name, logo, currency')),
+      safeQuery(supabase.from('featured_sliders').select('*').order('display_order', { ascending: true })),
+      safeQuery(supabase.from('food_items').select('id, restaurant_id, title, price, old_price, image'))
+    ]);
+
+    const restos = Array.isArray(restosRes.data) ? restosRes.data : [];
+    const settingsList = Array.isArray(settingsRes.data) ? settingsRes.data : [];
+    const sliders = Array.isArray(slidersRes.data) ? slidersRes.data : [];
+    const foods = Array.isArray(foodsRes.data) ? foodsRes.data : [];
+
+    // Index restaurant settings by restaurant_id
+    const settingsByResto = new Map();
+    settingsList.forEach(s => {
+      const rId = s.restaurant_id || (s.id ? String(s.id).replace(/^set_/, '') : '');
+      if (rId) settingsByResto.set(String(rId), s);
+    });
+
+    // Index food items by restaurant_id for fallback image and strikethrough original price lookup
+    const foodsByResto = new Map();
+    foods.forEach(f => {
+      const rId = String(f.restaurant_id || '');
+      if (!rId) return;
+      if (!foodsByResto.has(rId)) foodsByResto.set(rId, []);
+      foodsByResto.get(rId).push(f);
+    });
+
+    // Group active sliders by restaurant_id
+    const slidersByResto = new Map();
+    sliders.forEach(sl => {
+      if (sl.is_active === false) return;
+      const rId = String(sl.restaurant_id || '');
+      if (!rId) return;
+      const rFoods = foodsByResto.get(rId) || [];
+      const linkedFood =
+        rFoods.find(f => String(f.id) === String(sl.food_id)) ||
+        rFoods.find(f => String(f.title || '').toLowerCase() === String(sl.food_title || sl.title || '').toLowerCase()) ||
+        initialFoods.find(f => String(f.id) === String(sl.food_id) || f.title === sl.food_title);
+      const parsedOffer = parseFeaturedSliderRow(sl, linkedFood);
+      if (!slidersByResto.has(rId)) slidersByResto.set(rId, []);
+      slidersByResto.get(rId).push(parsedOffer);
+    });
+
+    const groups = [];
+    restos.forEach(r => {
+      const statusLower = String(r.status || 'active').toLowerCase();
+      if (statusLower === 'suspended' || statusLower === 'inactive') return;
+
+      const rId = String(r.id);
+      const offers = slidersByResto.get(rId) || [];
+      if (offers.length === 0) return;
+
+      const settings = settingsByResto.get(rId);
+      const nameSlug = r.name ? String(r.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+      const fallbackSlug = rId === 'resto_002' ? 'hungry-bite' : rId === 'resto_003' ? 'spice-lounge' : rId === 'resto_001' ? '3d-dine' : (nameSlug || rId);
+
+      groups.push({
+        restaurant: {
+          id: rId,
+          name: settings?.name || r.name || 'Restaurant',
+          slug: r.slug || fallbackSlug,
+          logo: settings?.logo || r.logo || '/monkey_bhai_logo.png',
+          currency: settings?.currency || r.currency || '৳'
+        },
+        offers
+      });
+    });
+
+    return groups;
+  } catch (err) {
+    console.warn('Error fetching all platform offers:', err);
+    return [];
+  }
+};
+
 // --- In-Memory Cache for Supabase Egress Protection ---
 const remoteDataCache = new Map();
 const CACHE_TTL_MS = 25000; // 25 seconds throttle for repeat views
@@ -1321,73 +1478,7 @@ export const fetchRemoteData = async (restaurantId = 'resto_001', options = { in
     if (slidersRes.data && slidersRes.data.length > 0) {
       remoteSliders = slidersRes.data.map(sl => {
         const fallbackFood = initialFoods.find(f => String(f.id) === String(sl.food_id) || f.title === sl.food_title);
-        let parsedImage = sl.image;
-        let parsedBgImage = null;
-        let parsedIncludedType = 'list';
-        let parsedIncludedHeading = 'Combo includes';
-        let parsedIncludedHeadingNative = null;
-        let parsedIncludedItems = [];
-        let parsedIncludedItemsNative = null;
-        let parsedBadgeNative = null;
-        let parsedTitleNative = null;
-        let parsedSubtitleNative = null;
-        let parsedAutoNotification = false;
-
-        if (typeof sl.image === 'string' && sl.image.startsWith('{"')) {
-          try {
-            const parsed = JSON.parse(sl.image);
-            parsedImage = parsed.cutout || sl.image;
-            parsedBgImage = parsed.bg || null;
-            parsedIncludedType = parsed.includedType || 'list';
-            parsedIncludedHeading = parsed.includedHeading || 'Combo includes';
-            parsedIncludedHeadingNative = parsed.includedHeading_native || parsed.includedHeading_bn || null;
-            parsedIncludedItems = Array.isArray(parsed.includedItems) ? parsed.includedItems : [];
-            parsedIncludedItemsNative = Array.isArray(parsed.includedItems_native) ? parsed.includedItems_native : (Array.isArray(parsed.includedItems_bn) ? parsed.includedItems_bn : null);
-            parsedBadgeNative = parsed.badge_native || parsed.badge_bn || null;
-            parsedTitleNative = parsed.title_native || parsed.title_bn || null;
-            parsedSubtitleNative = parsed.subtitle_native || parsed.subtitle_bn || null;
-            parsedAutoNotification = Boolean(parsed.autoNotification);
-          } catch (e) {}
-        }
-
-        if (parsedIncludedItems.length === 0 && sl.subtitle) {
-          const lines = sl.subtitle
-            .split(/\n|\+/)
-            .map(s => s.trim().replace(/^[-•*]\s*/, ''))
-            .filter(Boolean);
-          if (lines.length > 0) {
-            parsedIncludedItems = lines;
-          }
-        }
-
-        return {
-          id: sl.id,
-          badge: sl.badge,
-          badge_native: parsedBadgeNative || sl.badge_native || sl.badge_bn,
-          badge_bn: parsedBadgeNative || sl.badge_bn || sl.badge_native,
-          title: sl.title,
-          title_native: parsedTitleNative || sl.title_native || sl.title_bn,
-          title_bn: parsedTitleNative || sl.title_bn || sl.title_native,
-          subtitle: sl.subtitle,
-          subtitle_native: parsedSubtitleNative || sl.subtitle_native || sl.subtitle_bn,
-          subtitle_bn: parsedSubtitleNative || sl.subtitle_bn || sl.subtitle_native,
-          includedType: parsedIncludedType,
-          includedHeading: parsedIncludedHeading,
-          includedHeading_native: parsedIncludedHeadingNative,
-          includedHeading_bn: parsedIncludedHeadingNative,
-          includedItems: parsedIncludedItems,
-          includedItems_native: parsedIncludedItemsNative,
-          includedItems_bn: parsedIncludedItemsNative,
-          foodId: sl.food_id,
-          foodTitle: sl.food_title,
-          price: Number(sl.price || 0),
-          image: resolveFoodImage(parsedImage, fallbackFood),
-          bgImage: parsedBgImage,
-          isPng: sl.is_png,
-          isActive: sl.is_active,
-          autoNotification: parsedAutoNotification,
-          displayOrder: sl.display_order
-        };
+        return parseFeaturedSliderRow(sl, fallbackFood);
       });
     }
 

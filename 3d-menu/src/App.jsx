@@ -40,7 +40,8 @@ import {
   ShoppingBasket,
   Send,
   Clock,
-  FileText
+  FileText,
+  Tag
 } from 'lucide-react';
 
 import foodGif from './assets/Food.gif';
@@ -88,6 +89,7 @@ import {
   saveStoredFeaturedSliders,
   syncSliderToSupabase,
   deleteSliderFromSupabase,
+  fetchAllPlatformOffers,
   getRestaurantProfile,
   saveRestaurantProfile,
   saveStoredRestaurantProfile,
@@ -114,6 +116,7 @@ import {
   fetchLiveFollowersFromSupabase
 } from './data/menuStore';
 import { supabase } from './lib/supabaseClient';
+import { useBottomSheetSwipe } from './utils/useBottomSheetSwipe';
 import { supabaseTableRepository } from './data/supabaseTableRepository';
 import {
   handleFineDineTableVisit,
@@ -636,6 +639,7 @@ export default function App() {
   }, [currentView, activeRestaurant?.id, currentRestoId]);
   const currency = restaurantProfile?.currency || '৳';
   const [isCarouselHovered, setIsCarouselHovered] = useState(false);
+  const [loadedRestoDataId, setLoadedRestoDataId] = useState(null);
 
   // Loader function for switching restaurant tenants safely
   const loadRestaurantData = async (targetId, targetMeta = null) => {
@@ -731,6 +735,7 @@ export default function App() {
           }
         }
       } catch (e) {}
+      setLoadedRestoDataId(restoId);
     } catch (err) {
       console.warn('loadRestaurantData failed for', restoId, err);
     }
@@ -803,7 +808,8 @@ export default function App() {
 
   // Listen for hash & popstate changes to navigate directly to /superadmin, /admin or restaurant slug
   useEffect(() => {
-    const handleLocationChange = async () => {
+    const handleLocationChange = async (evt = null) => {
+      if (evt?.state?.dgmModal || evt?.state?.dgmMenuGuard) return;
       const { view, restaurantSlug } = parseAppRoute(window.location.pathname);
 
       if (view === 'superadmin') {
@@ -1123,12 +1129,9 @@ export default function App() {
         }).catch((err) => {
           console.warn('Error in handleNonFineDineDeviceVisit:', err);
         });
-      } else if (isCurrentFineDine) {
-        // Generic primary QR browse on Fine-Dine restaurant (no table)
-        recordMenuScan(currentRestoId, tableNumber || 'Primary Menu QR');
       }
-      // Non-Fine Dine Primary QR (!isCurrentFineDine && !isTableTarget):
-      // Do NOT record scan, DGM order, or 12h session.
+      // Primary QR visits (!isTableTarget) for ANY restaurant (Fine-Dine or Non-Fine-Dine):
+      // Do NOT record scan, DGM order, or start a new session.
     }
   }, [currentView, tableNumber, isTableVisit, isTableMode, isCurrentFineDine, currentRestoId, tableStatusState, resolvedTableDisplay]);
 
@@ -1531,15 +1534,134 @@ export default function App() {
 
   // UI States
   const [isMenuOpen, setIsMenuOpen] = useState(false);
+  const [isMoreOffersOpen, setIsMoreOffersOpen] = useState(false);
+  const [platformOfferGroups, setPlatformOfferGroups] = useState([]);
+  const [isLoadingPlatformOffers, setIsLoadingPlatformOffers] = useState(false);
   const [isDetailSheetOpen, setIsDetailSheetOpen] = useState(false);
+  const [moreOffersReturnOrigin, setMoreOffersReturnOrigin] = useState(() => {
+    try {
+      const raw = sessionStorage.getItem('dgm_more_offers_return_origin');
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
+  });
+
+  const isNavigatingAwayRef = useRef(false);
+
+  const getPrimaryMenuPath = (resto) => {
+    if (!resto) return '/3d-dine';
+    const rId = String(resto.id || '');
+    const nameSlug = resto.name ? String(resto.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') : '';
+    const fallbackSlug = rId === 'resto_002' ? 'hungry-bite' : rId === 'resto_003' ? 'spice-lounge' : rId === 'resto_001' ? '3d-dine' : (nameSlug || rId);
+    const rawSlug = resto.slug || resto.menuSlug || fallbackSlug;
+    return `/${String(rawSlug).replace(/^\/+/, '')}`;
+  };
+
+  const handleOpenMoreOffers = async () => {
+    setIsMoreOffersOpen(true);
+    if (platformOfferGroups.length === 0) {
+      setIsLoadingPlatformOffers(true);
+    }
+    try {
+      const groups = await fetchAllPlatformOffers();
+      if (Array.isArray(groups)) {
+        setPlatformOfferGroups(groups);
+      }
+    } finally {
+      setIsLoadingPlatformOffers(false);
+    }
+  };
+
+  const saveMoreOffersOriginForCrossNav = () => {
+    try {
+      if (typeof window === 'undefined') return;
+      const returnUrl = `${window.location.pathname}${window.location.search}`;
+      sessionStorage.setItem('dgm_more_offers_return_origin', JSON.stringify({
+        returnUrl,
+        restoId: currentRestoId,
+        restoName: restaurantProfile?.name || activeRestaurant?.name || 'Previous Menu'
+      }));
+    } catch {}
+  };
+
+  const handleReturnToMoreOffers = () => {
+    const origin = moreOffersReturnOrigin;
+    try {
+      sessionStorage.removeItem('dgm_more_offers_return_origin');
+      sessionStorage.removeItem('dgm_pending_explore_offer');
+      sessionStorage.setItem('dgm_reopen_more_offers', '1');
+      sessionStorage.removeItem('superadmin_impersonating_resto');
+      sessionStorage.removeItem('active_resto_session');
+    } catch {}
+    isNavigatingAwayRef.current = true;
+    setMoreOffersReturnOrigin(null);
+    if (origin?.returnUrl && typeof window !== 'undefined') {
+      window.location.assign(origin.returnUrl);
+    }
+  };
+
+  const handleVisitRestaurantPrimaryMenu = (resto) => {
+    try {
+      if (String(resto?.id) !== String(currentRestoId)) {
+        saveMoreOffersOriginForCrossNav();
+      }
+      sessionStorage.removeItem('dgm_pending_explore_offer');
+      sessionStorage.removeItem('superadmin_impersonating_resto');
+      sessionStorage.removeItem('active_resto_session');
+    } catch {}
+    const targetPath = getPrimaryMenuPath(resto);
+    if (typeof window !== 'undefined') {
+      isNavigatingAwayRef.current = true;
+      window.location.assign(targetPath);
+    }
+  };
+
+  const handleExplorePlatformOffer = (resto, offer) => {
+    if (!offer) return;
+    if (String(resto?.id) === String(currentRestoId)) {
+      setIsMoreOffersOpen(false);
+      selectOfferFromCarousel(offer);
+      return;
+    }
+    try {
+      saveMoreOffersOriginForCrossNav();
+      sessionStorage.setItem('dgm_pending_explore_offer', JSON.stringify({
+        restoId: resto.id,
+        offerId: offer.id,
+        foodId: offer.foodId,
+        offer
+      }));
+      sessionStorage.removeItem('superadmin_impersonating_resto');
+      sessionStorage.removeItem('active_resto_session');
+    } catch {}
+    const targetPath = getPrimaryMenuPath(resto);
+    if (typeof window !== 'undefined') {
+      isNavigatingAwayRef.current = true;
+      window.location.assign(targetPath);
+    }
+  };
   const [menuOfferIndex, setMenuOfferIndex] = useState(0);
   const [showScrollHint, setShowScrollHint] = useState(false);
   const [showDetailScrollHint, setShowDetailScrollHint] = useState(false);
   const [showSelectedListScrollHint, setShowSelectedListScrollHint] = useState(false);
   const [badgeMode, setBadgeMode] = useState('tag'); // 'tag' | 'rating'
   const menuScrollContainerRef = useRef(null);
+  const moreOffersScrollContainerRef = useRef(null);
   const detailScrollContainerRef = useRef(null);
   const selectedListScrollContainerRef = useRef(null);
+
+  // Re-open More Offers automatically when returning from another restaurant's menu
+  useEffect(() => {
+    if (currentView !== 'menu') return;
+    try {
+      if (sessionStorage.getItem('dgm_reopen_more_offers') === '1') {
+        sessionStorage.removeItem('dgm_reopen_more_offers');
+        setIsMenuOpen(true);
+        handleOpenMoreOffers();
+      }
+    } catch {}
+  }, [currentView, currentRestoId]);
 
   // Dynamic Badge Toggle: Swaps between Tag ('Best Selling') and Rating every 8 seconds
   useEffect(() => {
@@ -3366,6 +3488,164 @@ export default function App() {
     setIsDetailSheetOpen(true);
   };
 
+  // Auto-open promoted offer when navigating from More Offers to another restaurant's Primary QR link
+  useEffect(() => {
+    if (loadedRestoDataId !== currentRestoId) return;
+    try {
+      const raw = sessionStorage.getItem('dgm_pending_explore_offer');
+      if (!raw) return;
+      const pending = JSON.parse(raw);
+      if (!pending || String(pending.restoId) !== String(currentRestoId)) return;
+      sessionStorage.removeItem('dgm_pending_explore_offer');
+      const liveMatch = featuredSliders.find(s => String(s.id) === String(pending.offerId));
+      const targetOffer = liveMatch || pending.offer;
+      if (targetOffer) {
+        selectOfferFromCarousel(targetOffer);
+      }
+    } catch {}
+  }, [loadedRestoDataId, currentRestoId, featuredSliders, foodsList]);
+
+  // Vertical swipe-down-to-close gestures for bottom-sheet modals
+  const menuSheetSwipe = useBottomSheetSwipe({
+    isOpen: isMenuOpen,
+    onClose: () => setIsMenuOpen(false),
+    scrollRef: menuScrollContainerRef
+  });
+  const moreOffersSheetSwipe = useBottomSheetSwipe({
+    isOpen: isMoreOffersOpen,
+    onClose: () => setIsMoreOffersOpen(false),
+    scrollRef: moreOffersScrollContainerRef
+  });
+  const detailSheetSwipe = useBottomSheetSwipe({
+    isOpen: isDetailSheetOpen,
+    onClose: () => handleCloseDetailSheetWithoutAdd(),
+    scrollRef: detailScrollContainerRef
+  });
+  const selectedListSheetSwipe = useBottomSheetSwipe({
+    isOpen: isSelectedListOpen,
+    onClose: () => handleCloseSelectedListWithoutConfirm(),
+    scrollRef: selectedListScrollContainerRef
+  });
+
+  // Smartphone Back-Swipe (popstate) Guard & Modal Stack Navigation
+  const isClosingViaPopstateRef = useRef(false);
+  const isInternalHistoryBackRef = useRef(false);
+  const prevOpenModalCountRef = useRef(0);
+  const modalBackStateRef = useRef({});
+
+  modalBackStateRef.current = {
+    currentView,
+    isLanguageModalOpen,
+    isCheckoutOpen,
+    isSelectedListOpen,
+    isCartOpen,
+    isDetailSheetOpen,
+    isMoreOffersOpen,
+    isMenuOpen,
+    moreOffersReturnOrigin
+  };
+
+  useEffect(() => {
+    if (currentView !== 'menu' || typeof window === 'undefined') return;
+    if (!window.history.state?.dgmMenuGuard && !window.history.state?.dgmModal) {
+      window.history.replaceState({ ...(window.history.state || {}), dgmMenuGuard: true }, '', window.location.href);
+      window.history.pushState({ dgmMenuGuard: true, dgmBase: true }, '', window.location.href);
+    }
+  }, [currentView]);
+
+  const openMenuModalCount = [
+    isMenuOpen,
+    isMoreOffersOpen,
+    isDetailSheetOpen,
+    isSelectedListOpen,
+    isCartOpen,
+    isCheckoutOpen,
+    isLanguageModalOpen
+  ].filter(Boolean).length;
+
+  useEffect(() => {
+    if (currentView !== 'menu' || typeof window === 'undefined') {
+      prevOpenModalCountRef.current = openMenuModalCount;
+      return;
+    }
+
+    const prevCount = prevOpenModalCountRef.current;
+    prevOpenModalCountRef.current = openMenuModalCount;
+
+    if (openMenuModalCount > prevCount) {
+      window.history.pushState({ dgmModal: true, count: openMenuModalCount }, '', window.location.href);
+    } else if (openMenuModalCount < prevCount) {
+      if (isNavigatingAwayRef.current) return;
+      if (isClosingViaPopstateRef.current) {
+        isClosingViaPopstateRef.current = false;
+      } else if (window.history.state?.dgmModal) {
+        isInternalHistoryBackRef.current = true;
+        window.history.back();
+      }
+    }
+  }, [openMenuModalCount, currentView]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const handleMenuBackSwipe = () => {
+      if (isInternalHistoryBackRef.current) {
+        isInternalHistoryBackRef.current = false;
+        return;
+      }
+
+      const st = modalBackStateRef.current;
+      if (st.currentView !== 'menu') return;
+
+      if (st.isLanguageModalOpen) {
+        isClosingViaPopstateRef.current = true;
+        setIsLanguageModalOpen(false);
+        return;
+      }
+      if (st.isCheckoutOpen) {
+        isClosingViaPopstateRef.current = true;
+        setIsCheckoutOpen(false);
+        return;
+      }
+      if (st.isSelectedListOpen) {
+        isClosingViaPopstateRef.current = true;
+        handleCloseSelectedListWithoutConfirm();
+        return;
+      }
+      if (st.isCartOpen) {
+        isClosingViaPopstateRef.current = true;
+        setIsCartOpen(false);
+        return;
+      }
+      if (st.isDetailSheetOpen) {
+        isClosingViaPopstateRef.current = true;
+        handleCloseDetailSheetWithoutAdd();
+        return;
+      }
+      if (st.isMoreOffersOpen) {
+        isClosingViaPopstateRef.current = true;
+        setIsMoreOffersOpen(false);
+        return;
+      }
+      if (st.isMenuOpen) {
+        isClosingViaPopstateRef.current = true;
+        setIsMenuOpen(false);
+        return;
+      }
+
+      // No modal open: if visiting from More Offers, return to previous restaurant's More Offers
+      if (st.moreOffersReturnOrigin && String(st.moreOffersReturnOrigin.restoId) !== String(currentRestoId)) {
+        handleReturnToMoreOffers();
+        return;
+      }
+
+      // Otherwise keep customer safely on the digital menu (prevent accidental QR tab exit)
+      window.history.pushState({ dgmMenuGuard: true, dgmBase: true }, '', window.location.href);
+    };
+
+    window.addEventListener('popstate', handleMenuBackSwipe);
+    return () => window.removeEventListener('popstate', handleMenuBackSwipe);
+  }, [currentRestoId]);
+
   // Confirm Order Execution
   const handleConfirmOrder = () => {
     if (!tableStatusState.isValid || !tableStatusState.isActive) {
@@ -3861,6 +4141,23 @@ export default function App() {
           </div>
         ) : null}
 
+        {/* Return to Previous Restaurant's More Offers Floating Button */}
+        {moreOffersReturnOrigin && String(moreOffersReturnOrigin.restoId) !== String(currentRestoId) && (
+          <div className={`absolute ${uniformDiscountBadge ? 'top-14' : 'top-4.5'} left-4 z-30 pointer-events-auto`}>
+            <button
+              type="button"
+              onClick={handleReturnToMoreOffers}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full border-[1.5px] border-[#F59E0B]/85 bg-[#090c0e]/95 hover:bg-[#1c150c] active:scale-95 text-white text-xs font-bold shadow-[0_4px_16px_rgba(0,0,0,0.6)] transition-all cursor-pointer backdrop-blur-md"
+              aria-label={t('back_to_more_offers', customerLanguage)}
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#F59E0B] stroke-[2.6]" />
+              <span className={customerLanguage === 'bn' ? 'font-bengali' : ''}>
+                {t('back_to_more_offers', customerLanguage)}
+              </span>
+            </button>
+          </div>
+        )}
+
         {/* Language Switcher Pill (Top-Right of food stage, aligned with left badge - Matching Image 3) */}
         {/* Same width (88px) and height (34px) as the top bar Menu button */}
         <div className="absolute top-4.5 right-4 z-30 pointer-events-auto">
@@ -4057,6 +4354,8 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
+            {...detailSheetSwipe.sheetTouchProps}
+            style={detailSheetSwipe.sheetStyle}
             className={`w-full max-w-xl mx-auto glass-sheet rounded-t-[32px] sm:rounded-[36px] px-5 sm:px-6 pt-3.5 pb-3 sm:pt-4 sm:pb-4 flex flex-col overflow-hidden animate-[slideUp_0.3s_cubic-bezier(0.16,1,0.3,1)] relative border-t sm:border border-[#F59E0B]/30 shadow-[0_0_60px_rgba(0,0,0,0.85)] ${
               currentFeaturedOffer
                 ? 'h-auto max-h-[92vh]'
@@ -4559,6 +4858,8 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
+            {...selectedListSheetSwipe.sheetTouchProps}
+            style={selectedListSheetSwipe.sheetStyle}
             className="w-full max-w-lg glass-sheet rounded-3xl sm:rounded-[36px] p-5 sm:p-6 flex flex-col max-h-[92vh] overflow-hidden animate-[scaleUp_0.25s_cubic-bezier(0.16,1,0.3,1)] relative border border-[#F59E0B]/30 shadow-[0_0_50px_rgba(245,158,11,0.18)]"
           >
             {/* Top Header: Previous Signature Glassmorphic Header */}
@@ -5100,6 +5401,8 @@ export default function App() {
         >
           <div
             onClick={(e) => e.stopPropagation()}
+            {...menuSheetSwipe.sheetTouchProps}
+            style={menuSheetSwipe.sheetStyle}
             className="w-full max-w-xl mx-auto glass-sheet rounded-t-[32px] sm:rounded-[36px] px-4 sm:px-6 pt-3.5 pb-4 sm:pt-5 sm:pb-6 h-[calc(88vh+40px)] sm:h-[calc(86vh+40px)] max-h-[96vh] flex flex-col overflow-hidden relative border-t sm:border border-[#F59E0B]/30 shadow-[0_0_60px_rgba(0,0,0,0.85)] animate-[slideUp_0.3s_cubic-bezier(0.16,1,0.3,1)]"
           >
             {/* Top Sheet Drag Handle on mobile */}
@@ -5137,23 +5440,15 @@ export default function App() {
                   )}
                 </div>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setIsLanguageModalOpen(true)}
-                  className="px-2.5 py-1.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 border border-white/15 text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer"
-                  title="Change language"
-                  aria-label="Change language"
+                  onClick={handleOpenMoreOffers}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-white/[0.06] hover:bg-white/[0.12] active:scale-95 border border-white/20 hover:border-amber-400/50 text-white text-xs sm:text-[13px] font-bold transition-all cursor-pointer shrink-0 shadow-sm"
+                  aria-label={t('more_offers', customerLanguage)}
                 >
-                  <Globe className="w-3.5 h-3.5 text-[#F59E0B]" />
-                  <span>{customerLanguage === 'bn' ? 'বাংলা' : 'EN'}</span>
-                </button>
-                <button
-                  onClick={() => setIsMenuOpen(false)}
-                  className="p-2.5 rounded-full bg-white/10 hover:bg-white/20 active:scale-95 text-slate-300 hover:text-white transition-all cursor-pointer"
-                  aria-label="Close menu"
-                >
-                  <X className="w-5 h-5" />
+                  <Tag className="w-3.5 h-3.5 text-[#F59E0B]" />
+                  <span>{t('more_offers', customerLanguage)}</span>
                 </button>
               </div>
             </div>
@@ -5446,6 +5741,168 @@ export default function App() {
                 </div>
               </div>
             )}
+          </div>
+        </div>
+      )}
+
+      {/* ======================================================== */}
+      {/* 5B. MORE OFFERS MODAL (All Registered Restaurants Offers) */}
+      {/* ======================================================== */}
+      {isMoreOffersOpen && (
+        <div
+          onClick={() => setIsMoreOffersOpen(false)}
+          className="fixed inset-0 z-[55] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/75 backdrop-blur-md animate-[fadeIn_0.2s_ease-out]"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            {...moreOffersSheetSwipe.sheetTouchProps}
+            style={moreOffersSheetSwipe.sheetStyle}
+            className="w-full max-w-xl mx-auto glass-sheet rounded-t-[32px] sm:rounded-[36px] px-4 sm:px-6 pt-3.5 pb-5 sm:pt-5 sm:pb-6 h-[calc(88vh+40px)] sm:h-[calc(86vh+40px)] max-h-[96vh] flex flex-col overflow-hidden relative border-t sm:border border-[#F59E0B]/30 shadow-[0_0_60px_rgba(0,0,0,0.85)] animate-[slideUp_0.3s_cubic-bezier(0.16,1,0.3,1)]"
+          >
+            {/* Mobile Drag Handle */}
+            <div className="w-12 h-1.5 bg-white/20 rounded-full mx-auto mb-2 shrink-0 sm:hidden" />
+
+            {/* Modal Top Header */}
+            <div className="flex items-center gap-3.5 pb-3.5 sm:pb-4 border-b border-white/10 shrink-0">
+              <button
+                type="button"
+                onClick={() => setIsMoreOffersOpen(false)}
+                className="w-10 h-10 rounded-full bg-white/[0.08] hover:bg-white/[0.15] active:scale-95 border border-white/15 flex items-center justify-center text-white transition-all cursor-pointer shrink-0"
+                aria-label="Back to Menu & Specials"
+              >
+                <ArrowLeft className="w-5 h-5" />
+              </button>
+              <h3 className="text-white font-black text-xl sm:text-2xl tracking-tight leading-tight">
+                {t('more_offers', customerLanguage)}
+              </h3>
+            </div>
+
+            {/* Scrollable Restaurant-wise Offers List */}
+            <div ref={moreOffersScrollContainerRef} className="flex-1 overflow-y-auto pt-4 pb-4 space-y-4 pr-0.5 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              {isLoadingPlatformOffers ? (
+                <div className="py-16 flex flex-col items-center justify-center text-center gap-3">
+                  <div className="w-9 h-9 rounded-full border-2 border-[#F59E0B]/30 border-t-[#F59E0B] animate-spin" />
+                  <p className="text-sm text-slate-300 font-medium">{t('loading_offers', customerLanguage)}</p>
+                </div>
+              ) : platformOfferGroups.length === 0 ? (
+                <div className="py-16 flex flex-col items-center justify-center text-center gap-3 px-4">
+                  <div className="w-14 h-14 rounded-2xl bg-white/5 border border-white/10 flex items-center justify-center text-[#F59E0B]">
+                    <Tag className="w-7 h-7" />
+                  </div>
+                  <p className="text-sm sm:text-base text-slate-300 font-semibold">
+                    {t('no_more_offers', customerLanguage)}
+                  </p>
+                </div>
+              ) : (
+                platformOfferGroups.map(({ restaurant: rMeta, offers: rOffers }) => (
+                  <div
+                    key={rMeta.id}
+                    className="rounded-[24px] bg-white/[0.03] border border-white/15 p-3.5 sm:p-4 space-y-3 shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
+                  >
+                    {/* Restaurant Card Header */}
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-12 h-12 rounded-xl bg-white border border-amber-500/40 overflow-hidden shrink-0 flex items-center justify-center shadow-sm">
+                          {rMeta.logo ? (
+                            <img
+                              src={rMeta.logo}
+                              alt={rMeta.name}
+                              className="w-full h-full object-contain select-none"
+                            />
+                          ) : (
+                            <Utensils className="w-6 h-6 text-amber-600" />
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <h4 className="text-white font-extrabold text-base sm:text-lg leading-tight truncate">
+                            {rMeta.name}
+                          </h4>
+                          <div className="flex items-center gap-1.5 text-xs text-slate-300 mt-0.5">
+                            <Sparkles className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
+                            <span className="font-medium truncate">{t('special_offers', customerLanguage)}</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => handleVisitRestaurantPrimaryMenu(rMeta)}
+                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#F59E0B]/70 bg-[#F59E0B]/[0.06] hover:bg-[#F59E0B]/20 active:scale-95 text-[#F59E0B] text-xs font-bold transition-all cursor-pointer shrink-0"
+                      >
+                        <span>{t('view_menu', customerLanguage)}</span>
+                        <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                      </button>
+                    </div>
+
+                    {/* Stacked Offer Cards for This Restaurant */}
+                    <div className="space-y-2.5">
+                      {rOffers.map((offer) => (
+                        <div
+                          key={`${rMeta.id}_${offer.id}`}
+                          onClick={() => handleExplorePlatformOffer(rMeta, offer)}
+                          className="relative overflow-hidden rounded-2xl border border-[#F59E0B]/55 hover:border-[#F59E0B] bg-gradient-to-r from-[#17110b] via-[#120d08] to-[#1e140b] min-h-[126px] p-3.5 sm:p-4 flex items-center justify-between gap-3 cursor-pointer group transition-all shadow-md"
+                        >
+                          {offer.bgImage && (
+                            <>
+                              <img
+                                src={offer.bgImage}
+                                alt={offer.title}
+                                className="absolute inset-0 w-full h-full object-cover object-center opacity-45 group-hover:scale-105 transition-transform duration-500"
+                              />
+                              <div className="absolute inset-0 bg-gradient-to-r from-black/95 via-black/80 to-black/30 pointer-events-none" />
+                            </>
+                          )}
+
+                          {/* Left Info */}
+                          <div className="relative z-10 flex flex-col justify-between gap-2 max-w-[60%] min-w-0">
+                            <h5 className={`text-white font-extrabold text-sm sm:text-base leading-snug line-clamp-2 ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : 'tracking-tight'}`}>
+                              {customerLanguage === 'bn' && (offer.title_bn || offer.title_native)
+                                ? (offer.title_bn || offer.title_native)
+                                : translateFoodTitle(offer.title, customerLanguage)}
+                            </h5>
+
+                            <div className="flex items-baseline gap-2">
+                              {offer.oldPrice && offer.oldPrice > offer.price && (
+                                <span className="text-slate-400 line-through text-sm sm:text-base font-semibold tabular-nums">
+                                  {rMeta.currency}{formatPrice(offer.oldPrice)}
+                                </span>
+                              )}
+                              <span className="text-[#F59E0B] font-black text-xl sm:text-2xl tracking-tight tabular-nums leading-none">
+                                {rMeta.currency}{formatPrice(offer.price)}
+                              </span>
+                            </div>
+
+                            <div
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleExplorePlatformOffer(rMeta, offer);
+                              }}
+                              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full bg-[#F59E0B] hover:bg-[#d97706] active:scale-95 text-black font-black text-xs shadow-md transition-all cursor-pointer w-fit"
+                            >
+                              <span>{t('explore_offer', customerLanguage)}</span>
+                              <ArrowRight className="w-3.5 h-3.5 stroke-[2.8]" />
+                            </div>
+                          </div>
+
+                          {/* Right Dish Image */}
+                          {offer.image && (
+                            <div className="relative z-10 w-28 h-24 sm:w-32 sm:h-28 flex items-center justify-center shrink-0 pointer-events-none">
+                              <img
+                                src={offer.image}
+                                alt={offer.title}
+                                className={offer.isPng !== false
+                                  ? 'w-full h-full object-contain drop-shadow-[0_12px_22px_rgba(0,0,0,0.85)] group-hover:scale-105 transition-transform duration-300'
+                                  : 'w-24 h-24 sm:w-28 sm:h-28 object-cover rounded-xl border border-white/20 shadow-md group-hover:scale-105 transition-transform duration-300'}
+                              />
+                            </div>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
           </div>
         </div>
       )}

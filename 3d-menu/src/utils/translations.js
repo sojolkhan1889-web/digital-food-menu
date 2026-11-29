@@ -116,6 +116,13 @@ export const translations = {
 
     // Menu Modal
     menu_and_specials: 'Menu & Specials',
+    more_offers: 'More Offers',
+    back_to_more_offers: 'Back to More Offers',
+    special_offers: 'Special Offers',
+    view_menu: 'View Menu',
+    explore_offer: 'Explore Offer',
+    no_more_offers: 'No active offers available right now.',
+    loading_offers: 'Loading live restaurant offers...',
     featured_specials: 'FEATURED SPECIALS',
     explore_combo: 'Explore combo',
     menu_categories: 'Menu Categories',
@@ -219,6 +226,13 @@ export const translations = {
 
     // Menu Modal
     menu_and_specials: 'মেনু ও স্পেশাল',
+    more_offers: 'আরও অফার',
+    back_to_more_offers: 'আরও অফারে ফিরুন',
+    special_offers: 'স্পেশাল অফার',
+    view_menu: 'মেনু দেখুন',
+    explore_offer: 'অফার দেখুন',
+    no_more_offers: 'এই মুহূর্তে কোনো সক্রিয় অফার পাওয়া যায়নি।',
+    loading_offers: 'রেস্টুরেন্টের অফারগুলো লোড হচ্ছে...',
     featured_specials: 'ফিচার্ড স্পেশাল',
     explore_combo: 'কম্বো দেখুন',
     menu_categories: 'মেনু ক্যাটাগরি',

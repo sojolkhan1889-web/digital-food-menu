@@ -1481,3 +1481,16 @@ This file records all architectural specifications, resolved issues, feature imp
     - All views (`RestaurantPanel` Order Management & Live Orders Table, `Digital Bills` Gross Order Volume & Order Amount, and `Customer Order Confirmations` Dishes & Portions / Total Bill) automatically show the merged items and cumulative Grand Total.
   - **Redesigned `Order Management` Page (`RestaurantOrderManagementView.jsx`, `RestaurantPanel.jsx`):**
     - Built dedicated `RestaurantOrderManagementView.jsx` matching the modern SaaS card layout: `All / Pending / Preparing / Completed / Cancelled` tabs with live counts, search by Order ID / Table / Item name, 2-column order cards (6 per page + pagination), live status pill dropdowns persisted to Supabase `orders`, `View Details` modal with full itemized & fee breakdown, and workflow status hints.
+
+### Update: Restaurant Dashboard Overview & Customer `More Offers` + Mobile Gesture Navigation (November 2026)
+- **1. Redesigned Restaurant Panel `Dashboard Overview` (`RestaurantPanel.jsx`):**
+  - Updated `SECTION 7: DASHBOARD` with 6 hover-animated KPI cards (`Today's Sales`, `Total Sales`, `Published Items`, `Total Orders`, `Today's Orders`, `Unpublished Items`) and the `Live Customer Orders Table` (`Auto-Refreshed`), reading live Supabase Realtime `liveRestoOrders`.
+- **2. Cross-Restaurant `More Offers` Discovery Modal (`App.jsx`, `menuStore.js`, `translations.js`):**
+  - Replaced the `Menu & Specials` modal header's language & close buttons with a **`More Offers`** pill button.
+  - Added `fetchAllPlatformOffers()` in `menuStore.js` (reusing `parseFeaturedSliderRow`) to fetch all active registered restaurants (`restaurants`, `restaurant_settings`) and their active offers (`featured_sliders`, `food_items` original/old prices) grouped restaurant-wise.
+  - **`View Menu →`** opens the target restaurant's **Primary QR link** (`/<slug>` with no `?table=`), and **`Explore Offer →`** opens the target restaurant's Primary QR link and showcases that promoted offer dish (`dgm_pending_explore_offer`).
+  - Enforced that Primary QR visits (`!isTableTarget`) NEVER record a scan, DGM order, or new session for any restaurant (Fine-Dine or Non-Fine-Dine).
+  - Added **`Back to More Offers`** floating button (`dgm_more_offers_return_origin` + `dgm_reopen_more_offers`) when browsing another restaurant from `More Offers`, returning the customer directly back to the previous restaurant's `More Offers` modal.
+- **3. Mobile Back-Swipe Guard & Bottom-Sheet Swipe-Down-to-Close (`App.jsx`, `useBottomSheetSwipe.js`):**
+  - Implemented `popstate` modal history stack & `dgmMenuGuard` in `App.jsx` so smartphone edge back-swipes close open modals layer-by-layer (or return to `More Offers` / keep the customer safely on the digital menu) instead of closing the QR tab.
+  - Created `useBottomSheetSwipe` hook (`3d-menu/src/utils/useBottomSheetSwipe.js`) enabling smooth vertical swipe-down-to-close on `Menu & Specials`, `More Offers`, Dish Details, and `Your Order List` bottom sheets without interfering with inner scroll or horizontal carousels.

@@ -642,6 +642,8 @@ export default function RestaurantPanel({
     };
   }, [panelRestoId]);
 
+  const [liveRestoOrders, setLiveRestoOrders] = useState([]);
+
   // --- Computed Metrics (Live Realtime Supabase Data) ---
   const metrics = useMemo(() => {
     const publishedCount = foods.filter(f => f.is_published !== false && f.status !== 'draft' && f.status !== 'unpublished').length;
@@ -917,7 +919,6 @@ export default function RestaurantPanel({
   // Live settlements, billing ledger & merchant QR config from Supabase (Instant Realtime WebSocket)
   const [settlements, setSettlements] = useState([]);
   const [billingLedger, setBillingLedger] = useState([]);
-  const [liveRestoOrders, setLiveRestoOrders] = useState([]);
   const [merchantQRConfig, setMerchantQRConfig] = useState(getMerchantQRConfig);
   const [activeReminder, setActiveReminder] = useState(() => {
     const list = getRestaurantReminders(panelRestoId);
@@ -4429,105 +4430,85 @@ export default function RestaurantPanel({
             <div className="space-y-6">
               {/* 6 Modern SaaS KPI Metric Cards */}
               <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5 sm:gap-4">
-                {/* 1. Today's Sales */}
-                <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col justify-between transition-all ${
-                  isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-xs'
-                }`}>
-                  <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600 mb-3">
-                    <TrendingUp className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Today&apos;s Sales</span>
-                  <div className="my-1.5">
-                    <span className={`text-xl sm:text-2xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      {currency}{metrics.todaySales.toFixed(2)}
+                {[
+                  {
+                    key: 'todaySales',
+                    label: "Today's Sales",
+                    value: `${currency}${metrics.todaySales.toFixed(2)}`,
+                    valueColor: isDark ? 'text-white' : 'text-slate-900',
+                    subtext: 'Live updated',
+                    subtextIcon: true,
+                    subtextColor: 'text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1',
+                    Icon: TrendingUp,
+                  },
+                  {
+                    key: 'totalSales',
+                    label: 'Total Sales',
+                    value: `${currency}${metrics.totalSales.toFixed(2)}`,
+                    valueColor: isDark ? 'text-white' : 'text-slate-900',
+                    subtext: 'All completed',
+                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
+                    Icon: Wallet,
+                  },
+                  {
+                    key: 'publishedItems',
+                    label: 'Published Items',
+                    value: metrics.totalPublishedItems,
+                    valueColor: 'text-emerald-600 dark:text-emerald-400',
+                    subtext: 'Active on menu',
+                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
+                    Icon: BookOpen,
+                  },
+                  {
+                    key: 'totalOrders',
+                    label: 'Total Orders',
+                    value: metrics.totalOrders,
+                    valueColor: isDark ? 'text-white' : 'text-slate-900',
+                    subtext: 'Lifetime orders',
+                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
+                    Icon: ShoppingCart,
+                  },
+                  {
+                    key: 'todayOrders',
+                    label: "Today's Orders",
+                    value: metrics.todayOrders,
+                    valueColor: 'text-orange-600',
+                    subtext: 'Since 12:00 AM',
+                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
+                    Icon: Calendar,
+                  },
+                  {
+                    key: 'unpublishedItems',
+                    label: 'Unpublished Items',
+                    value: metrics.unpublishedItems,
+                    valueColor: 'text-slate-400',
+                    subtext: 'Draft / Offline',
+                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
+                    Icon: FileText,
+                  },
+                ].map(({ key, label, value, valueColor, subtext, subtextIcon, subtextColor, Icon }) => (
+                  <div
+                    key={key}
+                    className={`group p-4 sm:p-5 rounded-2xl border flex flex-col justify-between transition-all duration-300 cursor-default hover:-translate-y-1 ${
+                      isDark
+                        ? 'bg-[#111827] border-slate-800 hover:border-orange-500/60 hover:shadow-[0_12px_28px_-6px_rgba(234,88,12,0.22)]'
+                        : 'bg-white border-slate-200/90 shadow-xs hover:border-orange-400/80 hover:shadow-[0_12px_28px_-6px_rgba(234,88,12,0.16)]'
+                    }`}
+                  >
+                    <div className="w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600 mb-3 transition-all duration-300 group-hover:scale-110 group-hover:rotate-3 group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 group-hover:shadow-md group-hover:shadow-orange-500/25">
+                      <Icon className="w-4.5 h-4.5 transition-transform duration-300 group-hover:scale-110" />
+                    </div>
+                    <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</span>
+                    <div className="my-1.5">
+                      <span className={`text-xl sm:text-2xl font-extrabold tracking-tight ${valueColor}`}>
+                        {value}
+                      </span>
+                    </div>
+                    <span className={`text-[13px] ${subtextColor}`}>
+                      {subtextIcon && <TrendingUp className="w-3.5 h-3.5" />} {subtext}
                     </span>
                   </div>
-                  <span className="text-[11px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
-                    <TrendingUp className="w-3.5 h-3.5" /> Live updated
-                  </span>
-                </div>
-
-                {/* 2. Total Sales (Highlighted Card) */}
-                <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col justify-between transition-all ${
-                  isDark
-                    ? 'bg-[#111827] border-orange-500/60 shadow-[0_0_20px_rgba(234,88,12,0.12)]'
-                    : 'bg-white border-orange-400/80 shadow-[0_6px_24px_rgba(234,88,12,0.10)]'
-                }`}>
-                  <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600 mb-3">
-                    <Wallet className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Sales</span>
-                  <div className="my-1.5">
-                    <span className={`text-xl sm:text-2xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      {currency}{metrics.totalSales.toFixed(2)}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">All completed</span>
-                </div>
-
-                {/* 3. Published Items */}
-                <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col justify-between transition-all ${
-                  isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-xs'
-                }`}>
-                  <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600 mb-3">
-                    <BookOpen className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Published Items</span>
-                  <div className="my-1.5">
-                    <span className="text-xl sm:text-2xl font-extrabold text-emerald-600 dark:text-emerald-400">
-                      {metrics.totalPublishedItems}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Active on menu</span>
-                </div>
-
-                {/* 4. Total Orders */}
-                <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col justify-between transition-all ${
-                  isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-xs'
-                }`}>
-                  <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600 mb-3">
-                    <ShoppingCart className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Total Orders</span>
-                  <div className="my-1.5">
-                    <span className={`text-xl sm:text-2xl font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      {metrics.totalOrders}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Lifetime orders</span>
-                </div>
-
-                {/* 5. Today's Orders */}
-                <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col justify-between transition-all ${
-                  isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-xs'
-                }`}>
-                  <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600 mb-3">
-                    <Calendar className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Today&apos;s Orders</span>
-                  <div className="my-1.5">
-                    <span className="text-xl sm:text-2xl font-extrabold text-orange-600">
-                      {metrics.todayOrders}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Since 12:00 AM</span>
-                </div>
-
-                {/* 6. Unpublished Items */}
-                <div className={`p-4 sm:p-5 rounded-2xl border flex flex-col justify-between transition-all ${
-                  isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-xs'
-                }`}>
-                  <div className="w-9 h-9 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600 mb-3">
-                    <FileText className="w-4 h-4" />
-                  </div>
-                  <span className="text-xs font-semibold text-slate-500 dark:text-slate-400">Unpublished Items</span>
-                  <div className="my-1.5">
-                    <span className="text-xl sm:text-2xl font-extrabold text-slate-400">
-                      {metrics.unpublishedItems}
-                    </span>
-                  </div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">Draft / Offline</span>
-                </div>
+                ))}
               </div>
 
               {/* Live Customer Orders Table */}
@@ -4553,7 +4534,7 @@ export default function RestaurantPanel({
 
                 <div className="overflow-x-auto">
                   <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className={`border-b uppercase text-[11px] font-bold tracking-wider ${
+                    <thead className={`border-b uppercase text-[13px] font-bold tracking-wider ${
                       isDark ? 'bg-[#0B0F19] text-slate-400 border-slate-800' : 'bg-slate-50/90 text-slate-500 border-slate-200/80'
                     }`}>
                       <tr>
@@ -4599,23 +4580,23 @@ export default function RestaurantPanel({
                                 <div className="space-y-0.5 max-w-md">
                                   {Array.isArray(order.items) && order.items.length > 0 ? (
                                     order.items.map((it, idx) => (
-                                      <div key={idx} className={`text-xs truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                                      <div key={idx} className={`text-sm truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
                                         {it.quantity || 1}x {it.name || it.title || 'Item'} ({it.portion || 'Standard'}){it.addons ? ` · ${it.addons}` : ''}
                                       </div>
                                     ))
                                   ) : (
-                                    <span className="text-xs text-slate-400 italic">Awaiting items</span>
+                                    <span className="text-sm text-slate-400 italic">Awaiting items</span>
                                   )}
                                 </div>
                               </td>
-                              <td className="px-5 py-3.5 font-mono font-extrabold whitespace-nowrap">
+                              <td className="px-5 py-3.5 font-mono text-sm sm:text-base font-extrabold whitespace-nowrap">
                                 {currency}{Number(order.totalAmount || 0).toFixed(2)}
                               </td>
                               <td className="px-5 py-3.5 whitespace-nowrap">
                                 <span className={`font-bold block text-xs ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                                   {order.paymentMethod || 'Cash'}
                                 </span>
-                                <span className={`text-[11px] font-semibold ${
+                                <span className={`text-[13px] font-semibold ${
                                   payStatusLabel === 'Paid' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
                                 }`}>
                                   {payStatusLabel}
