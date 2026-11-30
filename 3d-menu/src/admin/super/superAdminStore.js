@@ -403,6 +403,9 @@ export const updatePlatformSettingsInSupabase = async (settings) => {
       updated_at: new Date().toISOString()
     }]);
     if (error) console.warn('Supabase update platform settings warning:', error);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('phonemenu_platform_settings_updated', { detail: settings }));
+    }
   } catch (err) {
     console.warn('Supabase update platform settings caught:', err);
   }

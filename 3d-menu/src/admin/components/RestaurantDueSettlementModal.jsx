@@ -18,7 +18,7 @@ import {
 } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { compressImage } from '../../lib/imageCompressor';
-import { uploadMediaFile } from '../../lib/mediaStorageService';
+import { resolveMediaUrl, uploadMediaFile } from '../../lib/mediaStorageService';
 import {
   formatDhakaDate,
   formatDhakaDateTime,
@@ -415,26 +415,26 @@ export default function RestaurantDueSettlementModal({
                     </div>
 
                     {/* QR Card Frame */}
-                    <div className="p-2.5 rounded-[14px] bg-[#E2136E] shadow-sm w-full max-w-[215px]">
-                      <div className="bg-white rounded-[10px] p-2.5 flex flex-col items-center">
+                    <div className="p-2 rounded-[14px] bg-[#E2136E] shadow-sm w-full max-w-[230px]">
+                      <div className="bg-white rounded-[10px] overflow-hidden flex items-center justify-center aspect-square w-full">
                         {merchantQRConfig?.qrImageUrl ? (
                           <img
-                            src={merchantQRConfig.qrImageUrl}
+                            src={resolveMediaUrl(merchantQRConfig.qrImageUrl, '')}
                             alt="bKash Merchant QR"
-                            className="w-40 h-40 object-contain rounded"
+                            className="w-full h-full object-contain"
                           />
                         ) : (
-                          <QRCodeSVG
-                            value={`bKash://payment?merchant=${merchantNum}&amount=${paidAmount || displayDue}`}
-                            size={156}
-                            level="M"
-                            bgColor="#FFFFFF"
-                            fgColor="#0F172A"
-                          />
+                          <div className="p-2.5 w-full h-full flex items-center justify-center">
+                            <QRCodeSVG
+                              value={`bKash://payment?merchant=${merchantNum}&amount=${paidAmount || displayDue}`}
+                              size={192}
+                              level="M"
+                              bgColor="#FFFFFF"
+                              fgColor="#0F172A"
+                              className="w-full h-full"
+                            />
+                          </div>
                         )}
-                        <div className="mt-2 pt-1.5 border-t border-slate-200 w-full text-slate-900 font-bold text-sm tracking-wider font-mono">
-                          {merchantNum}
-                        </div>
                       </div>
                     </div>
 

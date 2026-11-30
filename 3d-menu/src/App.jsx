@@ -58,7 +58,9 @@ import {
   setSuperAdminAuthSession,
   initialSuperAdminRestaurants,
   getSuperAdminRestaurants,
-  saveSuperAdminRestaurants
+  saveSuperAdminRestaurants,
+  getPlatformSettings,
+  fetchLivePlatformSettingsFromSupabase
 } from './admin/super/superAdminStore';
 import { resolveMediaUrl } from './lib/mediaStorageService';
 import {
@@ -375,6 +377,45 @@ export default function App() {
   const [superAdminConfig, setSuperAdminConfig] = useState(getSuperAdminConfig);
   const [ordersList, setOrdersList] = useState(getStoredOrders);
   const [paymentsList, setPaymentsList] = useState(getStoredPayments);
+  const [platformFeeRules, setPlatformFeeRules] = useState(() => getPlatformSettings()?.feeRules || { platformFeePerBill: 5, minEligibleBillAmount: 50 });
+
+  useEffect(() => {
+    let mounted = true;
+    const syncPlatformFeeRules = async () => {
+      const cfg = await fetchLivePlatformSettingsFromSupabase();
+      if (mounted && cfg?.feeRules) {
+        setPlatformFeeRules(cfg.feeRules);
+      }
+    };
+    syncPlatformFeeRules();
+
+    const handleLocalUpdate = (e) => {
+      if (e?.detail?.feeRules) {
+        setPlatformFeeRules(e.detail.feeRules);
+      } else {
+        syncPlatformFeeRules();
+      }
+    };
+    window.addEventListener('phonemenu_platform_settings_updated', handleLocalUpdate);
+
+    const channel = supabase
+      .channel('realtime_global_platform_fee_rules')
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'platform_settings',
+        filter: 'id=eq.global_config'
+      }, () => {
+        syncPlatformFeeRules();
+      })
+      .subscribe();
+
+    return () => {
+      mounted = false;
+      window.removeEventListener('phonemenu_platform_settings_updated', handleLocalUpdate);
+      supabase.removeChannel(channel);
+    };
+  }, []);
 
   // ========================================================
   // Multi-Language State & Persistence for Customer Digital Menu
@@ -2793,9 +2834,17 @@ export default function App() {
       : (cardSubtotal * (serviceChargeRate / 100))
   );
 
+  const platformBillFee = Number(platformFeeRules?.platformFeePerBill ?? 5);
+  const platformMinEligibleBill = Number(platformFeeRules?.minEligibleBillAmount ?? 50);
+  const calcPlatformFee = (prePlatformTotal) => (
+    platformBillFee > 0 && prePlatformTotal >= platformMinEligibleBill ? platformBillFee : 0
+  );
+
   // When customer has not chosen/selected any item from the menu, table service charge & VAT are not counted into the grand total
+  const cardPrePlatformTotal = Math.max(0, cardSubtotal + cardVat + cardServiceFee);
+  const cardPlatformFee = hasSelectedItem ? calcPlatformFee(cardPrePlatformTotal) : 0;
   const cardGrandTotal = hasSelectedItem
-    ? Math.round(Math.max(0, cardSubtotal + cardVat + cardServiceFee))
+    ? Math.round(Math.max(0, cardPrePlatformTotal + cardPlatformFee))
     : 0;
 
   // Selected List Financial Calculations
@@ -2806,7 +2855,9 @@ export default function App() {
   const selectedListServiceFee = !isServiceChargeActive ? 0 : (
     serviceChargeType === 'flat' ? serviceChargeRate : (selectedListSubtotal * (serviceChargeRate / 100))
   );
-  const selectedListGrandTotal = Math.round(Math.max(0, selectedListSubtotal + selectedListVat + selectedListServiceFee));
+  const selectedListPrePlatformTotal = Math.max(0, selectedListSubtotal + selectedListVat + selectedListServiceFee);
+  const selectedListPlatformFee = selectedList.length > 0 ? calcPlatformFee(selectedListPrePlatformTotal) : 0;
+  const selectedListGrandTotal = Math.round(Math.max(0, selectedListPrePlatformTotal + selectedListPlatformFee));
   const selectedListCount = selectedList.reduce((sum, item) => sum + (item.quantity || 1), 0);
 
   const isItemMatchWithFood = (item, food) => {
@@ -3354,7 +3405,8 @@ export default function App() {
     const subtotal = itemsToOrder.reduce((acc, it) => acc + (Number(it.totalPrice || it.unitPrice || 0) * (it.quantity || 1)), 0);
     const vat = Math.round(subtotal * 0.05);
     const serviceFee = subtotal > 0 ? 5 : 0;
-    const grandTotal = subtotal + vat + serviceFee;
+    const prePlatformTotal = subtotal + vat + serviceFee;
+    const grandTotal = prePlatformTotal + calcPlatformFee(prePlatformTotal);
 
     const newOrder = {
       id: `ord_${Date.now()}`,
@@ -3511,7 +3563,8 @@ export default function App() {
   const serviceFee = !isServiceChargeActive ? 0 : (
     serviceChargeType === 'flat' ? serviceChargeRate : (subtotal * (serviceChargeRate / 100))
   );
-  const grandTotal = Math.round(Math.max(0, subtotal + tax + serviceFee));
+  const cartPrePlatformTotal = Math.max(0, subtotal + tax + serviceFee);
+  const grandTotal = Math.round(Math.max(0, cartPrePlatformTotal + (cart.length > 0 ? calcPlatformFee(cartPrePlatformTotal) : 0)));
   const totalCartCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
   // Category Selection from Menu

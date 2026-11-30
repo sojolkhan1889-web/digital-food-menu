@@ -39,7 +39,7 @@ import {
   saveMerchantQRConfigToSupabase
 } from './superAdminStore';
 import { compressImage } from '../../lib/imageCompressor';
-import { uploadMediaFile } from '../../lib/mediaStorageService';
+import { resolveMediaUrl, uploadMediaFile } from '../../lib/mediaStorageService';
 import AllRestaurantsView from './AllRestaurantsView';
 import PremiumFeaturesAccessView from './PremiumFeaturesAccessView';
 import DGMSessionTrackingView from './DGMSessionTrackingView';
@@ -2952,31 +2952,49 @@ function PlatformSettingsView({ settings, onSaveSettings, onBack }) {
     });
   }, []);
 
-  const handleQrImageUpload = (e) => {
+  const handleQrImageUpload = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
     setUploadingQr(true);
-    const reader = new FileReader();
-    reader.onload = async () => {
-      try {
-        const compressed = await compressImage(String(reader.result || ''), {
-          maxWidth: 640,
-          maxHeight: 640,
-          quality: 0.85,
-          preferWebP: true
+    setQrStatusMsg('');
+    try {
+      let dataUrl = '';
+      if (file.type === 'image/svg+xml') {
+        dataUrl = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(String(reader.result || ''));
+          reader.onerror = () => reject(new Error('Failed to read SVG file'));
+          reader.readAsDataURL(file);
         });
-        const uploaded = await uploadMediaFile(compressed.dataUrl, {
-          filename: `merchant_qr_${Date.now()}`,
-          folder: 'merchant_qr'
+      } else {
+        const compressed = await compressImage(file, {
+          maxWidth: 1024,
+          maxHeight: 1024,
+          quality: 0.92,
+          autoTrimTransparency: false
         });
-        setQrConfig(prev => ({ ...prev, qrImageUrl: uploaded.url || compressed.dataUrl }));
-      } catch {
-        setQrStatusMsg('Failed processing QR image.');
-      } finally {
-        setUploadingQr(false);
+        dataUrl = compressed?.dataUrl || '';
       }
-    };
-    reader.readAsDataURL(file);
+
+      if (!dataUrl) {
+        setQrStatusMsg('Failed processing QR image.');
+        return;
+      }
+
+      const uploaded = await uploadMediaFile(dataUrl, {
+        filename: `merchant_qr_${Date.now()}`,
+        folder: 'merchant_qr'
+      });
+      const finalUrl = uploaded?.url || dataUrl;
+      setQrConfig(prev => ({ ...prev, qrImageUrl: finalUrl }));
+      setQrStatusMsg('✓ QR image uploaded — click "Save Merchant QR Settings" to apply.');
+    } catch (err) {
+      console.warn('Merchant QR upload error:', err);
+      setQrStatusMsg('Failed processing QR image.');
+    } finally {
+      setUploadingQr(false);
+    }
   };
 
   const handleSaveMerchantQr = async () => {
@@ -3129,13 +3147,17 @@ function PlatformSettingsView({ settings, onSaveSettings, onBack }) {
           </div>
 
           <div style={{ marginBottom: 16 }}>
-            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 4 }}>
               Official Merchant QR Image (Production PNG/JPG/WebP)
             </label>
+            <p style={{ margin: '0 0 8px', fontSize: 11, color: 'var(--muted)', lineHeight: 1.4 }}>
+              Recommended size: <strong style={{ color: 'var(--foreground)' }}>512×512 px to 1024×1024 px (1:1 Square)</strong>. Crop tightly around the QR code with minimal white border so it fills the bKash preview frame edge-to-edge.
+            </p>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               {qrConfig.qrImageUrl ? (
                 <img
-                  src={qrConfig.qrImageUrl}
+                  key={qrConfig.qrImageUrl}
+                  src={resolveMediaUrl(qrConfig.qrImageUrl, '')}
                   alt="Merchant QR"
                   style={{ width: 84, height: 84, objectFit: 'contain', borderRadius: 8, border: '1px solid var(--border)', background: '#fff', padding: 4 }}
                 />
@@ -3145,7 +3167,27 @@ function PlatformSettingsView({ settings, onSaveSettings, onBack }) {
                 </div>
               )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <input type="file" accept="image/*" onChange={handleQrImageUpload} style={{ fontSize: 12 }} />
+                <label style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  padding: '8px 14px',
+                  borderRadius: 8,
+                  border: '1px solid var(--border)',
+                  background: 'var(--bg)',
+                  color: 'var(--foreground)',
+                  fontSize: 12,
+                  fontWeight: 700,
+                  cursor: uploadingQr ? 'wait' : 'pointer'
+                }}>
+                  <span>{uploadingQr ? 'Uploading QR...' : 'Upload Merchant QR Image'}</span>
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                    onChange={handleQrImageUpload}
+                    style={{ display: 'none' }}
+                  />
+                </label>
                 {qrConfig.qrImageUrl && (
                   <button
                     type="button"
