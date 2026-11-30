@@ -12,6 +12,37 @@ export function mediaUploadPlugin() {
     name: 'vite-plugin-media-upload',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
+        // Serve /uploads/* directly from disk so newly uploaded images load immediately without Vite watcher/SPA fallback race
+        if (req.url && req.url.startsWith('/uploads/') && (req.method === 'GET' || req.method === 'HEAD')) {
+          try {
+            const cleanRel = decodeURIComponent(req.url.split('?')[0]).replace(/^\/+/, '');
+            const safeRel = path.normalize(cleanRel).replace(/^(\.\.(\/|\\|$))+/, '');
+            const candidatePaths = [
+              path.resolve(process.cwd(), 'public', safeRel),
+              path.resolve(process.cwd(), '3d-menu', 'public', safeRel)
+            ];
+            const foundPath = candidatePaths.find(p => fs.existsSync(p) && fs.statSync(p).isFile());
+            if (foundPath) {
+              const ext = path.extname(foundPath).toLowerCase();
+              const mimeMap = {
+                '.webp': 'image/webp',
+                '.png': 'image/png',
+                '.jpg': 'image/jpeg',
+                '.jpeg': 'image/jpeg',
+                '.svg': 'image/svg+xml',
+                '.gif': 'image/gif'
+              };
+              res.setHeader('Content-Type', mimeMap[ext] || 'application/octet-stream');
+              res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+              res.statusCode = 200;
+              if (req.method === 'HEAD') return res.end();
+              return res.end(fs.readFileSync(foundPath));
+            }
+          } catch (serveErr) {
+            console.warn('[MediaUpload] Direct /uploads serve warning:', serveErr.message);
+          }
+        }
+
         if (!req.url || !req.url.startsWith('/api/media/upload')) {
           return next();
         }
@@ -59,7 +90,8 @@ export function mediaUploadPlugin() {
 
                 // Determine extension
                 let ext = 'webp';
-                if (mimeType.includes('png')) ext = 'png';
+                if (mimeType.includes('svg')) ext = 'svg';
+                else if (mimeType.includes('png')) ext = 'png';
                 else if (mimeType.includes('jpeg') || mimeType.includes('jpg')) ext = 'jpg';
                 else if (mimeType.includes('webp')) ext = 'webp';
 

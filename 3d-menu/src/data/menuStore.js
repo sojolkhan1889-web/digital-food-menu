@@ -1122,12 +1122,30 @@ export const getStoredCategoryTranslations = (restaurantId) => {
   return initialCategoryTranslations;
 };
 
-export const saveStoredCategoryTranslations = (translations, restaurantId) => {
+export const syncCategoryTranslationsToSupabase = async (translations, restaurantId = 'resto_001') => {
+  if (!restaurantId || !translations || typeof translations !== 'object') return;
+  try {
+    const { error } = await supabase.from('platform_settings').upsert([{
+      id: `cat_i18n_${restaurantId}`,
+      platform_name: JSON.stringify(translations),
+      updated_at: new Date().toISOString()
+    }]);
+    if (error) console.warn('Supabase category translations sync warning:', error);
+    else invalidateRemoteDataCache(restaurantId);
+  } catch (err) {
+    console.warn('Supabase category translations sync caught:', err);
+  }
+};
+
+export const saveStoredCategoryTranslations = (translations, restaurantId, options = {}) => {
   try {
     const targetKey = restaurantId ? `${CATEGORY_TRANSLATIONS_KEY}_${restaurantId}` : null;
     localStorage.setItem(CATEGORY_TRANSLATIONS_KEY, JSON.stringify(translations));
     if (targetKey) {
       localStorage.setItem(targetKey, JSON.stringify(translations));
+    }
+    if (restaurantId && !options.skipRemoteSync) {
+      syncCategoryTranslationsToSupabase(translations, restaurantId);
     }
   } catch (e) {
     console.error('Error saving category translations:', e);
@@ -1414,10 +1432,11 @@ export const fetchRemoteData = async (restaurantId = 'resto_001', options = { in
       safeQuery(supabase.from('categories').select('*').eq('restaurant_id', targetId).order('display_order', { ascending: true })),
       safeQuery(supabase.from('subcategories').select('*').eq('restaurant_id', targetId).order('display_order', { ascending: true })),
       safeQuery(supabase.from('featured_sliders').select('*').eq('restaurant_id', targetId).order('display_order', { ascending: true })),
-      safeQuery(supabase.from('restaurant_settings').select('*').or(`id.eq.set_${targetId},restaurant_id.eq.${targetId}`).single())
+      safeQuery(supabase.from('restaurant_settings').select('*').or(`id.eq.set_${targetId},restaurant_id.eq.${targetId}`).single()),
+      safeQuery(supabase.from('platform_settings').select('platform_name').eq('id', `cat_i18n_${targetId}`).maybeSingle())
     ];
 
-    const [foodsRes, catsRes, subsRes, slidersRes, settingsRes] = await Promise.all(baseQueries);
+    const [foodsRes, catsRes, subsRes, slidersRes, settingsRes, catI18nRes] = await Promise.all(baseQueries);
 
     let ticketsRes = { data: null };
     let chatRes = { data: null };
@@ -1557,12 +1576,25 @@ export const fetchRemoteData = async (restaurantId = 'resto_001', options = { in
       }));
     }
 
+    let remoteCategoryTranslations = null;
+    if (catI18nRes?.data?.platform_name) {
+      try {
+        const parsedI18n = JSON.parse(catI18nRes.data.platform_name);
+        if (parsedI18n && typeof parsedI18n === 'object') {
+          remoteCategoryTranslations = { ...initialCategoryTranslations, ...parsedI18n };
+        }
+      } catch (parseErr) {
+        console.warn('Category translations parse warning:', parseErr);
+      }
+    }
+
     const result = {
       remoteFoods,
       remoteCategories,
       remoteSubcategories,
       remoteSliders,
       remoteSettings,
+      remoteCategoryTranslations,
       remoteTickets,
       remoteChat,
       remoteOrders

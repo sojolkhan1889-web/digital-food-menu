@@ -1519,3 +1519,17 @@ This file records all architectural specifications, resolved issues, feature imp
   - **Serialized Write Queue & Separate `Impressions` / `Views` / `Clicks` (`digitalMarketingService.js`, `DigitalMarketingView.jsx`, `App.jsx`):** Added `enqueueStoreMutation` so concurrent `IntersectionObserver` impressions never overwrite each other; separated `views` (incremented on `Explore Offer →` tap, `actionType === 'explore_offer'`) from `clicks` (`Explore Offer →` or `View Menu →` tap) and `impressions` (>=50% visible >=1s).
   - **Clear `Campaign CTR` vs `Offer CTR` & Live Modal Sync (`DigitalMarketingView.jsx`):** Added 4 KPI cards (`Total Impressions`, `Total Views`, `Total Clicks`, `Campaign CTR`), labeled per-offer rows as `Offer CTR` (`imp > 0 ? ... : (clk > 0 ? 100 : 0)`), and derived `activeDetailsCampaign` from `overview.campaigns` so open Performance modals update live.
   - **Anti-Shake & Supabase 5 GB/Month Egress Guard (`DigitalMarketingView.jsx`, `digitalMarketingService.js`):** Stabilized `useEffect` (`[]` deps + `hasLoadedOnceRef`) so `Recent Campaigns` never flashes/shakes, added a 15s in-memory TTL cache (`STORE_TTL_MS = 15000`) in `loadDigitalMarketingStore`, and wired `forceRefresh = true` on Supabase Realtime / `digital_marketing_updated` events for instant live updates without manual page reload.
+
+### Update: Restaurant Brand Logo Upload Fix & Zero-Runtime-Error Rule (Nov 30, 2026)
+- **1. Restaurant Brand Logo Upload Fix (`RestaurantPanel.jsx`, `vite-plugin-media-upload.js`, `server/uploadHandler.js`):**
+  - Fixed `useEffect([restaurantProfile])` overwriting unsaved `profileForm.logo` edits back to the old logo on background re-renders by comparing a serialized `remoteSig` (`lastSyncedProfileSigRef`).
+  - Wired `Upload from Device` to `compressImage` (512×512 PNG/JPG/WebP) + `FileReader` (SVG) + `uploadMediaFile(..., { folder: 'logos' })` -> `/api/media/upload` so logos save as static `/uploads/...` files on both Vite dev and private VPS (`server/uploadHandler.js`) with SVG support and `e.target.value = ''` reset.
+  - Fixed `ReferenceError: restaurantSlug is not defined` in `RestaurantPanel.jsx` by using `activeRestaurant?.slug || activeRestaurant?.id`.
+- **2. Mandatory Post-Edit Verification Rule (CRITICAL — Never Skip):**
+  - Before reporting any UI or logic fix as complete, ALWAYS:
+    1) Verify every referenced prop/variable/import exists in the target component's scope (never assume prop names without reading the component signature).
+    2) Run `npm --prefix 3d-menu run build` and confirm exit code `0`.
+    3) Open and verify the modified route in a real browser (checking console & page body for zero `ReferenceError`, `TypeError`, or `Something went wrong` ErrorBoundary screens).
+- **3. Cross-Device & Production Category Native Language Sync (`menuStore.js`, `App.jsx` — Nov 30, 2026):**
+  - Fixed custom category native names (e.g. Bengali `তন্দুরি গ্রিলস`, `দম বিরিয়ানি`, `ট্র্যাডিশনাল ড্রিংকস`) only persisting to `localStorage` and missing on Vercel / customer devices / private servers.
+  - Added `syncCategoryTranslationsToSupabase` in `menuStore.js` (persisting per-restaurant translations inside `platform_settings` row `cat_i18n_<restaurantId>` with zero SQL migration required), fetched `remoteCategoryTranslations` in `fetchRemoteData`, and added automatic one-time admin backfill from `localStorage` to Supabase.

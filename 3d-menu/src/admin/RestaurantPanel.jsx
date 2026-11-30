@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { compressImage } from '../lib/imageCompressor';
-import { resolveMediaUrl } from '../lib/mediaStorageService';
+import { resolveMediaUrl, uploadMediaFile } from '../lib/mediaStorageService';
 import {
   LayoutDashboard,
   Utensils,
@@ -477,10 +477,42 @@ export default function RestaurantPanel({
     serviceChargeRate: restaurantProfile?.serviceChargeRate !== undefined ? restaurantProfile.serviceChargeRate : 2.0
   });
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState('');
+  const [logoUploading, setLogoUploading] = useState(false);
+  const [logoPreviewDataUrl, setLogoPreviewDataUrl] = useState('');
+  const lastSyncedProfileSigRef = React.useRef('');
 
-  // Keep settings form synced when remote restaurant profile loads from Supabase
+  // Keep settings form synced ONLY when remote restaurant profile values actually change
+  // (prevents 1s clock ticks or background re-renders from overwriting unsaved logo/form edits)
   useEffect(() => {
     if (restaurantProfile && Object.keys(restaurantProfile).length > 0) {
+      const remoteVatEnabled = restaurantProfile.vatEnabled !== undefined
+        ? Boolean(restaurantProfile.vatEnabled)
+        : (restaurantProfile.vat_enabled !== undefined ? Boolean(restaurantProfile.vat_enabled) : undefined);
+      const remoteScEnabled = restaurantProfile.serviceChargeEnabled !== undefined
+        ? Boolean(restaurantProfile.serviceChargeEnabled)
+        : (restaurantProfile.service_charge_enabled !== undefined ? Boolean(restaurantProfile.service_charge_enabled) : undefined);
+
+      const remoteSig = JSON.stringify({
+        id: restaurantProfile.id || activeRestaurant?.id || activeRestaurant?.slug || '',
+        name: restaurantProfile.name || '',
+        tagline: restaurantProfile.tagline ?? '',
+        logo: restaurantProfile.logo ?? '',
+        loginId: restaurantProfile.loginId || '',
+        email: restaurantProfile.email || '',
+        phone: restaurantProfile.phone || '',
+        currency: restaurantProfile.currency || '',
+        tableCount: restaurantProfile.tableCount || '',
+        vatEnabled: remoteVatEnabled,
+        vatType: restaurantProfile.vatType || '',
+        vatRate: restaurantProfile.vatRate ?? '',
+        serviceChargeEnabled: remoteScEnabled,
+        serviceChargeType: restaurantProfile.serviceChargeType || '',
+        serviceChargeRate: restaurantProfile.serviceChargeRate ?? ''
+      });
+
+      if (remoteSig === lastSyncedProfileSigRef.current) return;
+      lastSyncedProfileSigRef.current = remoteSig;
+
       setProfileForm(prev => ({
         ...prev,
         name: restaurantProfile.name || prev.name,
@@ -491,19 +523,15 @@ export default function RestaurantPanel({
         phone: restaurantProfile.phone || prev.phone,
         currency: restaurantProfile.currency || prev.currency,
         tableCount: restaurantProfile.tableCount || prev.tableCount,
-        vatEnabled: restaurantProfile.vatEnabled !== undefined
-          ? Boolean(restaurantProfile.vatEnabled)
-          : (restaurantProfile.vat_enabled !== undefined ? Boolean(restaurantProfile.vat_enabled) : prev.vatEnabled),
+        vatEnabled: remoteVatEnabled !== undefined ? remoteVatEnabled : prev.vatEnabled,
         vatType: restaurantProfile.vatType || prev.vatType,
         vatRate: restaurantProfile.vatRate !== undefined ? restaurantProfile.vatRate : prev.vatRate,
-        serviceChargeEnabled: restaurantProfile.serviceChargeEnabled !== undefined
-          ? Boolean(restaurantProfile.serviceChargeEnabled)
-          : (restaurantProfile.service_charge_enabled !== undefined ? Boolean(restaurantProfile.service_charge_enabled) : prev.serviceChargeEnabled),
+        serviceChargeEnabled: remoteScEnabled !== undefined ? remoteScEnabled : prev.serviceChargeEnabled,
         serviceChargeType: restaurantProfile.serviceChargeType || prev.serviceChargeType,
         serviceChargeRate: restaurantProfile.serviceChargeRate !== undefined ? restaurantProfile.serviceChargeRate : prev.serviceChargeRate
       }));
     }
-  }, [restaurantProfile]);
+  }, [restaurantProfile, activeRestaurant?.id, activeRestaurant?.slug]);
 
   // Support tab local state
   const [supportSubTab, setSupportSubTab] = useState('tickets'); // 'tickets' | 'chat'
@@ -1530,9 +1558,15 @@ export default function RestaurantPanel({
             >
               {profileForm.logo ? (
                 <img
-                  src={profileForm.logo}
+                  key={profileForm.logo}
+                  src={resolveMediaUrl(profileForm.logo, '')}
                   alt={profileForm.name || 'Restaurant Logo'}
                   className="w-full h-full object-contain scale-110 select-none filter contrast-[1.03] brightness-[1.01]"
+                  onError={(e) => {
+                    if (logoPreviewDataUrl && e.currentTarget.src !== logoPreviewDataUrl) {
+                      e.currentTarget.src = logoPreviewDataUrl;
+                    }
+                  }}
                 />
               ) : (
                 <Utensils className="w-7 h-7 text-white" />
@@ -3568,13 +3602,22 @@ export default function RestaurantPanel({
                             {profileForm.logo ? (
                               <div className="relative w-full h-full flex items-center justify-center group">
                                 <img
-                                  src={profileForm.logo}
+                                  key={profileForm.logo}
+                                  src={resolveMediaUrl(profileForm.logo, '')}
                                   alt="Restaurant Logo"
                                   className="max-h-full max-w-full object-contain drop-shadow-md"
+                                  onError={(e) => {
+                                    if (logoPreviewDataUrl && e.currentTarget.src !== logoPreviewDataUrl) {
+                                      e.currentTarget.src = logoPreviewDataUrl;
+                                    }
+                                  }}
                                 />
                                 <button
                                   type="button"
-                                  onClick={() => setProfileForm({ ...profileForm, logo: '' })}
+                                  onClick={() => {
+                                    setLogoPreviewDataUrl('');
+                                    setProfileForm(prev => ({ ...prev, logo: '' }));
+                                  }}
                                   className="absolute top-0 right-0 p-1.5 rounded-full bg-red-600 hover:bg-red-500 text-white shadow-xs cursor-pointer opacity-80 hover:opacity-100 transition-opacity"
                                   title="Remove Logo"
                                 >
@@ -3593,28 +3636,50 @@ export default function RestaurantPanel({
                         {/* Local Upload & URL Input */}
                         <div className="sm:col-span-9 space-y-3">
                           <div className="flex flex-col sm:flex-row gap-2">
-                            <label className="px-5 py-2.5 rounded-[5px] bg-orange-600 hover:bg-orange-500 active:scale-98 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors shrink-0">
+                            <label className={`px-5 py-2.5 rounded-[5px] bg-orange-600 hover:bg-orange-500 active:scale-98 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors shrink-0 ${logoUploading ? 'opacity-70 pointer-events-none' : ''}`}>
                               <Upload className="w-4 h-4" />
-                              <span>Upload from Device</span>
+                              <span>{logoUploading ? 'Uploading...' : 'Upload from Device'}</span>
                               <input
                                 type="file"
                                 accept="image/png,image/jpeg,image/webp,image/svg+xml"
                                 className="hidden"
                                 onChange={async (e) => {
                                   const file = e.target.files?.[0];
+                                  e.target.value = '';
                                   if (!file) return;
+                                  setLogoUploading(true);
                                   try {
-                                    const res = await compressImage(file, {
-                                      maxWidth: 400,
-                                      maxHeight: 400,
-                                      quality: 0.88,
-                                      autoTrimTransparency: false
-                                    });
-                                    if (res && res.dataUrl) {
-                                      setProfileForm(prev => ({ ...prev, logo: res.dataUrl }));
+                                    let dataUrl = '';
+                                    if (file.type === 'image/svg+xml') {
+                                      dataUrl = await new Promise((resolve, reject) => {
+                                        const reader = new FileReader();
+                                        reader.onload = () => resolve(String(reader.result || ''));
+                                        reader.onerror = () => reject(new Error('Failed to read SVG file'));
+                                        reader.readAsDataURL(file);
+                                      });
+                                    } else {
+                                      const res = await compressImage(file, {
+                                        maxWidth: 512,
+                                        maxHeight: 512,
+                                        quality: 0.9,
+                                        autoTrimTransparency: false
+                                      });
+                                      dataUrl = res?.dataUrl || '';
+                                    }
+
+                                    if (dataUrl) {
+                                      setLogoPreviewDataUrl(dataUrl);
+                                      const uploadRes = await uploadMediaFile(dataUrl, {
+                                        filename: `${activeRestaurant?.slug || activeRestaurant?.id || 'restaurant'}_logo`,
+                                        folder: 'logos'
+                                      });
+                                      const finalLogoUrl = uploadRes?.url || dataUrl;
+                                      setProfileForm(prev => ({ ...prev, logo: finalLogoUrl }));
                                     }
                                   } catch (err) {
-                                    console.warn('Logo compression error:', err);
+                                    console.warn('Logo upload error:', err);
+                                  } finally {
+                                    setLogoUploading(false);
                                   }
                                 }}
                               />

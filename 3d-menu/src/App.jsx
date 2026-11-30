@@ -732,6 +732,18 @@ export default function App() {
           setFeaturedSliders([]);
         }
 
+        if (data.remoteCategoryTranslations) {
+          setCategoryTranslations(data.remoteCategoryTranslations);
+          saveStoredCategoryTranslations(data.remoteCategoryTranslations, restoId, { skipRemoteSync: true });
+        } else if (isAdminMode) {
+          // One-time backfill from localStorage to Supabase when admin opens panel
+          const localTrans = getStoredCategoryTranslations(restoId);
+          if (localTrans && Object.keys(localTrans).length > 0) {
+            setCategoryTranslations(localTrans);
+            saveStoredCategoryTranslations(localTrans, restoId);
+          }
+        }
+
         if (data.remoteSettings) {
           setRestaurantProfile(data.remoteSettings);
           saveStoredRestaurantProfile(data.remoteSettings, restoId);

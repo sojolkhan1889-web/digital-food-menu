@@ -41,7 +41,8 @@ export async function handleMediaUploadRequest(req, res) {
         const mimeType = matches[1];
         const buffer = Buffer.from(matches[2], 'base64');
         let ext = 'webp';
-        if (mimeType.includes('png')) ext = 'png';
+        if (mimeType.includes('svg')) ext = 'svg';
+        else if (mimeType.includes('png')) ext = 'png';
         else if (mimeType.includes('jpeg') || mimeType.includes('jpg')) ext = 'jpg';
 
         const uploadDir = process.env.UPLOADS_DIR || path.resolve(process.cwd(), 'public/uploads');
