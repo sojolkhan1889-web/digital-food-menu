@@ -9,6 +9,7 @@ import {
   Users,
   Store,
   Bell,
+  Send,
   Image as ImageIcon,
   ArrowLeft,
   ArrowRight,
@@ -38,6 +39,11 @@ import {
   getCampaignDaysCount,
   getDateKeyInTimezone
 } from './digitalMarketingService';
+import NotificationMarketingView from './NotificationMarketingView';
+import {
+  fetchNotificationMarketingOverview,
+  processDueScheduledNotificationCampaigns
+} from './notificationMarketingService';
 
 const STATUS_BADGE_MAP = {
   Running: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -118,14 +124,36 @@ export default function DigitalMarketingView({
   const [isReviewLaunchOpen, setIsReviewLaunchOpen] = useState(false);
   const [detailsCampaign, setDetailsCampaign] = useState(null);
 
+  // Notification Marketing (Phase 02) & Campaign Type Switch state
+  const [notifOverview, setNotifOverview] = useState({
+    campaigns: [],
+    kpis: {
+      activeCampaigns: 0,
+      scheduledSends: 0,
+      totalNotificationCampaigns: 0,
+      notificationsSentToday: 0,
+      todayOfferViews: 0,
+      todayClicks: 0,
+      totalAdRevenue: 0,
+      restaurantsUsingNotifications: 0
+    }
+  });
+  const [recentChannelTab, setRecentChannelTab] = useState('more_offers'); // 'more_offers' | 'notification' | 'banner_ads'
+  const [notifInitialTab, setNotifInitialTab] = useState('create');
+  const [notifInitialDetailsId, setNotifInitialDetailsId] = useState(null);
+
   const hasLoadedOnceRef = React.useRef(false);
 
   const loadOverviewData = async (silent = false, forceRefresh = false) => {
     if (!silent && !hasLoadedOnceRef.current) setLoadingOverview(true);
     try {
-      const data = await fetchDigitalMarketingOverview(restaurants, forceRefresh);
+      const [moreData, notifData] = await Promise.all([
+        fetchDigitalMarketingOverview(restaurants, forceRefresh),
+        fetchNotificationMarketingOverview(restaurants, forceRefresh)
+      ]);
       hasLoadedOnceRef.current = true;
-      setOverview(data);
+      setOverview(moreData);
+      if (notifData) setNotifOverview(notifData);
     } finally {
       setLoadingOverview(false);
     }
@@ -133,6 +161,10 @@ export default function DigitalMarketingView({
 
   useEffect(() => {
     loadOverviewData(false, false);
+    processDueScheduledNotificationCampaigns().then(ran => {
+      if (ran && ran.length > 0) loadOverviewData(true, true);
+    });
+
     const channel = supabase
       .channel('realtime_digital_marketing_store')
       .on('postgres_changes', {
@@ -145,12 +177,27 @@ export default function DigitalMarketingView({
       })
       .subscribe();
 
+    const notifChannel = supabase
+      .channel('realtime_digital_marketing_notif_store')
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'platform_settings',
+        filter: 'id=eq.notification_marketing_store_v1'
+      }, () => {
+        loadOverviewData(true, true);
+      })
+      .subscribe();
+
     const handleCustomUpdate = () => loadOverviewData(true, true);
     window.addEventListener('digital_marketing_updated', handleCustomUpdate);
+    window.addEventListener('notification_marketing_updated', handleCustomUpdate);
 
     return () => {
       supabase.removeChannel(channel);
+      supabase.removeChannel(notifChannel);
       window.removeEventListener('digital_marketing_updated', handleCustomUpdate);
+      window.removeEventListener('notification_marketing_updated', handleCustomUpdate);
     };
   }, []);
 
@@ -374,6 +421,19 @@ export default function DigitalMarketingView({
 
   return (
     <div className="space-y-5">
+      {subView === 'notifications' && (
+        <NotificationMarketingView
+          restaurants={restaurants}
+          initialTab={notifInitialTab}
+          initialDetailsId={notifInitialDetailsId}
+          onBackToDigitalMarketing={() => {
+            setSubView('overview');
+            loadOverviewData(true, true);
+          }}
+          onShowToast={onShowToast}
+        />
+      )}
+
       {/* =================================================================== */}
       {/* VIEW 1: DIGITAL MARKETING OVERVIEW (Control Center)                 */}
       {/* =================================================================== */}
@@ -404,19 +464,19 @@ export default function DigitalMarketingView({
             </button>
           </div>
 
-          {/* 8 Live KPI Cards (4x2 Grid) */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+          {/* 10 Live KPI Cards (All Channels Overview, strictly keeping Notification Sent separate from Impressions) */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-3.5">
             {[
               {
                 label: 'Active Campaigns',
-                value: overview.kpis.activeCampaigns,
-                sub: 'Currently running',
+                value: overview.kpis.activeCampaigns + (notifOverview.kpis.activeCampaigns || 0),
+                sub: 'All channels · currently active',
                 Icon: Megaphone,
                 iconBg: 'bg-emerald-50 text-emerald-600'
               },
               {
                 label: 'Scheduled Campaigns',
-                value: overview.kpis.scheduledCampaigns,
+                value: overview.kpis.scheduledCampaigns + (notifOverview.kpis.scheduledSends || 0),
                 sub: 'Upcoming start dates',
                 Icon: CalendarDays,
                 iconBg: 'bg-sky-50 text-sky-600'
@@ -424,51 +484,65 @@ export default function DigitalMarketingView({
               {
                 label: 'More Offers Campaigns',
                 value: overview.kpis.moreOffersCampaigns,
-                sub: 'All campaign records',
+                sub: 'Phase 01 records',
                 Icon: Tag,
                 iconBg: 'bg-orange-50 text-orange-600'
               },
               {
-                label: "Today's Impressions",
-                value: overview.kpis.todayImpressions.toLocaleString('en-US'),
-                sub: 'Valid offer views today',
-                Icon: Eye,
-                iconBg: 'bg-orange-50 text-orange-600'
-              },
-              {
-                label: "Today's Clicks",
-                value: overview.kpis.todayClicks.toLocaleString('en-US'),
-                sub: 'Tracked ad clicks today',
-                Icon: MousePointerClick,
+                label: 'Notification Campaigns',
+                value: notifOverview.kpis.totalNotificationCampaigns || 0,
+                sub: 'Phase 02 records',
+                Icon: Bell,
                 iconBg: 'bg-violet-50 text-violet-600'
               },
               {
                 label: 'Total Ad Revenue',
-                value: `৳${Number(overview.kpis.totalAdRevenue || 0).toLocaleString('en-US')}`,
-                sub: 'Verified ad payments',
+                value: `৳${Number((overview.kpis.totalAdRevenue || 0) + (notifOverview.kpis.totalAdRevenue || 0)).toLocaleString('en-US')}`,
+                sub: 'Verified ad payments (All channels)',
                 Icon: Coins,
                 iconBg: 'bg-emerald-50 text-emerald-600'
               },
               {
-                label: 'Campaign Reach',
-                value: overview.kpis.campaignReach.toLocaleString('en-US'),
-                sub: 'Unique visitors today',
-                Icon: Users,
+                label: "Today's Impressions",
+                value: overview.kpis.todayImpressions.toLocaleString('en-US'),
+                sub: 'More Offers only',
+                Icon: Eye,
+                iconBg: 'bg-orange-50 text-orange-600'
+              },
+              {
+                label: "Today's Ad Clicks",
+                value: overview.kpis.todayClicks.toLocaleString('en-US'),
+                sub: 'More Offers clicks today',
+                Icon: MousePointerClick,
+                iconBg: 'bg-violet-50 text-violet-600'
+              },
+              {
+                label: 'Notifications Sent Today',
+                value: (notifOverview.kpis.notificationsSentToday || 0).toLocaleString('en-US'),
+                sub: 'Notification Marketing only',
+                Icon: Send,
                 iconBg: 'bg-sky-50 text-sky-600'
               },
               {
+                label: 'Notification Clicks Today',
+                value: (notifOverview.kpis.todayClicks || 0).toLocaleString('en-US'),
+                sub: 'Unique push clicks today',
+                Icon: MousePointerClick,
+                iconBg: 'bg-violet-50 text-violet-600'
+              },
+              {
                 label: 'Restaurants Promoting',
-                value: overview.kpis.restaurantsPromoting,
-                sub: 'Unique active advertisers',
+                value: overview.kpis.restaurantsPromoting + (notifOverview.kpis.restaurantsUsingNotifications || 0),
+                sub: 'Across marketing channels',
                 Icon: Store,
                 iconBg: 'bg-orange-50 text-orange-600'
               }
             ].map(({ label, value, sub, Icon, iconBg }) => (
               <div
                 key={label}
-                className="bg-white border border-slate-200 hover:border-orange-300 rounded-[10px] p-4 flex items-start gap-3.5 transition-all hover:-translate-y-0.5 shadow-2xs"
+                className="group bg-white border border-slate-200 hover:border-orange-300 rounded-[10px] p-4 flex items-start gap-3.5 transition-all duration-200 hover:-translate-y-0.5 hover:shadow-sm"
               >
-                <div className={`w-10 h-10 rounded-[9px] flex items-center justify-center shrink-0 ${iconBg}`}>
+                <div className={`w-10 h-10 rounded-[9px] flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-110 group-hover:rotate-3 ${iconBg}`}>
                   <Icon className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
@@ -514,27 +588,32 @@ export default function DigitalMarketingView({
                 </div>
               </div>
 
-              {/* Phase 02: Notification Marketing (Coming Soon) */}
-              <div className="rounded-[9px] border border-slate-200 bg-white p-4 flex flex-col justify-between min-h-[160px]">
+              {/* Phase 02: Notification Marketing (Active) */}
+              <div className="rounded-[9px] border border-[#f5bc89] bg-[#fffaf5] p-4 flex flex-col justify-between min-h-[160px]">
                 <div className="flex items-start gap-3">
-                  <div className="w-10 h-10 rounded-[9px] bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
+                  <div className="w-10 h-10 rounded-[9px] bg-violet-100 text-violet-700 flex items-center justify-center shrink-0">
                     <Bell className="w-5 h-5" />
                   </div>
                   <div>
                     <h4 className="text-sm sm:text-base font-extrabold text-slate-900">Notification Marketing</h4>
                     <p className="text-xs text-slate-600 mt-1 leading-relaxed">
-                      Send promotional notifications to eligible customers across participating venues.
+                      Send promotional notifications to eligible followers of a selected restaurant.
                     </p>
                   </div>
                 </div>
                 <div className="flex items-center justify-between pt-4 mt-auto">
-                  <span className="text-[11px] font-semibold text-slate-400">Phase 02</span>
+                  <span className="text-[11px] font-bold text-emerald-700">Available · Phase 02</span>
                   <button
                     type="button"
-                    onClick={() => onShowToast && onShowToast('Notification Marketing (Phase 02) is planned for the next release.', 'info')}
-                    className="px-3 py-1.5 rounded-[6px] bg-slate-100 text-slate-600 text-xs font-semibold cursor-pointer hover:bg-slate-200 transition-colors"
+                    onClick={() => {
+                      setNotifInitialTab('create');
+                      setNotifInitialDetailsId(null);
+                      setSubView('notifications');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-[7px] bg-[#f76b00] hover:bg-[#e05d00] text-white text-xs font-bold transition-colors cursor-pointer"
                   >
-                    Coming Soon
+                    <span>Manage Notifications</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
               </div>
@@ -566,128 +645,253 @@ export default function DigitalMarketingView({
             </div>
           </div>
 
-          {/* Recent Campaigns Table */}
+          {/* Recent Campaigns Table with Campaign Type Switch Button (PDF Step 10) */}
           <div className="bg-white border border-slate-200 rounded-[10px] overflow-hidden">
-            <div className="px-5 py-3.5 border-b border-slate-200 flex items-center justify-between gap-3">
+            <div className="px-5 py-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
               <div>
                 <h3 className="text-base font-extrabold text-slate-900">Recent Campaigns</h3>
-                <p className="text-xs text-slate-500 mt-0.5">More Offers · Current campaign delivery</p>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  {recentChannelTab === 'more_offers'
+                    ? 'More Offers Marketing · Current campaign delivery'
+                    : recentChannelTab === 'notification'
+                    ? 'Notification Marketing · Promotional push campaigns'
+                    : 'Banner Ads Marketing · Phase 03 (Coming Soon)'}
+                </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setSubView('manage')}
-                className="text-xs font-bold text-[#e66000] hover:underline flex items-center gap-1 cursor-pointer"
-              >
-                <span>View All Campaigns</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
+
+              <div className="flex flex-wrap items-center gap-3">
+                {/* Campaign Type Switch Button */}
+                <div className="inline-flex p-1 rounded-[8px] bg-slate-100 border border-slate-200 gap-1">
+                  {[
+                    { id: 'more_offers', label: 'More Offers Marketing' },
+                    { id: 'notification', label: 'Notification Marketing' },
+                    { id: 'banner_ads', label: 'Banner Ads (Phase 03)' }
+                  ].map(tab => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => setRecentChannelTab(tab.id)}
+                      className={`px-3 py-1.5 rounded-[6px] text-xs font-bold cursor-pointer transition-colors ${
+                        recentChannelTab === tab.id
+                          ? 'bg-white text-[#e66000] shadow-2xs'
+                          : 'text-slate-600 hover:text-slate-900'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  ))}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (recentChannelTab === 'notification') {
+                      setNotifInitialTab('manage');
+                      setNotifInitialDetailsId(null);
+                      setSubView('notifications');
+                    } else {
+                      setSubView('manage');
+                    }
+                  }}
+                  className="text-xs font-bold text-[#e66000] hover:underline flex items-center gap-1 cursor-pointer"
+                >
+                  <span>View All Campaigns</span>
+                  <ArrowRight className="w-3.5 h-3.5" />
+                </button>
+              </div>
             </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                  <tr>
-                    <th className="px-4 py-3">Restaurant / Campaign</th>
-                    <th className="px-4 py-3">Selected Offers</th>
-                    <th className="px-4 py-3">Today&apos;s Impressions</th>
-                    <th className="px-4 py-3">Today&apos;s Clicks</th>
-                    <th className="px-4 py-3">Campaign Period</th>
-                    <th className="px-4 py-3">Campaign Fee</th>
-                    <th className="px-4 py-3">Status</th>
-                    <th className="px-4 py-3">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-100 text-xs sm:text-[13px]">
-                  {loadingOverview ? (
+
+            {recentChannelTab === 'more_offers' && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
-                        Loading live campaigns...
-                      </td>
+                      <th className="px-4 py-3">Restaurant / Campaign</th>
+                      <th className="px-4 py-3">Selected Offers</th>
+                      <th className="px-4 py-3">Today&apos;s Impressions</th>
+                      <th className="px-4 py-3">Today&apos;s Clicks</th>
+                      <th className="px-4 py-3">Campaign Period</th>
+                      <th className="px-4 py-3">Campaign Fee</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Action</th>
                     </tr>
-                  ) : overview.campaigns.length === 0 ? (
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs sm:text-[13px]">
+                    {loadingOverview ? (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                          Loading live campaigns...
+                        </td>
+                      </tr>
+                    ) : overview.campaigns.length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                          No More Offers campaigns created yet. Click <strong>+ Create Campaign</strong> to launch your first ad.
+                        </td>
+                      </tr>
+                    ) : (
+                      overview.campaigns.slice(0, 6).map(c => {
+                        const pct = Math.min(100, (c.todayImpressions / Math.max(1, c.dailyImpressionLimit)) * 100);
+                        return (
+                          <tr key={c.id} className="hover:bg-slate-50/70">
+                            <td className="px-4 py-3">
+                              <div className="font-bold text-slate-900">{c.restaurantName}</div>
+                              <div className="text-[11px] text-slate-500">{c.campaignName}</div>
+                            </td>
+                            <td className="px-4 py-3 font-semibold text-slate-700">
+                              {(c.offerIds || []).length}
+                            </td>
+                            <td className="px-4 py-3 min-w-[140px]">
+                              <div className="font-bold text-slate-800 tabular-nums">
+                                {c.todayImpressions.toLocaleString('en-US')} / {Number(c.dailyImpressionLimit || 0).toLocaleString('en-US')}
+                              </div>
+                              <div className="h-1.5 rounded-full bg-slate-200 mt-1.5 overflow-hidden max-w-[120px]">
+                                <div className="h-full bg-[#f76b00] rounded-full transition-all" style={{ width: `${pct}%` }} />
+                              </div>
+                            </td>
+                            <td className="px-4 py-3 font-bold text-slate-800 tabular-nums">
+                              {c.todayClicks.toLocaleString('en-US')}
+                            </td>
+                            <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
+                              {formatPeriodLabel(c.startDate, c.endDate)}
+                            </td>
+                            <td className="px-4 py-3 font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                              {c.restaurantCurrency}{Number(c.campaignFee || 0).toLocaleString('en-US')}
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <span className={`inline-block px-2.5 py-0.5 rounded-[5px] border text-[11px] font-bold ${STATUS_BADGE_MAP[c.effectiveStatus] || STATUS_BADGE_MAP.Draft}`}>
+                                {c.effectiveStatus}
+                              </span>
+                            </td>
+                            <td className="px-4 py-3 whitespace-nowrap">
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  onClick={() => setDetailsCampaign(c)}
+                                  className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-orange-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
+                                >
+                                  View Details
+                                </button>
+                                {c.effectiveStatus === 'Running' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCampaignRowAction(c, 'Pause')}
+                                    className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-orange-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
+                                  >
+                                    Pause
+                                  </button>
+                                )}
+                                {c.effectiveStatus === 'Paused' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCampaignRowAction(c, 'Resume')}
+                                    className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-emerald-400 text-emerald-700 text-[11px] font-semibold cursor-pointer bg-white"
+                                  >
+                                    Resume
+                                  </button>
+                                )}
+                                {(c.effectiveStatus === 'Scheduled' || c.effectiveStatus === 'Draft') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => handleCampaignRowAction(c, 'Edit')}
+                                    className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-orange-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
+                                  >
+                                    Edit
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {recentChannelTab === 'notification' && (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left border-collapse">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
                     <tr>
-                      <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
-                        No campaigns created yet. Click <strong>+ Create Campaign</strong> to launch your first More Offers ad.
-                      </td>
+                      <th className="px-4 py-3">Restaurant / Campaign</th>
+                      <th className="px-4 py-3">Selected Offer</th>
+                      <th className="px-4 py-3">Sent / Target</th>
+                      <th className="px-4 py-3">Clicks</th>
+                      <th className="px-4 py-3">Offer Views</th>
+                      <th className="px-4 py-3">Campaign Fee</th>
+                      <th className="px-4 py-3">Status</th>
+                      <th className="px-4 py-3">Action</th>
                     </tr>
-                  ) : (
-                    overview.campaigns.slice(0, 6).map(c => {
-                      const pct = Math.min(100, (c.todayImpressions / Math.max(1, c.dailyImpressionLimit)) * 100);
-                      return (
-                        <tr key={c.id} className="hover:bg-slate-50/70">
+                  </thead>
+                  <tbody className="divide-y divide-slate-100 text-xs sm:text-[13px]">
+                    {(notifOverview.campaigns || []).length === 0 ? (
+                      <tr>
+                        <td colSpan={8} className="px-4 py-10 text-center text-slate-500">
+                          No Notification Marketing campaigns yet. Open <strong>Manage Notifications →</strong> to create one.
+                        </td>
+                      </tr>
+                    ) : (
+                      (notifOverview.campaigns || []).slice(0, 6).map(nc => (
+                        <tr
+                          key={nc.id}
+                          className={
+                            nc.status === 'Scheduled'
+                              ? 'bg-sky-50/90 hover:bg-sky-100/80 border-l-4 border-l-sky-500 transition-colors'
+                              : 'hover:bg-slate-50/70'
+                          }
+                        >
                           <td className="px-4 py-3">
-                            <div className="font-bold text-slate-900">{c.restaurantName}</div>
-                            <div className="text-[11px] text-slate-500">{c.campaignName}</div>
+                            <div className="font-bold text-slate-900">{nc.restaurantName}</div>
+                            <div className="text-[11px] text-slate-500">{nc.id} · {nc.campaignName}</div>
                           </td>
-                          <td className="px-4 py-3 font-semibold text-slate-700">
-                            {(c.offerIds || []).length}
-                          </td>
-                          <td className="px-4 py-3 min-w-[140px]">
-                            <div className="font-bold text-slate-800 tabular-nums">
-                              {c.todayImpressions.toLocaleString('en-US')} / {Number(c.dailyImpressionLimit || 0).toLocaleString('en-US')}
-                            </div>
-                            <div className="h-1.5 rounded-full bg-slate-200 mt-1.5 overflow-hidden max-w-[120px]">
-                              <div className="h-full bg-[#f76b00] rounded-full transition-all" style={{ width: `${pct}%` }} />
-                            </div>
+                          <td className="px-4 py-3 font-medium text-slate-700">
+                            {nc.offerSnapshot?.title || 'Offer'}
                           </td>
                           <td className="px-4 py-3 font-bold text-slate-800 tabular-nums">
-                            {c.todayClicks.toLocaleString('en-US')}
+                            {(nc.metrics?.sent || 0).toLocaleString('en-US')} / {(nc.metrics?.targetRecipients || 0).toLocaleString('en-US')}
                           </td>
-                          <td className="px-4 py-3 text-slate-600 whitespace-nowrap">
-                            {formatPeriodLabel(c.startDate, c.endDate)}
+                          <td className="px-4 py-3 font-bold text-slate-800 tabular-nums">
+                            {(nc.metrics?.clicks || 0).toLocaleString('en-US')}
+                          </td>
+                          <td className="px-4 py-3 font-bold text-violet-700 tabular-nums">
+                            {(nc.metrics?.offerViews || 0).toLocaleString('en-US')}
                           </td>
                           <td className="px-4 py-3 font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                            {c.restaurantCurrency}{Number(c.campaignFee || 0).toLocaleString('en-US')}
+                            {nc.restaurantCurrency}{Number(nc.campaignFee || 0).toFixed(2)}
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
-                            <span className={`inline-block px-2.5 py-0.5 rounded-[5px] border text-[11px] font-bold ${STATUS_BADGE_MAP[c.effectiveStatus] || STATUS_BADGE_MAP.Draft}`}>
-                              {c.effectiveStatus}
+                            <span className="inline-block px-2.5 py-0.5 rounded-[5px] border text-[11px] font-bold bg-violet-50 text-violet-700 border-violet-200">
+                              {nc.status}
                             </span>
                           </td>
                           <td className="px-4 py-3 whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <button
-                                type="button"
-                                onClick={() => setDetailsCampaign(c)}
-                                className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-orange-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
-                              >
-                                View Details
-                              </button>
-                              {c.effectiveStatus === 'Running' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCampaignRowAction(c, 'Pause')}
-                                  className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-orange-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
-                                >
-                                  Pause
-                                </button>
-                              )}
-                              {c.effectiveStatus === 'Paused' && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCampaignRowAction(c, 'Resume')}
-                                  className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-emerald-400 text-emerald-700 text-[11px] font-semibold cursor-pointer bg-white"
-                                >
-                                  Resume
-                                </button>
-                              )}
-                              {(c.effectiveStatus === 'Scheduled' || c.effectiveStatus === 'Draft') && (
-                                <button
-                                  type="button"
-                                  onClick={() => handleCampaignRowAction(c, 'Edit')}
-                                  className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-orange-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
-                                >
-                                  Edit
-                                </button>
-                              )}
-                            </div>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setNotifInitialTab('performance');
+                                setNotifInitialDetailsId(nc.id);
+                                setSubView('notifications');
+                              }}
+                              className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-orange-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
+                            >
+                              View Details
+                            </button>
                           </td>
                         </tr>
-                      );
-                    })
-                  )}
-                </tbody>
-              </table>
-            </div>
+                      ))
+                    )}
+                  </tbody>
+                </table>
+              </div>
+            )}
+
+            {recentChannelTab === 'banner_ads' && (
+              <div className="p-10 text-center text-xs sm:text-sm text-slate-500">
+                <strong>Banner Ads Marketing (Phase 03)</strong> is planned after Notification Marketing testing is completed.
+              </div>
+            )}
           </div>
         </>
       )}
@@ -695,7 +899,7 @@ export default function DigitalMarketingView({
       {/* =================================================================== */}
       {/* VIEW 2 & 3 HEADER: MORE OFFERS MARKETING SUBPAGE                    */}
       {/* =================================================================== */}
-      {subView !== 'overview' && (
+      {(subView === 'manage' || subView === 'create') && (
         <div className="space-y-4">
           <div className="text-xs text-slate-500 flex items-center gap-2">
             <button

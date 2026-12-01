@@ -709,8 +709,13 @@ export const recordRestaurantFollow = async (restaurantId = 'resto_001') => {
     }
   }
 
-  // Sync to Supabase restaurant_followers table with push subscription
-  const userAgent = typeof navigator !== 'undefined' ? (navigator.userAgent || '').slice(0, 150) : '';
+  // Sync to Supabase restaurant_followers table with push subscription & preferred language tag
+  let customerLang = 'en';
+  try {
+    customerLang = localStorage.getItem(`dgm_customer_lang_${restaurantId}`) || localStorage.getItem('dgm_customer_lang') || 'en';
+  } catch (_) {}
+  const baseUa = typeof navigator !== 'undefined' ? (navigator.userAgent || '').slice(0, 130) : '';
+  const userAgent = `[lang:${customerLang}] ${baseUa}`.slice(0, 150);
   const { data: existingRows, error: queryError } = await supabase
     .from('restaurant_followers')
     .select('id')
@@ -818,7 +823,10 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
   const now = new Date().toISOString();
   const sliderId = notificationData.sliderId || '';
   const foodId = notificationData.foodId || '';
-  const targetUrl = notificationData.url || (sliderId ? `/?openSlide=${encodeURIComponent(sliderId)}${foodId ? `&foodId=${encodeURIComponent(foodId)}` : ''}` : '/');
+  const campaignId = notificationData.campaignId || '';
+  const notifToken = notificationData.notifToken || '';
+  const tokenQuery = `${campaignId ? `&notif_cid=${encodeURIComponent(campaignId)}` : ''}${notifToken ? `&notif_token=${encodeURIComponent(notifToken)}` : ''}`;
+  const targetUrl = notificationData.url || (sliderId ? `/?openSlide=${encodeURIComponent(sliderId)}${foodId ? `&foodId=${encodeURIComponent(foodId)}` : ''}${tokenQuery}` : '/');
 
   // Guard against massive base64 in database row to preserve database bandwidth
   let safeImage = notificationData.image || null;
@@ -844,6 +852,17 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
     created_at: now
   };
 
+  // Realtime & push runtime metadata (not inserted into restaurant_notifications DB columns to avoid schema mismatches)
+  const runtimePayload = {
+    ...payload,
+    food_id: foodId || '',
+    campaignId: campaignId || '',
+    notifToken: notifToken || '',
+    trackingTokens: notificationData.trackingTokens || null,
+    targetAudienceIds: notificationData.targetAudienceIds || null,
+    languageContent: notificationData.languageContent || null
+  };
+
   // 1. Sync directly to Supabase restaurant_notifications table
   try {
     const { error } = await supabase.from('restaurant_notifications').insert([payload]);
@@ -852,15 +871,16 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
     console.warn('broadcastRestaurantNotification caught:', err);
   }
 
-  // 2. Direct broadcast over Realtime channel for instant sub-second delivery
+  // 2. Direct broadcast over restaurant-scoped & global Realtime channel for instant sub-second delivery
   try {
-    const bChannel = supabase.channel('dgm_restaurant_realtime_broadcast');
+    const channelName = `dgm_restaurant_realtime_broadcast_${restaurantId}`;
+    const bChannel = supabase.channel(channelName);
     bChannel.subscribe((status) => {
       if (status === 'SUBSCRIBED') {
         bChannel.send({
           type: 'broadcast',
           event: 'new_slider_notif',
-          payload
+          payload: runtimePayload
         });
       }
     });
@@ -869,17 +889,9 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
   }
 
   // 3. Dispatch real OS background Web Push via Supabase Edge Function (Wakes up phones when Chrome is closed / screen is locked)
+  let edgePushAccepted = false;
   try {
-    let pushImage = payload.image;
-    if (typeof pushImage === 'string' && (pushImage.startsWith('data:') || pushImage.length > 500)) {
-      pushImage = undefined;
-    }
-    let pushIcon = payload.icon;
-    if (typeof pushIcon === 'string' && (pushIcon.startsWith('data:') || pushIcon.length > 500)) {
-      pushIcon = '/monkey_bhai_logo.png';
-    }
-
-    fetch('https://rsbwehchoovcmaclssuh.supabase.co/functions/v1/send-web-push', {
+    const pushRes = await fetch('https://rsbwehchoovcmaclssuh.supabase.co/functions/v1/send-web-push', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -890,13 +902,15 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
         image: safeImage,
         url: payload.url,
         sliderId: payload.slider_id,
-        foodId: notificationData.foodId || ''
+        foodId: foodId || '',
+        campaignId: campaignId || '',
+        notifToken: notifToken || '',
+        trackingTokens: notificationData.trackingTokens || undefined
       })
-    }).catch(edgeErr => {
-      console.warn('send-web-push Edge Function dispatch caught:', edgeErr);
     });
-  } catch (err) {
-    console.warn('Edge Function invoke catch:', err);
+    edgePushAccepted = Boolean(pushRes && pushRes.ok);
+  } catch (edgeErr) {
+    console.warn('send-web-push Edge Function dispatch caught:', edgeErr);
   }
 
   // 4. Save locally for instant cache
@@ -905,12 +919,12 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
     const raw = localStorage.getItem(key);
     let list = raw ? JSON.parse(raw) : [];
     if (!Array.isArray(list)) list = [];
-    list.unshift(payload);
+    list.unshift(runtimePayload);
     if (list.length > 50) list = list.slice(0, 50);
     localStorage.setItem(key, JSON.stringify(list));
   } catch {}
 
-  return payload;
+  return { ...runtimePayload, edgePushAccepted };
 };
 
 export const fetchLatestRestaurantNotifications = async (restaurantId = 'resto_001', limit = 5) => {

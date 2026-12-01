@@ -272,3 +272,56 @@ BEGIN
   RETURN jsonb_build_object('recorded', true, 'date_key', v_date_key);
 END;
 $$;
+
+-- ============================================================================
+-- PHASE 02: NOTIFICATION MARKETING NORMALIZED SCHEMA (2026-12-01)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.notification_campaign_settings (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES public.marketing_campaigns(id) ON DELETE CASCADE,
+  slider_id TEXT NOT NULL,
+  audience_target TEXT NOT NULL DEFAULT 'all', -- 'all' | 'en' | 'bn' | 'recent' | 'inactive'
+  delivery_type TEXT NOT NULL DEFAULT 'schedule', -- 'now' | 'schedule' | 'approval'
+  scheduled_date DATE,
+  scheduled_time TEXT,
+  frequency_limit INTEGER NOT NULL DEFAULT 1,
+  content_json JSONB NOT NULL DEFAULT '{}'::jsonb,
+  billing_type TEXT NOT NULL DEFAULT 'paid', -- 'paid' | 'free'
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.notification_recipients (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES public.marketing_campaigns(id) ON DELETE CASCADE,
+  recipient_id TEXT NOT NULL,
+  tracking_token TEXT UNIQUE NOT NULL,
+  status TEXT NOT NULL DEFAULT 'sent', -- 'sent' | 'delivered' | 'failed' | 'skipped'
+  clicked BOOLEAN NOT NULL DEFAULT FALSE,
+  landed BOOLEAN NOT NULL DEFAULT FALSE,
+  sent_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  clicked_at TIMESTAMPTZ,
+  landed_at TIMESTAMPTZ,
+  UNIQUE (campaign_id, recipient_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_notif_recipients_token
+  ON public.notification_recipients(tracking_token);
+
+CREATE TABLE IF NOT EXISTS public.notification_events (
+  id BIGSERIAL PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES public.marketing_campaigns(id) ON DELETE CASCADE,
+  tracking_token TEXT NOT NULL,
+  event_type TEXT NOT NULL, -- 'sent' | 'delivered' | 'click' | 'offer_landing' | 'failed'
+  date_key DATE NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (tracking_token, event_type)
+);
+
+CREATE TABLE IF NOT EXISTS public.notification_preferences (
+  customer_id TEXT PRIMARY KEY,
+  preferred_language TEXT NOT NULL DEFAULT 'en',
+  promotional_opt_in BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);

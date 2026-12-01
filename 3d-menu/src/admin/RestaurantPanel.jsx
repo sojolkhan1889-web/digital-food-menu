@@ -3428,39 +3428,9 @@ export default function RestaurantPanel({
                             {slide.isActive ? <ToggleRight className="w-5 h-5 text-emerald-500" /> : <ToggleLeft className="w-5 h-5" />}
                             <span>{slide.isActive ? 'Active on Digital Menu' : 'Inactive'}</span>
                           </button>
-
-                          {/* Auto Notification Toggle */}
-                          <button
-                            type="button"
-                            onClick={() => onToggleAutoNotification && onToggleAutoNotification(slide.id)}
-                            className={`flex items-center gap-1.5 font-bold cursor-pointer px-2 py-0.5 rounded-[5px] border transition-colors ${
-                              slide.autoNotification
-                                ? 'bg-amber-500/10 text-amber-600 dark:text-amber-400 border-amber-500/30'
-                                : 'bg-slate-200/60 dark:bg-slate-800 text-slate-400 border-slate-300 dark:border-slate-700'
-                            }`}
-                            title={slide.autoNotification ? 'Auto Notification is ON (will broadcast to followers upon edit/update)' : 'Auto Notification is OFF (silent updates)'}
-                          >
-                            {slide.autoNotification ? <ToggleRight className="w-4 h-4 text-amber-500" /> : <ToggleLeft className="w-4 h-4 text-slate-400" />}
-                            <span className="text-[11px]">Auto Notification</span>
-                          </button>
                         </div>
 
                         <div className="flex items-center gap-1.5">
-                          <button
-                            onClick={async () => {
-                              if (onBroadcastSliderNotification) {
-                                await onBroadcastSliderNotification(slide);
-                                setSliderSuccessNotice(`🔔 Push notification broadcasted to all followers for "${slide.title}"!`);
-                                setTimeout(() => setSliderSuccessNotice(''), 5000);
-                              }
-                            }}
-                            className={`p-1.5 rounded-[5px] transition-colors cursor-pointer ${
-                              isDark ? 'text-slate-400 hover:text-amber-400 hover:bg-slate-800' : 'text-slate-500 hover:text-amber-600 hover:bg-slate-200/70'
-                            }`}
-                            title="Send Push Notification to Followers"
-                          >
-                            <Bell className="w-3.5 h-3.5 text-amber-500" />
-                          </button>
 
                           <button
                             onClick={() => {
@@ -4811,16 +4781,13 @@ export default function RestaurantPanel({
         }}
         onSave={async (slide) => {
           const isEditMode = Boolean(editingSlider);
-          const wasAutoNotifOn = Boolean(slide.autoNotification ?? editingSlider?.autoNotification);
           const finalSlide = {
             ...slide,
-            autoNotification: wasAutoNotifOn
+            autoNotification: false
           };
           await onAddFeaturedSlider(finalSlide);
           setEditingSlider(null);
-          if (isEditMode && wasAutoNotifOn && finalSlide.isActive !== false) {
-            setSliderSuccessNotice(`🔔 Push notification broadcasted to all followers for "${finalSlide.title}"!`);
-          } else if (isEditMode) {
+          if (isEditMode) {
             setSliderSuccessNotice(`✅ Slider "${finalSlide.title}" updated successfully.`);
           } else {
             setSliderSuccessNotice(`🎉 Slider "${finalSlide.title}" created successfully!`);

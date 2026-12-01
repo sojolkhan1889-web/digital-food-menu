@@ -21,8 +21,19 @@ self.addEventListener('push', (event) => {
   const origin = self.location.origin;
   const title = data.title || '🔥 New Special Offer from Moneky Bhai!';
   let targetUrl = data.url || '/';
+  let parsedCampId = data.campaignId || '';
+  let parsedToken = data.notifToken || '';
+  try {
+    const u = new URL(targetUrl, origin);
+    parsedCampId = parsedCampId || u.searchParams.get('notif_cid') || '';
+    parsedToken = parsedToken || u.searchParams.get('notif_token') || '';
+  } catch (_) {}
+
+  const tokenQuery = `${parsedCampId ? `&notif_cid=${encodeURIComponent(parsedCampId)}` : ''}${parsedToken ? `&notif_token=${encodeURIComponent(parsedToken)}` : ''}`;
   if (data.sliderId && !targetUrl.includes('openSlide=')) {
-    targetUrl = `/?openSlide=${encodeURIComponent(data.sliderId)}${data.foodId ? `&foodId=${encodeURIComponent(data.foodId)}` : ''}`;
+    targetUrl = `/?openSlide=${encodeURIComponent(data.sliderId)}${data.foodId ? `&foodId=${encodeURIComponent(data.foodId)}` : ''}${tokenQuery}`;
+  } else if (tokenQuery && !targetUrl.includes('notif_token=') && parsedToken) {
+    targetUrl += `${targetUrl.includes('?') ? '&' : '?'}${tokenQuery.replace(/^&/, '')}`;
   }
 
   // Construct absolute icon and badge URLs for bulletproof mobile delivery
@@ -47,7 +58,9 @@ self.addEventListener('push', (event) => {
     data: {
       url: targetUrl,
       sliderId: data.sliderId || '',
-      foodId: data.foodId || ''
+      foodId: data.foodId || '',
+      campaignId: parsedCampId,
+      notifToken: parsedToken
     }
   };
 
@@ -60,34 +73,49 @@ self.addEventListener('notificationclick', (event) => {
   const notifData = event.notification.data || {};
   const sliderId = notifData.sliderId || '';
   const foodId = notifData.foodId || '';
+  let campaignId = notifData.campaignId || '';
+  let notifToken = notifData.notifToken || '';
 
   let targetUrl = notifData.url || '/';
+  try {
+    const u = new URL(targetUrl, self.location.origin);
+    campaignId = campaignId || u.searchParams.get('notif_cid') || '';
+    notifToken = notifToken || u.searchParams.get('notif_token') || '';
+  } catch (_) {}
+
+  const tokenQuery = `${campaignId ? `&notif_cid=${encodeURIComponent(campaignId)}` : ''}${notifToken ? `&notif_token=${encodeURIComponent(notifToken)}` : ''}`;
   if (sliderId && !targetUrl.includes('openSlide=')) {
-    targetUrl = `/?openSlide=${encodeURIComponent(sliderId)}${foodId ? `&foodId=${encodeURIComponent(foodId)}` : ''}`;
+    targetUrl = `/?openSlide=${encodeURIComponent(sliderId)}${foodId ? `&foodId=${encodeURIComponent(foodId)}` : ''}${tokenQuery}`;
   }
 
   const fullTargetUrl = new URL(targetUrl, self.location.origin).href;
+  const targetPathname = new URL(fullTargetUrl).pathname;
 
   event.waitUntil(
     self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {
-      // 1. If an existing tab/window is open, focus and send notification click message
-      for (const client of clientList) {
-        if ('postMessage' in client) {
-          client.postMessage({
+      // 1. Prefer an existing customer tab already on the target restaurant menu (never hijack /superadmin!)
+      const matchingClient = clientList.find((c) => {
+        try {
+          return new URL(c.url).pathname === targetPathname;
+        } catch (_) {
+          return false;
+        }
+      });
+
+      if (matchingClient) {
+        if ('postMessage' in matchingClient) {
+          matchingClient.postMessage({
             type: 'DGM_NOTIFICATION_CLICK',
-            data: { sliderId, foodId, url: fullTargetUrl }
+            data: { sliderId, foodId, campaignId, notifToken, url: fullTargetUrl }
           });
         }
-        if ('focus' in client) {
-          client.focus();
-        }
-        if ('navigate' in client) {
-          return client.navigate(fullTargetUrl);
+        if ('focus' in matchingClient) {
+          return matchingClient.focus();
         }
         return;
       }
 
-      // 2. If no window is open (e.g. Chrome closed or background), open a new window at the targetUrl
+      // 2. Otherwise open a new window directly at the target restaurant offer URL
       if (self.clients.openWindow) {
         return self.clients.openWindow(fullTargetUrl);
       }

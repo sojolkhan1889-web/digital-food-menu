@@ -130,8 +130,14 @@ import {
 import {
   getEligibleMoreOffers,
   recordAdImpression,
-  recordAdClick
+  recordAdClick,
+  getRestaurantFeaturedSliders
 } from './admin/super/digitalMarketingService';
+import {
+  trackNotificationClick,
+  trackNotificationOfferLanding,
+  processDueScheduledNotificationCampaigns
+} from './admin/super/notificationMarketingService';
 import RestaurantHeader from './components/RestaurantHeader';
 import LanguageSelectionModal from './components/LanguageSelectionModal';
 import {
@@ -1518,41 +1524,18 @@ export default function App() {
     deleteSubcategoryFromSupabase(subId, currentRestoId);
   };
 
-  const handleBroadcastSliderNotification = async (slide) => {
-    if (!slide) return;
-    try {
-      const followersData = await fetchLiveFollowersFromSupabase(currentRestoId);
-      const recipientsCount = followersData?.totalFollowers || 1;
-      const currencySymbol = restaurantProfile?.currency || '৳';
-      const priceStr = slide.price ? ` (${currencySymbol}${slide.price})` : '';
-      const bodyText = `${slide.badge ? `[${slide.badge}] ` : ''}${slide.subtitle || 'Special offer now live on our 3D menu!'}${priceStr}`;
-      const targetUrl = `/${activeRestaurant?.slug || '3d-dine'}?openSlide=${encodeURIComponent(slide.id || '')}${slide.foodId ? `&foodId=${encodeURIComponent(slide.foodId)}` : ''}`;
-
-      await broadcastRestaurantNotification(currentRestoId, {
-        sliderId: slide.id,
-        foodId: slide.foodId || '',
-        title: `🔥 New Special Offer: ${slide.title}!`,
-        body: bodyText,
-        icon: restaurantProfile?.logo || '/monkey_bhai_logo.png',
-        image: slide.image || null,
-        url: targetUrl,
-        recipientsCount: recipientsCount
-      });
-    } catch (notifErr) {
-      console.warn('Broadcast notification error:', notifErr);
-    }
+  const handleBroadcastSliderNotification = async () => {
+    // Promotional follower notifications are controlled exclusively by Super Admin (Phase 02 Notification Marketing).
+    return null;
   };
 
   const handleAddFeaturedSlider = async (newSlide) => {
     const existingSlide = featuredSliders.find(s => String(s.id) === String(newSlide.id));
     const exists = Boolean(existingSlide);
-    const resolvedAutoNotification = newSlide.autoNotification !== undefined
-      ? Boolean(newSlide.autoNotification)
-      : Boolean(existingSlide?.autoNotification);
 
     const mergedSlide = {
       ...newSlide,
-      autoNotification: resolvedAutoNotification
+      autoNotification: false
     };
 
     let updated;
@@ -1564,25 +1547,10 @@ export default function App() {
     setFeaturedSliders(updated);
     saveStoredFeaturedSliders(updated, currentRestoId);
     await syncSliderToSupabase(mergedSlide, currentRestoId);
-
-    // If editing existing slider and autoNotification is turned ON and slider is active, broadcast push notification
-    if (exists && resolvedAutoNotification && mergedSlide.isActive !== false) {
-      await handleBroadcastSliderNotification(mergedSlide);
-    }
-    // Note: Creating a new featured slider does NOT automatically send notifications!
   };
 
-  const handleToggleAutoNotification = (slideId) => {
-    const updated = featuredSliders.map(s => {
-      if (s.id === slideId) {
-        const toggled = { ...s, autoNotification: !s.autoNotification };
-        syncSliderToSupabase(toggled, currentRestoId);
-        return toggled;
-      }
-      return s;
-    });
-    setFeaturedSliders(updated);
-    saveStoredFeaturedSliders(updated, currentRestoId);
+  const handleToggleAutoNotification = () => {
+    // Disabled in Restaurant Panel: Super Admin manages promotional notification campaigns.
   };
 
   const handleDeleteFeaturedSlider = (slideId) => {
@@ -1887,41 +1855,56 @@ export default function App() {
   // Live Follower Notification Banner State (For Customer 3D Menu)
   const [followerNotification, setFollowerNotification] = useState(null);
   const followerNotifTimerRef = useRef(null);
+  const notifLandingAttemptedRef = useRef(new Set());
 
-  // Open and display the promoted special dish directly on the 3D home screen
-  const handleActivateOfferDish = (sliderId, foodId) => {
+  // Open and display the promoted special dish Offer Details Modal directly on the customer's digital menu
+  const handleActivateOfferDish = (sliderId, foodId, trackingMeta = null) => {
     // 1. Ensure view is Customer Menu
     if (currentView !== 'menu') {
       navigateToMenu(activeRestaurant);
     }
 
-    // 2. Close all open overlays and modals so the customer directly sees the home screen
+    // 2. Close all other overlays so the Offer Details modal appears cleanly on top
     setIsMenuOpen(false);
     setIsCartOpen(false);
     setIsCheckoutOpen(false);
-    setIsSearchOpen(false);
     setIsCustomizeOpen(false);
     setFollowerNotification(null);
 
     // 3. Find matching slider
-    let targetSlide = featuredSliders.find(s => String(s.id) === String(sliderId));
+    let targetSlide = trackingMeta?.fallbackSlide || featuredSliders.find(s => String(s.id) === String(sliderId));
     if (!targetSlide && sliderId) {
-      const stored = getStoredFeaturedSliders();
+      const stored = getStoredFeaturedSliders(currentRestoId);
       targetSlide = stored.find(s => String(s.id) === String(sliderId));
     }
 
     const resolvedFoodId = foodId || targetSlide?.foodId;
 
-    // 4. Find matching food item
-    let targetFood = foodsList.find(f => String(f.id) === String(resolvedFoodId));
+    // 4. Find matching food item (case-insensitive title fallback, or synthesize directly from targetSlide)
+    let targetFood = resolvedFoodId ? foodsList.find(f => String(f.id) === String(resolvedFoodId)) : null;
     if (!targetFood && targetSlide) {
-      targetFood = foodsList.find(f => f.title === targetSlide.foodTitle || f.title === targetSlide.title);
+      const slideTitles = [targetSlide.foodTitle, targetSlide.title].filter(Boolean).map(t => String(t).trim().toLowerCase());
+      targetFood = foodsList.find(f => slideTitles.includes(String(f.title || '').trim().toLowerCase()));
     }
-    if (!targetFood && publishedFoods.length > 0) {
+    if (!targetFood && targetSlide) {
+      targetFood = {
+        id: targetSlide.foodId || targetSlide.id,
+        title: targetSlide.title || targetSlide.foodTitle || 'Featured Special',
+        title_bn: targetSlide.title_bn || targetSlide.title_native,
+        price: Number(targetSlide.price || 0),
+        image: targetSlide.image || '/Food.gif',
+        description: targetSlide.subtitle || '',
+        category: 'Featured Specials',
+        badge: targetSlide.badge || 'FEATURED SPECIAL',
+        rating: 4.9,
+        reviews: 142
+      };
+    }
+    if (!targetFood && !sliderId && !foodId && publishedFoods.length > 0) {
       targetFood = publishedFoods[0];
     }
 
-    // 5. Land on home screen with the offer food showcased in 3D
+    // 5. Land on the Offer Details Modal (with Featured Offer card & pricing active)
     if (targetFood) {
       const promoFood = {
         ...targetFood,
@@ -1934,15 +1917,51 @@ export default function App() {
         featuredOffer: targetSlide || null
       };
       setSelectedPortion(0);
+      setSelectedPortions([]);
       setSelectedFeaturedDish(promoFood);
       setActiveCategory('All Items');
+      setIsDetailSheetOpen(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
+
+      // Unique Token Attribution: Record Click + Opened (+1) + Offer Views (+1) atomically once Offer Details Modal opens
+      if (trackingMeta?.token && trackingMeta?.campaignId) {
+        const dedupKey = `${trackingMeta.campaignId}:${trackingMeta.token}`;
+        if (!notifLandingAttemptedRef.current.has(dedupKey)) {
+          notifLandingAttemptedRef.current.add(dedupKey);
+          trackNotificationOfferLanding({
+            token: trackingMeta.token,
+            campaignId: trackingMeta.campaignId,
+            restaurantId: currentRestoId,
+            sliderId: targetSlide?.id || sliderId || '',
+            modalLoaded: true
+          }).catch(() => {});
+        }
+      }
+      return true;
     }
+    return false;
   };
 
   const handleOpenNotificationDish = (notif) => {
     if (!notif) return;
-    handleActivateOfferDish(notif.slider_id, notif.food_id || notif.foodId);
+    let token = notif.notifToken || '';
+    let campaignId = notif.campaignId || '';
+    if ((!token || !campaignId) && notif.url) {
+      try {
+        const u = new URL(notif.url, window.location.origin);
+        token = token || u.searchParams.get('notif_token') || '';
+        campaignId = campaignId || u.searchParams.get('notif_cid') || '';
+      } catch (_) {}
+    }
+    const opened = handleActivateOfferDish(notif.slider_id, notif.food_id || notif.foodId, { token, campaignId });
+    if (!opened && token && campaignId) {
+      trackNotificationClick({
+        token,
+        campaignId,
+        restaurantId: currentRestoId,
+        sliderId: notif.slider_id || ''
+      }).catch(() => {});
+    }
   };
 
   // Follower Notification Realtime & Polling Listener
@@ -1953,6 +1972,11 @@ export default function App() {
       // Check if user has followed this restaurant
       const isUserFollower = isCustomerFollowingRestaurant(currentRestoId);
       if (!isUserFollower) return;
+
+      const myCustomerId = localStorage.getItem('dgm_customer_device_id') || '';
+      if (Array.isArray(notif.targetAudienceIds) && notif.targetAudienceIds.length > 0 && myCustomerId) {
+        if (!notif.targetAudienceIds.includes(myCustomerId)) return;
+      }
 
       // Deduplication: only alert once per notification ID
       const notifKey = `dgm_notif_seen_${notif.id}`;
@@ -1969,8 +1993,34 @@ export default function App() {
 
       localStorage.setItem(notifKey, 'true');
 
+      // Resolve recipient-specific unique tracking token & localized content
+      const recipientToken = (myCustomerId && notif.trackingTokens?.[myCustomerId]) || notif.notifToken || '';
+      const campaignId = notif.campaignId || '';
+      const localized = notif.languageContent?.[customerLanguage] || notif.languageContent?.en || null;
+      const displayTitle = localized?.title || notif.title || `🔥 New Special Offer from ${restaurantProfile?.name || 'Restaurant'}!`;
+      const displayBody = localized?.message || notif.body || 'Check out our newly published special dish on the 3D menu!';
+
+      let notifTargetUrl = notif.url || `/${activeRestaurant?.slug || '3d-dine'}?openSlide=${encodeURIComponent(notif.slider_id || '')}`;
+      if (recipientToken && campaignId) {
+        try {
+          const parsedUrl = new URL(notifTargetUrl, window.location.origin);
+          parsedUrl.searchParams.set('notif_cid', campaignId);
+          parsedUrl.searchParams.set('notif_token', recipientToken);
+          notifTargetUrl = `${parsedUrl.pathname}${parsedUrl.search}`;
+        } catch (_) {}
+      }
+
+      const enrichedNotif = {
+        ...notif,
+        title: displayTitle,
+        body: displayBody,
+        url: notifTargetUrl,
+        campaignId,
+        notifToken: recipientToken
+      };
+
       // 1. In-App Floating Notification Banner (Visible on digital menu) - instant non-blocking
-      setFollowerNotification(notif);
+      setFollowerNotification(enrichedNotif);
 
       if (followerNotifTimerRef.current) clearTimeout(followerNotifTimerRef.current);
       followerNotifTimerRef.current = setTimeout(() => {
@@ -1978,16 +2028,17 @@ export default function App() {
       }, 14000);
 
       // 2. Native System / Browser Notification (Phone screen / Desktop OS) - non-blocking
-      const notifTargetUrl = notif.url || `/${activeRestaurant?.slug || '3d-dine'}?openSlide=${encodeURIComponent(notif.slider_id || '')}`;
-      showBrowserNotification(notif.title || `🔥 New Special Offer from ${restaurantProfile?.name || 'Restaurant'}!`, {
-        body: notif.body || 'Check out our newly published special dish on the 3D menu!',
+      showBrowserNotification(displayTitle, {
+        body: displayBody,
         icon: notif.icon || restaurantProfile?.logo || '/monkey_bhai_logo.png',
         image: notif.image || undefined,
         tag: notif.id,
         data: {
           url: notifTargetUrl,
           sliderId: notif.slider_id,
-          foodId: notif.food_id || notif.foodId || ''
+          foodId: notif.food_id || notif.foodId || '',
+          campaignId,
+          notifToken: recipientToken
         }
       }).catch(err => {
         console.warn('showBrowserNotification caught:', err);
@@ -2062,29 +2113,85 @@ export default function App() {
 
   // Handle URL redirect query parameters on initial page load (e.g. from Push Notification click)
   useEffect(() => {
-    try {
-      const params = new URLSearchParams(window.location.search);
-      const openSlide = params.get('openSlide');
-      const openFood = params.get('foodId');
-      if (openSlide || openFood) {
-        handleActivateOfferDish(openSlide, openFood);
-        window.history.replaceState({}, '', window.location.pathname);
+    let cancelled = false;
+    const runUrlRedirect = async () => {
+      try {
+        const params = new URLSearchParams(window.location.search);
+        const openSlide = params.get('openSlide');
+        const openFood = params.get('foodId');
+        const notifCid = params.get('notif_cid') || '';
+        const notifToken = params.get('notif_token') || '';
+        if (!openSlide && !openFood) return;
+
+        let opened = handleActivateOfferDish(openSlide, openFood, {
+          token: notifToken,
+          campaignId: notifCid
+        });
+
+        // If slide wasn't in local state yet, fetch live published sliders for this restaurant directly
+        if (!opened && openSlide) {
+          const liveSliders = await getRestaurantFeaturedSliders(currentRestoId);
+          if (cancelled) return;
+          const matchedSlide = (liveSliders || []).find(s => String(s.id) === String(openSlide));
+          if (matchedSlide) {
+            opened = handleActivateOfferDish(openSlide, openFood, {
+              token: notifToken,
+              campaignId: notifCid,
+              fallbackSlide: matchedSlide
+            });
+          }
+        }
+
+        if (opened && !cancelled) {
+          window.history.replaceState({}, '', window.location.pathname);
+        }
+      } catch (e) {
+        console.warn('Notification URL redirect warning:', e);
       }
-    } catch (e) {}
-  }, [foodsList.length, featuredSliders.length]);
+    };
+    runUrlRedirect();
+    return () => { cancelled = true; };
+  }, [foodsList, featuredSliders, currentRestoId]);
+
+  // Background Scheduled Notification Worker check (runs when visible so scheduled campaigns fire even if creator tab closed)
+  useEffect(() => {
+    processDueScheduledNotificationCampaigns().catch(() => {});
+    const timer = setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        processDueScheduledNotificationCampaigns().catch(() => {});
+      }
+    }, 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   // Handle Service Worker postMessage & Desktop Notification click events
   useEffect(() => {
     const handleSwMessage = (event) => {
       if (event.data?.type === 'DGM_NOTIFICATION_CLICK') {
-        const { sliderId, foodId } = event.data.data || {};
-        handleActivateOfferDish(sliderId, foodId);
+        const { sliderId, foodId, campaignId, notifToken } = event.data.data || {};
+        const opened = handleActivateOfferDish(sliderId, foodId, { token: notifToken, campaignId });
+        if (!opened && notifToken && campaignId) {
+          trackNotificationClick({
+            token: notifToken,
+            campaignId,
+            restaurantId: currentRestoId,
+            sliderId: sliderId || ''
+          }).catch(() => {});
+        }
       }
     };
 
     const handleCustomNotifClick = (event) => {
-      const { sliderId, foodId } = event.detail || {};
-      handleActivateOfferDish(sliderId, foodId);
+      const { sliderId, foodId, campaignId, notifToken } = event.detail || {};
+      const opened = handleActivateOfferDish(sliderId, foodId, { token: notifToken, campaignId });
+      if (!opened && notifToken && campaignId) {
+        trackNotificationClick({
+          token: notifToken,
+          campaignId,
+          restaurantId: currentRestoId,
+          sliderId: sliderId || ''
+        }).catch(() => {});
+      }
     };
 
     if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
@@ -4047,8 +4154,6 @@ export default function App() {
           onAddFeaturedSlider={handleAddFeaturedSlider}
           onDeleteFeaturedSlider={handleDeleteFeaturedSlider}
           onToggleFeaturedSlider={handleToggleFeaturedSlider}
-          onToggleAutoNotification={handleToggleAutoNotification}
-          onBroadcastSliderNotification={handleBroadcastSliderNotification}
           onSaveRestaurantProfile={handleSaveRestaurantProfile}
           onAddTicket={handleAddTicket}
           onSendMessage={handleSendMessage}

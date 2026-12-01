@@ -15,7 +15,6 @@ import {
   ListChecks,
   Eye,
   Star,
-  Bell,
   Languages
 } from 'lucide-react';
 import { compressImage } from '../lib/imageCompressor';
@@ -302,7 +301,7 @@ export default function FeaturedSliderWizard({
       bgImage: bgImage ? bgImage.trim() : '',
       isPng: isPng,
       isActive: publishState,
-      autoNotification: Boolean(autoNotification || editingSlider?.autoNotification),
+      autoNotification: false,
       displayOrder: editingSlider ? (editingSlider.displayOrder || Date.now()) : Date.now()
     };
 
@@ -1071,22 +1070,6 @@ export default function FeaturedSliderWizard({
             >
               Cancel
             </button>
-
-            {editingSlider && (
-              <button
-                type="button"
-                onClick={() => setAutoNotification(prev => !prev)}
-                className={`px-3 py-2 rounded-lg border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition-colors ${
-                  autoNotification
-                    ? 'bg-amber-500/15 text-amber-500 border-amber-500/40'
-                    : isDark ? 'border-slate-700 bg-slate-800/80 text-slate-400' : 'border-slate-300 bg-slate-100 text-slate-500'
-                }`}
-                title={autoNotification ? 'Auto notification enabled: will broadcast to followers upon update' : 'Auto notification disabled: silent update'}
-              >
-                <Bell className={`w-3.5 h-3.5 ${autoNotification ? 'text-amber-500' : 'text-slate-400'}`} />
-                <span>Auto Notification: {autoNotification ? 'ON' : 'OFF'}</span>
-              </button>
-            )}
           </div>
 
           <div className="flex items-center gap-2.5">

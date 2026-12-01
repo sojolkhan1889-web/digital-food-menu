@@ -7,7 +7,7 @@ const STORE_ROW_ID = 'digital_marketing_store_v1';
 const LOCAL_CACHE_KEY = 'dgm_digital_marketing_store_v1';
 const LOCAL_ROTATION_KEY = 'dgm_more_offers_rotation_offset';
 
-const DEFAULT_TIMEZONE = 'Asia/Dhaka';
+export const DEFAULT_TIMEZONE = 'Asia/Dhaka';
 
 const createEmptyStore = () => ({
   version: 1,
