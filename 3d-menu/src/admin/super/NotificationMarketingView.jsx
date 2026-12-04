@@ -49,6 +49,7 @@ const STATUS_BADGE_MAP = {
 };
 
 const TARGET_LABELS = {
+  native: 'Native Followers',
   all: 'All Followers',
   en: 'English Users',
   bn: 'Bangla Users',
@@ -168,10 +169,10 @@ export default function NotificationMarketingView({
   const [loadingSliders, setLoadingSliders] = useState(false);
   const [selectedOfferId, setSelectedOfferId] = useState('');
   const [audienceStats, setAudienceStats] = useState({
-    totalFollowers: 0, all: 0, en: 0, bn: 0, recent: 0, inactive: 0
+    totalFollowers: 0, totalPlatformFollowers: 0, native: 0, all: 0, en: 0, bn: 0, recent: 0, inactive: 0
   });
   const [loadingAudience, setLoadingAudience] = useState(false);
-  const [audienceTarget, setAudienceTarget] = useState('all');
+  const [audienceTarget, setAudienceTarget] = useState('native');
 
   const [deliveryType, setDeliveryType] = useState('schedule'); // 'now' | 'schedule' | 'approval'
   const [scheduledDate, setScheduledDate] = useState(() => getNowInDhaka().dateKey);
@@ -298,7 +299,7 @@ export default function NotificationMarketingView({
   useEffect(() => {
     if (!selectedRestaurant?.id) {
       setAvailableSliders([]);
-      setAudienceStats({ totalFollowers: 0, all: 0, en: 0, bn: 0, recent: 0, inactive: 0 });
+      setAudienceStats({ totalFollowers: 0, totalPlatformFollowers: 0, native: 0, all: 0, en: 0, bn: 0, recent: 0, inactive: 0 });
       return;
     }
     let mounted = true;
@@ -312,7 +313,7 @@ export default function NotificationMarketingView({
       if (!mounted) return;
       const list = sliders || [];
       setAvailableSliders(list);
-      setAudienceStats(stats || { totalFollowers: 0, all: 0, en: 0, bn: 0, recent: 0, inactive: 0 });
+      setAudienceStats(stats || { totalFollowers: 0, totalPlatformFollowers: 0, native: 0, all: 0, en: 0, bn: 0, recent: 0, inactive: 0 });
 
       if (!editingCampaignId) {
         const firstSlider = list[0] || null;
@@ -354,7 +355,7 @@ export default function NotificationMarketingView({
       setSelectedRestoId(first.id);
       setCampaignName(`${first.name} — Special Offer`);
     }
-    setAudienceTarget('all');
+    setAudienceTarget('native');
     setDeliveryType('schedule');
     setScheduledDate(getNowInDhaka().dateKey);
     setScheduledTime('18:00');
@@ -774,7 +775,7 @@ export default function NotificationMarketingView({
                 <span>Audience Selection</span>
               </div>
               <p className="text-sm text-slate-500">
-                Only this restaurant&apos;s followers with promotional notification consent and active push subscriptions are eligible.
+                Choose <strong>Native Followers</strong> to notify only {selectedRestaurant?.name || 'this restaurant'}&apos;s followers, or <strong>All Followers</strong> to reach eligible followers across all registered restaurants on the platform.
               </p>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
@@ -807,7 +808,13 @@ export default function NotificationMarketingView({
               <div className="px-3.5 py-2.5 rounded-[7px] border border-[#dce9e2] bg-[#f2faf6] flex items-center justify-between text-sm text-[#176546]">
                 <span>
                   Estimated eligible audience ·{' '}
-                  <strong>{loadingAudience ? 'Syncing followers...' : `${audienceStats.totalFollowers.toLocaleString('en-US')} total followers`}</strong>
+                  <strong>
+                    {loadingAudience
+                      ? 'Syncing followers...'
+                      : audienceTarget === 'all'
+                        ? `${Number(audienceStats.totalPlatformFollowers || audienceStats.all || 0).toLocaleString('en-US')} platform-wide followers`
+                        : `${Number(audienceStats.totalFollowers || 0).toLocaleString('en-US')} native followers`}
+                  </strong>
                 </span>
                 <strong className="text-base font-extrabold text-[#08764c] tabular-nums">
                   {estimatedAudienceCount.toLocaleString('en-US')}

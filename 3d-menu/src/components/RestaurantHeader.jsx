@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Utensils, Globe } from "lucide-react";
+import { Utensils, MapPin, ChevronRight } from "lucide-react";
 import "./RestaurantHeader.css";
 
 function FollowIcon() {
@@ -28,7 +28,9 @@ export default function RestaurantHeader({
   name = "Moneky Bhai",
   logoUrl,
   brand = "24 DIGITAL",
-  welcomeText = "Welcome, Our Dear Guest",
+  address = "",
+  locationLabel = "Location",
+  openInMapsText = "Open In Maps",
   menuText = "MENU",
   isFollowing = false,
   onFollow,
@@ -120,7 +122,24 @@ export default function RestaurantHeader({
             )}
           </div>
 
-          <p className={`restaurant-welcome ${currentLanguage === 'bn' ? 'font-bengali' : ''}`}>{welcomeText}</p>
+          <a
+            href={(() => {
+              const dest = address ? `${name}, ${address}` : name;
+              return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`;
+            })()}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={(e) => e.stopPropagation()}
+            className={`restaurant-location-pill ${currentLanguage === 'bn' ? 'font-bengali' : ''}`}
+            title={address ? `${address} — ${openInMapsText}` : openInMapsText}
+            aria-label={`${address || locationLabel} — ${openInMapsText}`}
+          >
+            <MapPin className="restaurant-location-pin" aria-hidden="true" />
+            <span className="restaurant-location-primary">{address || locationLabel}</span>
+            <span className="restaurant-location-sep" aria-hidden="true">|</span>
+            <span className="restaurant-location-cta">{openInMapsText}</span>
+            <ChevronRight className="restaurant-location-arrow" aria-hidden="true" />
+          </a>
         </div>
 
         <div className="restaurant-actions">

@@ -172,50 +172,81 @@ export const getNowInDhaka = () => {
 };
 
 // 1. Live Audience Stats & Eligible Recipients from Supabase restaurant_followers
+// Supports BOTH restaurant-specific ('native', 'en', 'bn', 'recent', 'inactive') and platform-wide ('all') followers
 export const fetchNotificationAudienceStats = async (restaurantId) => {
   const empty = {
     totalFollowers: 0,
+    totalPlatformFollowers: 0,
+    native: 0,
     all: 0,
     en: 0,
     bn: 0,
     recent: 0,
     inactive: 0,
-    recipientsBySegment: { all: [], en: [], bn: [], recent: [], inactive: [] }
+    allRestaurantIds: restaurantId ? [String(restaurantId)] : [],
+    recipientsBySegment: { native: [], all: [], en: [], bn: [], recent: [], inactive: [] }
   };
   if (!restaurantId) return empty;
 
   try {
     const { data, error } = await supabase
       .from('restaurant_followers')
-      .select('id, restaurant_id, customer_id, device_info, notification_status, subscription, followed_at, created_at')
-      .eq('restaurant_id', restaurantId);
+      .select('id, restaurant_id, customer_id, device_info, notification_status, subscription, followed_at, created_at');
 
     if (error || !Array.isArray(data)) return empty;
 
-    // Deduplicate by customer_id, keeping most recent follow record
-    const byCustomer = new Map();
+    const dedupByCustomer = (rows) => {
+      const byCustomer = new Map();
+      rows.forEach(row => {
+        const cid = String(row.customer_id || row.id);
+        const prev = byCustomer.get(cid);
+        const curMs = Date.parse(row.followed_at || row.created_at || 0) || 0;
+        const prevMs = prev ? (Date.parse(prev.followed_at || prev.created_at || 0) || 0) : -1;
+        if (!prev || curMs >= prevMs) {
+          byCustomer.set(cid, row);
+        }
+      });
+      return Array.from(byCustomer.values());
+    };
+
+    const isEligibleRow = (row) => {
+      const hasPermission = row.notification_status === 'granted' || Boolean(row.subscription);
+      const optedOut = row.notification_status === 'denied' || row.notification_status === 'unsubscribed';
+      return hasPermission && !optedOut;
+    };
+
+    // A. Platform-wide All Followers across all registered restaurants
+    const uniqueAllFollowers = dedupByCustomer(data);
+    const allRestaurantIdSet = new Set([String(restaurantId)]);
+    const allEligibleIds = [];
+    uniqueAllFollowers.forEach(row => {
+      if (!isEligibleRow(row)) return;
+      allEligibleIds.push(String(row.customer_id || row.id));
+    });
     data.forEach(row => {
-      const cid = String(row.customer_id || row.id);
-      const prev = byCustomer.get(cid);
-      const curMs = Date.parse(row.followed_at || row.created_at || 0) || 0;
-      const prevMs = prev ? (Date.parse(prev.followed_at || prev.created_at || 0) || 0) : -1;
-      if (!prev || curMs >= prevMs) {
-        byCustomer.set(cid, row);
+      if (isEligibleRow(row) && row.restaurant_id) {
+        allRestaurantIdSet.add(String(row.restaurant_id));
       }
     });
 
-    const uniqueFollowers = Array.from(byCustomer.values());
+    // B. Native Followers (only followers of this specific restaurant)
+    const nativeRows = data.filter(row => String(row.restaurant_id) === String(restaurantId));
+    const uniqueNativeFollowers = dedupByCustomer(nativeRows);
     const thirtyDaysAgoMs = Date.now() - 30 * 24 * 60 * 60 * 1000;
 
-    const segments = { all: [], en: [], bn: [], recent: [], inactive: [] };
+    const segments = {
+      native: [],
+      all: allEligibleIds,
+      en: [],
+      bn: [],
+      recent: [],
+      inactive: []
+    };
 
-    uniqueFollowers.forEach(row => {
+    uniqueNativeFollowers.forEach(row => {
+      if (!isEligibleRow(row)) return;
       const cid = String(row.customer_id || row.id);
-      const hasPermission = row.notification_status === 'granted' || Boolean(row.subscription);
-      const optedOut = row.notification_status === 'denied' || row.notification_status === 'unsubscribed';
-      if (!hasPermission || optedOut) return;
-
-      segments.all.push(cid);
+      segments.native.push(cid);
 
       const ua = String(row.device_info || '').toLowerCase();
       if (ua.includes('[lang:bn]')) {
@@ -233,12 +264,15 @@ export const fetchNotificationAudienceStats = async (restaurantId) => {
     });
 
     return {
-      totalFollowers: uniqueFollowers.length,
+      totalFollowers: uniqueNativeFollowers.length,
+      totalPlatformFollowers: uniqueAllFollowers.length,
+      native: segments.native.length,
       all: segments.all.length,
       en: segments.en.length,
       bn: segments.bn.length,
       recent: segments.recent.length,
       inactive: segments.inactive.length,
+      allRestaurantIds: Array.from(allRestaurantIdSet),
       recipientsBySegment: segments
     };
   } catch (err) {
@@ -580,7 +614,11 @@ export const dispatchNotificationCampaign = async (campaignId) => {
     const oneDayAgoMs = nowMs - 24 * 60 * 60 * 1000;
     const { dateKey: dhakaToday, timeStr: dhakaNowTime } = getNowInDhaka();
 
-    const poolIds = audienceStats.recipientsBySegment[c.audienceTarget] || audienceStats.recipientsBySegment.all || [];
+    const targetKey = c.audienceTarget || 'native';
+    const isGlobalCampaign = targetKey === 'all';
+    const poolIds = isGlobalCampaign
+      ? (audienceStats.recipientsBySegment.all || [])
+      : (audienceStats.recipientsBySegment[targetKey] || audienceStats.recipientsBySegment.native || []);
     const existingTokensList = Object.values(store.trackingTokens || {}).filter(t => t.campaignId === campaignId);
     const alreadySentIds = new Set(existingTokensList.map(t => String(t.recipientId)));
 
@@ -686,7 +724,9 @@ export const dispatchNotificationCampaign = async (campaignId) => {
       campaign: updatedCamp,
       eligibleIds,
       recipientTokenMap,
-      primaryToken
+      primaryToken,
+      isGlobalCampaign,
+      targetRestaurantIds: isGlobalCampaign ? (audienceStats.allRestaurantIds || [String(c.restaurantId)]) : [String(c.restaurantId)]
     };
   });
 
@@ -707,6 +747,9 @@ export const dispatchNotificationCampaign = async (campaignId) => {
       notifToken: reservation.primaryToken,
       trackingTokens: reservation.recipientTokenMap,
       targetAudienceIds: reservation.eligibleIds,
+      audienceTarget: camp.audienceTarget || 'native',
+      isGlobalCampaign: Boolean(reservation.isGlobalCampaign),
+      targetRestaurantIds: reservation.targetRestaurantIds,
       languageContent: { en: enContent, bn: bnContent },
       sliderId: activeSlider.id,
       foodId: activeSlider.foodId || '',
@@ -771,28 +814,111 @@ export const updateNotificationCampaignStatus = async (campaignId, nextAction) =
   });
 };
 
+// Resolve which token record in store.trackingTokens represents this customer/device for this campaign.
+// Web Push notifications sent via Edge Function may carry the campaign's shared primaryToken in the URL,
+// so when different followers/devices click and land, we resolve their own recipient token (or scoped actor token)
+// instead of blocking them as duplicates of the first customer.
+const resolveActorTrackingToken = (store, { token, campaignId, restaurantId, sliderId = '', customerId = '', visitorId = '', eventType = 'land' }) => {
+  const tokensMap = store.trackingTokens || {};
+  const baseToken = tokensMap[token];
+  const camp = (store.campaigns || []).find(x => x.id === campaignId);
+  if (!baseToken || !camp) return { status: 'invalid' };
+  if (String(baseToken.campaignId) !== String(campaignId) || String(baseToken.restaurantId) !== String(restaurantId)) {
+    return { status: 'invalid' };
+  }
+  if (sliderId && baseToken.sliderId && String(baseToken.sliderId) !== String(sliderId) && String(baseToken.foodId) !== String(sliderId)) {
+    return { status: 'invalid' };
+  }
+
+  const primaryActor = String(customerId || visitorId || '').trim();
+  const actorCandidates = [customerId, visitorId].map(v => String(v || '').trim()).filter(Boolean);
+  const flagKey = eventType === 'click' ? 'clicked' : 'landed';
+  const actorField = eventType === 'click' ? 'clickedBy' : 'landedBy';
+
+  // 1. Check if any token in this campaign already recorded this actor for this event
+  if (actorCandidates.length > 0) {
+    for (const [k, tok] of Object.entries(tokensMap)) {
+      if (!tok || tok.campaignId !== campaignId) continue;
+      const recordedBy = tok[actorField] ? String(tok[actorField]) : '';
+      if (recordedBy && actorCandidates.includes(recordedBy) && tok[flagKey]) {
+        return { status: 'duplicate' };
+      }
+      if (tok.recipientId && actorCandidates.includes(String(tok.recipientId))) {
+        if (!tok[flagKey]) {
+          return { status: 'ok', tokenKey: k, tokenRecord: tok, actorId: primaryActor };
+        }
+        // Only treat as duplicate if recordedBy is missing or matches this actor
+        if (!recordedBy || actorCandidates.includes(recordedBy)) {
+          return { status: 'duplicate' };
+        }
+      }
+    }
+  }
+
+  // 2. If baseToken hasn't fired this event yet, use baseToken
+  if (!baseToken[flagKey]) {
+    return { status: 'ok', tokenKey: token, tokenRecord: baseToken, actorId: primaryActor };
+  }
+
+  // 3. baseToken was already used by a different customer/device (shared URL from push worker).
+  //    Never steal another follower's reserved token; allocate a per-actor scoped token instead.
+  if (actorCandidates.length > 0) {
+    const cleanActor = primaryActor.replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32);
+    const virtualKey = `${token}_${cleanActor}`;
+    const existingVirtual = tokensMap[virtualKey];
+    if (existingVirtual) {
+      if (existingVirtual[flagKey]) return { status: 'duplicate' };
+      return { status: 'ok', tokenKey: virtualKey, tokenRecord: existingVirtual, actorId: primaryActor };
+    }
+    return {
+      status: 'ok',
+      tokenKey: virtualKey,
+      tokenRecord: {
+        ...baseToken,
+        token: virtualKey,
+        parentToken: token,
+        recipientId: primaryActor,
+        clicked: false,
+        landed: false,
+        opened: false,
+        viewed: false,
+        clickedAt: null,
+        landedAt: null,
+        clickDay: null,
+        landingDay: null,
+        clickedBy: '',
+        landedBy: ''
+      },
+      actorId: primaryActor
+    };
+  }
+
+  return { status: 'duplicate' };
+};
+
 // 8. Unique Token Tracking: Click Event (Step 08)
-export const trackNotificationClick = async ({ token, campaignId, restaurantId, sliderId = '' }) => {
+export const trackNotificationClick = async ({ token, campaignId, restaurantId, sliderId = '', customerId = '', visitorId = '' }) => {
   if (!token || !campaignId || !restaurantId) return { status: 'invalid' };
   return await enqueueStoreMutation(async () => {
     const store = await loadNotificationMarketingStore(true);
-    const t = store.trackingTokens?.[token];
-    const c = (store.campaigns || []).find(x => x.id === campaignId);
-    if (!t || !c) return { status: 'invalid' };
-    if (String(t.campaignId) !== String(campaignId) || String(t.restaurantId) !== String(restaurantId)) {
-      return { status: 'invalid' };
-    }
-    if (sliderId && t.sliderId && String(t.sliderId) !== String(sliderId) && String(t.foodId) !== String(sliderId)) {
-      return { status: 'invalid' };
-    }
-    if (t.clicked) return { status: 'duplicate' };
+    const resolved = resolveActorTrackingToken(store, {
+      token, campaignId, restaurantId, sliderId, customerId, visitorId, eventType: 'click'
+    });
+    if (resolved.status !== 'ok') return { status: resolved.status };
 
+    const { tokenKey, tokenRecord: t, actorId } = resolved;
     const nowIso = new Date().toISOString();
     const { dateKey: dhakaToday } = getNowInDhaka();
 
     const nextTokens = {
       ...(store.trackingTokens || {}),
-      [token]: { ...t, clicked: true, clickedAt: nowIso, clickDay: dhakaToday }
+      [tokenKey]: {
+        ...t,
+        clicked: true,
+        clickedAt: nowIso,
+        clickDay: dhakaToday,
+        clickedBy: actorId || t.clickedBy || t.recipientId || ''
+      }
     };
 
     const dailyStats = { ...(store.dailyStats || {}) };
@@ -821,37 +947,34 @@ export const trackNotificationClick = async ({ token, campaignId, restaurantId, 
 };
 
 // 9. Unique Token Tracking: Customer Lands on Digital Menu & Offer Modal Opens Successfully (+1 Opened & +1 Offer View)
-export const trackNotificationOfferLanding = async ({ token, campaignId, restaurantId, sliderId = '', modalLoaded = true }) => {
+export const trackNotificationOfferLanding = async ({ token, campaignId, restaurantId, sliderId = '', customerId = '', visitorId = '', modalLoaded = true }) => {
   if (!token || !campaignId || !restaurantId || !modalLoaded) return { status: 'not_loaded' };
   return await enqueueStoreMutation(async () => {
     const store = await loadNotificationMarketingStore(true);
-    const t = store.trackingTokens?.[token];
-    const c = (store.campaigns || []).find(x => x.id === campaignId);
-    if (!t || !c) return { status: 'invalid' };
-    if (String(t.campaignId) !== String(campaignId) || String(t.restaurantId) !== String(restaurantId)) {
-      return { status: 'invalid' };
-    }
-    if (sliderId && t.sliderId && String(t.sliderId) !== String(sliderId) && String(t.foodId) !== String(sliderId)) {
-      return { status: 'invalid' };
-    }
-    if (t.landed) return { status: 'duplicate' };
+    const resolved = resolveActorTrackingToken(store, {
+      token, campaignId, restaurantId, sliderId, customerId, visitorId, eventType: 'land'
+    });
+    if (resolved.status !== 'ok') return { status: resolved.status };
 
+    const { tokenKey, tokenRecord: t, actorId } = resolved;
     const nowIso = new Date().toISOString();
     const { dateKey: dhakaToday } = getNowInDhaka();
     const shouldCountClick = !t.clicked;
 
     const nextTokens = {
       ...(store.trackingTokens || {}),
-      [token]: {
+      [tokenKey]: {
         ...t,
         clicked: true,
         clickedAt: t.clickedAt || nowIso,
         clickDay: t.clickDay || dhakaToday,
+        clickedBy: t.clickedBy || actorId || t.recipientId || '',
         landed: true,
         opened: true,
         viewed: true,
         landedAt: nowIso,
-        landingDay: dhakaToday
+        landingDay: dhakaToday,
+        landedBy: actorId || t.recipientId || ''
       }
     };
 

@@ -100,6 +100,8 @@ export const translations = {
 
     // Header & Brand
     welcome_guest: 'Welcome, Our Dear Guest',
+    location: 'Location',
+    open_in_maps: 'Open In Maps',
     menu: 'MENU',
     table: 'Table',
     following: 'FOLLOWING',
@@ -211,6 +213,8 @@ export const translations = {
 
     // Header & Brand
     welcome_guest: 'স্বাগতম, আমাদের সম্মানিত অতিথি',
+    location: 'লোকেশন',
+    open_in_maps: 'ম্যাপে দেখুন',
     menu: 'মেনু',
     table: 'টেবিল',
     following: 'ফলো করছেন',

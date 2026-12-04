@@ -108,6 +108,7 @@ import {
   getSuperAdminConfig,
   saveSuperAdminConfig,
   isCustomerFollowingRestaurant,
+  isCustomerFollowingAnyRestaurant,
   syncCustomerFollowStatusFromSupabase,
   recordRestaurantFollow,
   ensurePushSubscriptionSync,
@@ -1925,7 +1926,12 @@ export default function App() {
 
       // Unique Token Attribution: Record Click + Opened (+1) + Offer Views (+1) atomically once Offer Details Modal opens
       if (trackingMeta?.token && trackingMeta?.campaignId) {
-        const dedupKey = `${trackingMeta.campaignId}:${trackingMeta.token}`;
+        const customerId = (() => {
+          try { return localStorage.getItem('dgm_customer_device_id') || ''; } catch { return ''; }
+        })();
+        const visitorId = getOrCreateVisitorToken();
+        const actorKey = customerId || visitorId || 'anon';
+        const dedupKey = `${trackingMeta.campaignId}:${trackingMeta.token}:${actorKey}`;
         if (!notifLandingAttemptedRef.current.has(dedupKey)) {
           notifLandingAttemptedRef.current.add(dedupKey);
           trackNotificationOfferLanding({
@@ -1933,6 +1939,8 @@ export default function App() {
             campaignId: trackingMeta.campaignId,
             restaurantId: currentRestoId,
             sliderId: targetSlide?.id || sliderId || '',
+            customerId,
+            visitorId,
             modalLoaded: true
           }).catch(() => {});
         }
@@ -1953,13 +1961,23 @@ export default function App() {
         campaignId = campaignId || u.searchParams.get('notif_cid') || '';
       } catch (_) {}
     }
+    // If notification belongs to another restaurant (e.g. All Followers platform campaign), redirect to its offer URL
+    if (notif.restaurant_id && String(notif.restaurant_id) !== String(currentRestoId) && notif.url) {
+      window.location.href = notif.url;
+      return;
+    }
     const opened = handleActivateOfferDish(notif.slider_id, notif.food_id || notif.foodId, { token, campaignId });
     if (!opened && token && campaignId) {
+      const customerId = (() => {
+        try { return localStorage.getItem('dgm_customer_device_id') || ''; } catch { return ''; }
+      })();
       trackNotificationClick({
         token,
         campaignId,
         restaurantId: currentRestoId,
-        sliderId: notif.slider_id || ''
+        sliderId: notif.slider_id || '',
+        customerId,
+        visitorId: getOrCreateVisitorToken()
       }).catch(() => {});
     }
   };
@@ -1969,11 +1987,12 @@ export default function App() {
     const handleIncomingNotification = async (notif) => {
       if (!notif || !notif.id) return;
 
-      // Check if user has followed this restaurant
-      const isUserFollower = isCustomerFollowingRestaurant(currentRestoId);
+      const myCustomerId = localStorage.getItem('dgm_customer_device_id') || '';
+      // Check if user follows this restaurant OR (for All Followers platform campaigns) follows any restaurant
+      const isUserFollower = isCustomerFollowingRestaurant(currentRestoId) ||
+        (Boolean(notif.isGlobalCampaign || notif.audienceTarget === 'all') && isCustomerFollowingAnyRestaurant());
       if (!isUserFollower) return;
 
-      const myCustomerId = localStorage.getItem('dgm_customer_device_id') || '';
       if (Array.isArray(notif.targetAudienceIds) && notif.targetAudienceIds.length > 0 && myCustomerId) {
         if (!notif.targetAudienceIds.includes(myCustomerId)) return;
       }
@@ -2060,6 +2079,21 @@ export default function App() {
       console.warn('Realtime broadcast subscribe caught:', e);
     }
 
+    // Layer 1B: Platform-wide Realtime Broadcast Channel (for "All Followers" campaigns)
+    let platformBroadcastChannel = null;
+    try {
+      platformBroadcastChannel = supabase
+        .channel('dgm_platform_realtime_broadcast')
+        .on('broadcast', { event: 'new_slider_notif' }, (data) => {
+          if (data?.payload) {
+            handleIncomingNotification(data.payload);
+          }
+        })
+        .subscribe();
+    } catch (e) {
+      console.warn('Platform realtime broadcast subscribe caught:', e);
+    }
+
     // Layer 2: Supabase Postgres Changes Channel (database insert event)
     let dbChannel = null;
     try {
@@ -2103,6 +2137,7 @@ export default function App() {
 
     return () => {
       if (broadcastChannel) supabase.removeChannel(broadcastChannel);
+      if (platformBroadcastChannel) supabase.removeChannel(platformBroadcastChannel);
       if (dbChannel) supabase.removeChannel(dbChannel);
       window.removeEventListener('focus', checkLatestNotifs);
       document.removeEventListener('visibilitychange', checkLatestNotifs);
@@ -2171,11 +2206,16 @@ export default function App() {
         const { sliderId, foodId, campaignId, notifToken } = event.data.data || {};
         const opened = handleActivateOfferDish(sliderId, foodId, { token: notifToken, campaignId });
         if (!opened && notifToken && campaignId) {
+          const customerId = (() => {
+            try { return localStorage.getItem('dgm_customer_device_id') || ''; } catch { return ''; }
+          })();
           trackNotificationClick({
             token: notifToken,
             campaignId,
             restaurantId: currentRestoId,
-            sliderId: sliderId || ''
+            sliderId: sliderId || '',
+            customerId,
+            visitorId: getOrCreateVisitorToken()
           }).catch(() => {});
         }
       }
@@ -2185,11 +2225,16 @@ export default function App() {
       const { sliderId, foodId, campaignId, notifToken } = event.detail || {};
       const opened = handleActivateOfferDish(sliderId, foodId, { token: notifToken, campaignId });
       if (!opened && notifToken && campaignId) {
+        const customerId = (() => {
+          try { return localStorage.getItem('dgm_customer_device_id') || ''; } catch { return ''; }
+        })();
         trackNotificationClick({
           token: notifToken,
           campaignId,
           restaurantId: currentRestoId,
-          sliderId: sliderId || ''
+          sliderId: sliderId || '',
+          customerId,
+          visitorId: getOrCreateVisitorToken()
         }).catch(() => {});
       }
     };
@@ -4340,7 +4385,9 @@ export default function App() {
           name={restaurantProfile?.name || activeRestaurant?.name || 'Monkey Bhai'}
           logoUrl={restaurantProfile?.logo || activeRestaurant?.logo || null}
           brand={isTableMode && tableNumber ? tableNumber : "24 DIGITAL"}
-          welcomeText={t('welcome_guest', customerLanguage)}
+          address={restaurantProfile?.address || activeRestaurant?.address || ''}
+          locationLabel={t('location', customerLanguage)}
+          openInMapsText={t('open_in_maps', customerLanguage)}
           menuText={t('menu', customerLanguage)}
           isFollowing={isFollowing}
           onFollow={handleFollowRestaurant}

@@ -544,6 +544,21 @@ export const isCustomerFollowingRestaurant = (restaurantId = 'resto_001') => {
   }
 };
 
+export const isCustomerFollowingAnyRestaurant = () => {
+  try {
+    if (typeof window === 'undefined') return false;
+    for (let i = 0; i < localStorage.length; i++) {
+      const k = localStorage.key(i);
+      if (k && k.startsWith('dgm_following_') && localStorage.getItem(k) === 'true') {
+        return true;
+      }
+    }
+    return false;
+  } catch (e) {
+    return false;
+  }
+};
+
 export const syncCustomerFollowStatusFromSupabase = async (restaurantId = 'resto_001') => {
   if (typeof window === 'undefined') return false;
   try {
@@ -853,6 +868,14 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
   };
 
   // Realtime & push runtime metadata (not inserted into restaurant_notifications DB columns to avoid schema mismatches)
+  const audienceTarget = notificationData.audienceTarget || 'native';
+  const isGlobalCampaign = Boolean(notificationData.isGlobalCampaign || audienceTarget === 'all');
+  const targetRestoIds = Array.from(new Set(
+    (Array.isArray(notificationData.targetRestaurantIds) && notificationData.targetRestaurantIds.length > 0)
+      ? notificationData.targetRestaurantIds.map(String)
+      : [String(restaurantId)]
+  ));
+
   const runtimePayload = {
     ...payload,
     food_id: foodId || '',
@@ -860,6 +883,8 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
     notifToken: notifToken || '',
     trackingTokens: notificationData.trackingTokens || null,
     targetAudienceIds: notificationData.targetAudienceIds || null,
+    audienceTarget,
+    isGlobalCampaign,
     languageContent: notificationData.languageContent || null
   };
 
@@ -871,18 +896,23 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
     console.warn('broadcastRestaurantNotification caught:', err);
   }
 
-  // 2. Direct broadcast over restaurant-scoped & global Realtime channel for instant sub-second delivery
+  // 2. Direct broadcast over restaurant-scoped & platform-wide Realtime channel(s)
   try {
-    const channelName = `dgm_restaurant_realtime_broadcast_${restaurantId}`;
-    const bChannel = supabase.channel(channelName);
-    bChannel.subscribe((status) => {
-      if (status === 'SUBSCRIBED') {
-        bChannel.send({
-          type: 'broadcast',
-          event: 'new_slider_notif',
-          payload: runtimePayload
+    const channelsToSend = targetRestoIds.map(rId => `dgm_restaurant_realtime_broadcast_${rId}`);
+    if (isGlobalCampaign) channelsToSend.push('dgm_platform_realtime_broadcast');
+    channelsToSend.forEach(channelName => {
+      try {
+        const bChannel = supabase.channel(channelName);
+        bChannel.subscribe((status) => {
+          if (status === 'SUBSCRIBED') {
+            bChannel.send({
+              type: 'broadcast',
+              event: 'new_slider_notif',
+              payload: runtimePayload
+            });
+          }
         });
-      }
+      } catch (_) {}
     });
   } catch (err) {
     console.warn('Realtime broadcast error:', err);
@@ -891,24 +921,35 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
   // 3. Dispatch real OS background Web Push via Supabase Edge Function (Wakes up phones when Chrome is closed / screen is locked)
   let edgePushAccepted = false;
   try {
-    const pushRes = await fetch('https://rsbwehchoovcmaclssuh.supabase.co/functions/v1/send-web-push', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        restaurant_id: restaurantId,
-        title: payload.title,
-        body: payload.body,
-        icon: safeIcon,
-        image: safeImage,
-        url: payload.url,
-        sliderId: payload.slider_id,
-        foodId: foodId || '',
-        campaignId: campaignId || '',
-        notifToken: notifToken || '',
-        trackingTokens: notificationData.trackingTokens || undefined
+    const pushResults = await Promise.all(
+      targetRestoIds.map(async (targetRId) => {
+        try {
+          const pushRes = await fetch('https://rsbwehchoovcmaclssuh.supabase.co/functions/v1/send-web-push', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              restaurant_id: targetRId,
+              source_restaurant_id: restaurantId,
+              title: payload.title,
+              body: payload.body,
+              icon: safeIcon,
+              image: safeImage,
+              url: payload.url,
+              sliderId: payload.slider_id,
+              foodId: foodId || '',
+              campaignId: campaignId || '',
+              notifToken: notifToken || '',
+              tag: campaignId ? `dgm_camp_${campaignId}` : undefined,
+              trackingTokens: notificationData.trackingTokens || undefined
+            })
+          });
+          return Boolean(pushRes && pushRes.ok);
+        } catch (_) {
+          return false;
+        }
       })
-    });
-    edgePushAccepted = Boolean(pushRes && pushRes.ok);
+    );
+    edgePushAccepted = pushResults.some(Boolean);
   } catch (edgeErr) {
     console.warn('send-web-push Edge Function dispatch caught:', edgeErr);
   }
