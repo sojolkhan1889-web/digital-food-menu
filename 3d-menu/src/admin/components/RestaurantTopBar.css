@@ -267,7 +267,7 @@
 .dfm-topbar__page p {
   margin: 0;
   color: var(--dfm-muted);
-  font-size: 12px;
+  font-size: 14px;
   font-weight: 450;
 
   white-space: nowrap;
@@ -812,7 +812,7 @@
   }
 
   .dfm-topbar__page p {
-    font-size: 11px;
+    font-size: 12.5px;
     white-space: normal;
   }
 

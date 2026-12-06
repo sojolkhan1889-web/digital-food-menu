@@ -75,7 +75,8 @@ import {
   BookOpen,
   Calendar,
   FileText,
-  ClipboardList
+  ClipboardList,
+  Megaphone
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
@@ -86,6 +87,7 @@ import RestaurantTopBar from './components/RestaurantTopBar';
 import RestaurantDueSettlementModal from './components/RestaurantDueSettlementModal';
 import RestaurantSettlementView from './components/RestaurantSettlementView';
 import RestaurantOrderManagementView from './components/RestaurantOrderManagementView';
+import RestaurantDigitalAdsView from './components/RestaurantDigitalAdsView';
 import {
   getSuperAdminRestaurants,
   fetchMerchantQRConfigFromSupabase,
@@ -346,6 +348,7 @@ export default function RestaurantPanel({
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [adRequestSignal, setAdRequestSignal] = useState(0);
   const [isWizardOpen, setIsWizardOpen] = useState(false);
   const [isSliderWizardOpen, setIsSliderWizardOpen] = useState(false);
   const [editingFood, setEditingFood] = useState(null);
@@ -1420,6 +1423,7 @@ export default function RestaurantPanel({
         badge: settlementLifecycle.unpaidCycles.length > 0 ? settlementLifecycle.unpaidCycles.length : null,
         badgeColor: 'bg-red-500'
       },
+      { id: 'digital-ads', label: 'Digital Ads', icon: Megaphone },
       { id: 'settings', label: 'Settings', icon: Settings },
       { id: 'support', label: 'Support', icon: Headphones, badge: tickets.filter(t => t.status === 'Open').length || 'Live' }
     ];
@@ -1505,6 +1509,12 @@ export default function RestaurantPanel({
           breadcrumb: 'SETTLEMENT',
           title: 'Platform Fee Settlement',
           subtitle: 'Track weekly settlement cycles, pending dues, overdue balances, and payment history'
+        };
+      case 'digital-ads':
+        return {
+          breadcrumb: 'DIGITAL ADS',
+          title: 'Digital Ads',
+          subtitle: 'Monitor your ad requests, live campaigns, and results across PhoneMenu.'
         };
       case 'support':
         return {
@@ -1866,7 +1876,7 @@ export default function RestaurantPanel({
             notificationCount={22}
             sidebarCollapsed={isSidebarCollapsed}
             showIdentity={false}
-            actionLabel={activeTab === 'sliders' ? 'Create Slider' : 'Add New Food'}
+            actionLabel={activeTab === 'sliders' ? 'Create Slider' : activeTab === 'digital-ads' ? 'Request New Ad' : 'Add New Food'}
             darkMode={isDark}
             onToggleDarkMode={toggleTheme}
             onToggleSidebar={() => {
@@ -1882,6 +1892,8 @@ export default function RestaurantPanel({
                 ? () => { setEditingFood(null); setIsWizardOpen(true); }
                 : activeTab === 'sliders'
                 ? () => { setEditingSlider(null); setIsSliderWizardOpen(true); }
+                : activeTab === 'digital-ads'
+                ? () => setAdRequestSignal(n => n + 1)
                 : null
             }
           />
@@ -2094,8 +2106,8 @@ export default function RestaurantPanel({
           ))}
 
         {/* Dynamic Section Content with Full Native Scrolling */}
-        <main className={`p-4 sm:p-6 flex-1 space-y-6 w-full mx-auto pb-16 ${
-          activeTab === 'table-qr' ? 'max-w-[1850px] px-3 sm:px-8' : 'max-w-7xl'
+        <main className={`py-4 sm:py-6 flex-1 space-y-6 w-full mx-auto pb-16 ${
+          activeTab === 'table-qr' ? 'max-w-[1850px] px-3 sm:px-8' : 'max-w-none px-4 sm:px-6'
         }`}>
 
           {/* ====================================================== */}
@@ -2759,17 +2771,17 @@ export default function RestaurantPanel({
               {/* Category Creation Form */}
               <div className={`p-6 rounded-[5px] border ${isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-300 shadow-sm'
                 }`}>
-                <h3 className={`text-sm font-bold mb-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <h3 className={`text-base font-bold mb-1 ${isDark ? 'text-white' : 'text-slate-900'}`}>
                   Add New Menu Category
                 </h3>
-                <p className="text-xs text-slate-500 mb-4">
+                <p className="text-sm text-slate-500 mb-4">
                   Categories organize dishes on the 3D Digital Menu (e.g. Main Course, Appetizers, Beverages, Dessert).
                 </p>
 
                 <form onSubmit={handleCreateCategory} className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
-                      <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      <label className={`text-sm font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                         Category Name (English) <span className="text-red-500">*</span>
                       </label>
                       <input
@@ -2778,12 +2790,12 @@ export default function RestaurantPanel({
                         placeholder="e.g. Traditional Biryani, Chef Specials, Mocktails..."
                         value={newCategoryName}
                         onChange={(e) => setNewCategoryName(e.target.value)}
-                        className={`w-full px-3.5 py-2.5 rounded-[5px] border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 ${isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
+                        className={`w-full px-3.5 py-2.5 rounded-[5px] border text-sm font-medium focus:outline-none focus:border-orange-500 ${isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
                           }`}
                       />
                     </div>
                     <div>
-                      <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      <label className={`text-sm font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                         Category Name ({nativeLang.nativeName})
                       </label>
                       <input
@@ -2809,7 +2821,7 @@ export default function RestaurantPanel({
                 </form>
 
                 <div className="flex flex-wrap items-center gap-2 mt-4 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <span className="text-[11px] text-slate-500 font-semibold">Quick Suggestions:</span>
+                  <span className="text-xs text-slate-500 font-semibold">Quick Suggestions:</span>
                   {[
                     { en: 'Main Course', native: 'প্রধান খাবার' },
                     { en: 'Appetizers', native: 'অ্যাপেটাইজার' },
@@ -2827,10 +2839,10 @@ export default function RestaurantPanel({
                         setNewCategoryName(cat.en);
                         setNewCategoryNameNative(cat.native);
                       }}
-                      className={`px-2 py-1 rounded-[5px] text-[11px] border cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                      className={`px-2.5 py-1 rounded-[5px] text-xs border cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
                         }`}
                     >
-                      + {cat.en} <span className="opacity-70 text-[10px]">({cat.native})</span>
+                      + {cat.en} <span className="opacity-70 text-xs">({cat.native})</span>
                     </button>
                   ))}
                 </div>
@@ -2841,16 +2853,16 @@ export default function RestaurantPanel({
                 }`}>
                 <div className={`p-4 border-b flex flex-col sm:flex-row sm:items-center justify-between gap-2 ${isDark ? 'border-slate-800 bg-[#0B0F19]' : 'border-slate-300 bg-slate-50'}`}>
                   <div>
-                    <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                       Active Menu Categories ({uniqueCategories.length})
                     </h3>
-                    <p className="text-[11px] text-slate-500 mt-0.5">
+                    <p className="text-xs text-slate-500 mt-0.5">
                       Drag &amp; drop to reorder. This exact serial order is shown under &apos;All Items&apos; on the customer digital menu.
                     </p>
                   </div>
                   <div className="flex items-center gap-1.5 self-start sm:self-center">
-                    <span className="text-[10px] font-semibold text-orange-500 bg-orange-500/10 px-2 py-0.5 rounded border border-orange-500/20 inline-flex items-center gap-1">
-                      <GripVertical className="w-3 h-3" /> Drag to Reorder
+                    <span className="text-xs font-semibold text-orange-500 bg-orange-500/10 px-2.5 py-1 rounded border border-orange-500/20 inline-flex items-center gap-1">
+                      <GripVertical className="w-3.5 h-3.5" /> Drag to Reorder
                     </span>
                   </div>
                 </div>
@@ -2897,7 +2909,7 @@ export default function RestaurantPanel({
                           )}
 
                           {/* Serial Number Badge */}
-                          <span className={`w-5 h-5 rounded-full text-[10px] font-black flex items-center justify-center shrink-0 ${
+                          <span className={`w-6 h-6 rounded-full text-xs font-black flex items-center justify-center shrink-0 ${
                             isDark ? 'bg-slate-800 text-slate-300 border border-slate-700' : 'bg-slate-100 text-slate-600 border border-slate-300'
                           }`}>
                             {index + 1}
@@ -2957,12 +2969,12 @@ export default function RestaurantPanel({
                                   {catName}
                                 </span>
                                 {(categoryTranslations?.[catName] || initialCategoryTranslations?.[catName]) && (
-                                  <span className="text-xs font-semibold px-2 py-0.5 rounded-[4px] bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
+                                  <span className="text-sm font-semibold px-2 py-0.5 rounded-[4px] bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
                                     {categoryTranslations?.[catName] || initialCategoryTranslations?.[catName]}
                                   </span>
                                 )}
                               </div>
-                              <span className="text-slate-500 text-[11px] block mt-0.5">{count} food items currently assigned</span>
+                              <span className="text-slate-500 text-xs block mt-0.5">{count} food items currently assigned</span>
                             </div>
                           )}
                         </div>
@@ -3015,17 +3027,17 @@ export default function RestaurantPanel({
                                   setEditCategoryName(catName);
                                   setEditCategoryNameNative(categoryTranslations?.[catName] || initialCategoryTranslations?.[catName] || '');
                                 }}
-                                className={`px-2.5 sm:px-3 py-1 rounded-[5px] text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                                className={`px-2.5 sm:px-3 py-1 rounded-[5px] text-sm font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                                   isDark ? 'text-slate-400 hover:text-orange-400 hover:bg-slate-800' : 'text-slate-600 hover:text-orange-600 hover:bg-slate-100'
                                 }`}
                               >
-                                <Pencil className="w-3.5 h-3.5" />
+                                <Pencil className="w-4 h-4" />
                                 <span>Edit</span>
                               </button>
                               <button
                                 type="button"
                                 onClick={() => onDeleteCategory && onDeleteCategory(catName)}
-                                className="px-2.5 sm:px-3 py-1 rounded-[5px] text-slate-500 hover:text-red-600 text-xs font-medium cursor-pointer"
+                                className="px-2.5 sm:px-3 py-1 rounded-[5px] text-slate-500 hover:text-red-600 text-sm font-medium cursor-pointer"
                               >
                                 Delete
                               </button>
@@ -3051,25 +3063,25 @@ export default function RestaurantPanel({
                 }`}>
                 <div className="flex items-center gap-2 mb-1">
                   <Tag className="w-4 h-4 text-orange-600" />
-                  <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                     Create Sub-Category (Food Type)
                   </h3>
                 </div>
-                <p className="text-xs text-slate-500 mb-4">
+                <p className="text-sm text-slate-500 mb-4">
                   Sub-categories are granular food types (e.g. Biryani, Burgers, Sourdough Pizza, Mocktails). This field is optional for dishes.
                 </p>
 
                 <form onSubmit={handleCreateSubcategory} className="space-y-3">
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
-                      <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      <label className={`text-sm font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                         Parent Category <span className="text-red-500">*</span>
                       </label>
                       <div className="relative">
                         <select
                           value={newSubcategoryParent}
                           onChange={(e) => setNewSubcategoryParent(e.target.value)}
-                          className={`w-full appearance-none pl-3.5 pr-10 py-2.5 rounded-[5px] border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 cursor-pointer ${isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                          className={`w-full appearance-none pl-3.5 pr-10 py-2.5 rounded-[5px] border text-sm font-medium focus:outline-none focus:border-orange-500 cursor-pointer ${isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                             }`}
                         >
                           {uniqueCategories.filter(c => c !== 'All').map(c => (
@@ -3081,7 +3093,7 @@ export default function RestaurantPanel({
                     </div>
 
                     <div>
-                      <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      <label className={`text-sm font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                         Sub-Category Name (English) <span className="text-red-500">*</span>
                       </label>
                       <input
@@ -3090,13 +3102,13 @@ export default function RestaurantPanel({
                         placeholder="e.g. Kacchi Biryani, Double Beef Burger, Cold Brew..."
                         value={newSubcategoryName}
                         onChange={(e) => setNewSubcategoryName(e.target.value)}
-                        className={`w-full px-3.5 py-2.5 rounded-[5px] border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 ${isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
+                        className={`w-full px-3.5 py-2.5 rounded-[5px] border text-sm font-medium focus:outline-none focus:border-orange-500 ${isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
                           }`}
                       />
                     </div>
 
                     <div>
-                      <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      <label className={`text-sm font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                         Sub-Category Name ({nativeLang.nativeName})
                       </label>
                       <input
@@ -3122,7 +3134,7 @@ export default function RestaurantPanel({
                 </form>
 
                 <div className="flex flex-wrap items-center gap-2 mt-4 pt-3 border-t border-slate-200 dark:border-slate-800">
-                  <span className="text-[11px] text-slate-500 font-semibold">Common Food Types:</span>
+                  <span className="text-xs text-slate-500 font-semibold">Common Food Types:</span>
                   {[
                     { en: 'Biryani & Rice', native: 'বিরিয়ানি ও রাইস' },
                     { en: 'Burgers', native: 'বার্গার' },
@@ -3140,10 +3152,10 @@ export default function RestaurantPanel({
                         setNewSubcategoryName(type.en);
                         setNewSubcategoryNameNative(type.native);
                       }}
-                      className={`px-2 py-1 rounded-[5px] text-[11px] border cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
+                      className={`px-2.5 py-1 rounded-[5px] text-xs border cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
                         }`}
                     >
-                      + {type.en} <span className="opacity-70 text-[10px]">({type.native})</span>
+                      + {type.en} <span className="opacity-70 text-xs">({type.native})</span>
                     </button>
                   ))}
                 </div>
@@ -3153,10 +3165,10 @@ export default function RestaurantPanel({
               <div className={`rounded-[5px] border overflow-hidden ${isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-300 shadow-sm'
                 }`}>
                 <div className={`p-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800 bg-[#0B0F19]' : 'border-slate-300 bg-slate-50'}`}>
-                  <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                     Configured Sub-Categories ({subcategories.length})
                   </h3>
-                  <span className="text-[11px] text-slate-500">Assigned during Add Food Wizard</span>
+                  <span className="text-xs text-slate-500">Assigned during Add Food Wizard</span>
                 </div>
 
                 <div className={`divide-y text-xs ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
@@ -3240,16 +3252,16 @@ export default function RestaurantPanel({
                           ) : (
                             <div>
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className={`font-bold text-sm ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                                <span className={`font-bold text-base ${isDark ? 'text-white' : 'text-slate-900'}`}>
                                   {sub.name}
                                 </span>
                                 {nativeSubName && (
-                                  <span className="text-xs font-semibold px-2 py-0.5 rounded-[4px] bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
+                                  <span className="text-sm font-semibold px-2 py-0.5 rounded-[4px] bg-orange-500/10 text-orange-600 dark:text-orange-400 border border-orange-500/20">
                                     {nativeSubName}
                                   </span>
                                 )}
                               </div>
-                              <span className="text-slate-500 text-[11px] block mt-0.5">
+                              <span className="text-slate-500 text-xs block mt-0.5">
                                 Parent: <span className="font-semibold">{sub.category}</span> &bull; {assignedFoods} dishes assigned
                               </span>
                             </div>
@@ -3267,11 +3279,11 @@ export default function RestaurantPanel({
                                   setEditSubcategoryNameNative(sub.name_native || sub.name_bn || initialSubcategoryTranslations?.[sub.name] || '');
                                   setEditSubcategoryParent(sub.category);
                                 }}
-                                className={`px-3 py-1 rounded-[5px] text-xs font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
+                                className={`px-3 py-1 rounded-[5px] text-sm font-semibold flex items-center gap-1 transition-colors cursor-pointer ${
                                   isDark ? 'text-slate-400 hover:text-orange-400 hover:bg-slate-800' : 'text-slate-600 hover:text-orange-600 hover:bg-slate-100'
                                 }`}
                               >
-                                <Pencil className="w-3.5 h-3.5" />
+                                <Pencil className="w-4 h-4" />
                                 <span>Edit</span>
                               </button>
                               <button
@@ -3325,12 +3337,12 @@ export default function RestaurantPanel({
                 }`}>
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <Sparkles className="w-4 h-4 text-orange-600" />
-                    <h3 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    <Sparkles className="w-5 h-5 text-orange-600" />
+                    <h3 className={`text-lg font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                       Featured Specials Slider Engine
                     </h3>
                   </div>
-                  <p className="text-xs text-slate-500 max-w-xl">
+                  <p className="text-sm text-slate-500 max-w-xl">
                     Configure the rotating promotional banners displayed inside the customer's 3D Digital Menu. Select dishes, set promotional badges, customize text, and see live previews before publishing.
                   </p>
                 </div>
@@ -3417,7 +3429,7 @@ export default function RestaurantPanel({
                         </div>
                       </div>
                       {/* Controls Footer */}
-                      <div className={`p-3 border-t flex flex-wrap items-center justify-between gap-2 text-xs ${isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-slate-50 border-slate-200'
+                      <div className={`p-3 border-t flex flex-wrap items-center justify-between gap-2 text-sm ${isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-slate-50 border-slate-200'
                         }`}>
                         <div className="flex items-center gap-3">
                           <button
@@ -3442,7 +3454,7 @@ export default function RestaurantPanel({
                             }`}
                             title="Edit Featured Slider"
                           >
-                            <Pencil className="w-3.5 h-3.5" />
+                            <Pencil className="w-4 h-4" />
                           </button>
 
                           <button
@@ -3454,7 +3466,7 @@ export default function RestaurantPanel({
                             className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
                             title="Delete Slider"
                           >
-                            <Trash2 className="w-3.5 h-3.5" />
+                            <Trash2 className="w-4 h-4" />
                           </button>
                         </div>
                       </div>
@@ -4079,6 +4091,22 @@ export default function RestaurantPanel({
           )}
 
           {/* ====================================================== */}
+          {/* SECTION: DIGITAL ADS (REQUEST & LIVE PERFORMANCE)      */}
+          {/* ====================================================== */}
+          {activeTab === 'digital-ads' && (
+            <RestaurantDigitalAdsView
+              restaurantId={panelRestoId}
+              restaurantName={restaurantProfile?.name || 'Restaurant'}
+              restaurantSlug={currentRestoSlug}
+              restaurantLogo={restaurantProfile?.logo || ''}
+              currency={currency}
+              featuredSliders={featuredSliders}
+              isDark={isDark}
+              openRequestSignal={adRequestSignal}
+            />
+          )}
+
+          {/* ====================================================== */}
           {/* SECTION 6: SUPPORT & 24/7 LIVE CARE                    */}
           {/* ====================================================== */}
           {activeTab === 'support' && (
@@ -4598,14 +4626,21 @@ export default function RestaurantPanel({
                       </tr>
                     </thead>
                     <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
-                      {displayOrders.length === 0 ? (
-                        <tr>
-                          <td colSpan={6} className="px-5 py-10 text-center text-xs sm:text-sm text-slate-500">
-                            No live orders recorded yet for this restaurant.
-                          </td>
-                        </tr>
-                      ) : (
-                        displayOrders.slice(0, 5).map(order => {
+                      {(() => {
+                        const livePendingOrders = displayOrders.filter(o => {
+                          const st = String(o.orderStatus || 'pending').toLowerCase();
+                          return st === 'pending' || st === 'confirmed';
+                        });
+                        if (livePendingOrders.length === 0) {
+                          return (
+                            <tr>
+                              <td colSpan={6} className="px-5 py-10 text-center text-xs sm:text-sm text-slate-500">
+                                No pending live orders right now.
+                              </td>
+                            </tr>
+                          );
+                        }
+                        return livePendingOrders.slice(0, 5).map(order => {
                           const rawSt = String(order.orderStatus || 'pending').toLowerCase();
                           const stBadge =
                             rawSt === 'completed'
@@ -4660,8 +4695,8 @@ export default function RestaurantPanel({
                               </td>
                             </tr>
                           );
-                        })
-                      )}
+                        });
+                      })()}
                     </tbody>
                   </table>
                 </div>

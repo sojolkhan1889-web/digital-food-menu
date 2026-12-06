@@ -27,7 +27,9 @@ import {
   Utensils,
   CreditCard,
   ShieldCheck,
-  Ban
+  Ban,
+  Layers,
+  Wallet
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import {
@@ -44,6 +46,19 @@ import {
   fetchNotificationMarketingOverview,
   processDueScheduledNotificationCampaigns
 } from './notificationMarketingService';
+import {
+  getAllAdRequests,
+  updateAdRequestByAdmin,
+  rejectAdRequest,
+  approveAdRequest,
+  formatShortPeriod,
+  addDaysToDateKey
+} from './digitalAdsRequestService';
+import {
+  createDefaultAdsPricingSettings,
+  loadAdsPricingSettings,
+  computeCustomBudgetMetrics
+} from './adsPricingService';
 
 const STATUS_BADGE_MAP = {
   Running: 'bg-emerald-50 text-emerald-700 border-emerald-200',
@@ -107,7 +122,12 @@ export default function DigitalMarketingView({
   const [startDate, setStartDate] = useState(() => getDateKeyInTimezone('Asia/Dhaka'));
   const [endDate, setEndDate] = useState(() => getDateKeyInTimezone('Asia/Dhaka', new Date(Date.now() + 6 * 86400000)));
   const [campaignTimezone, setCampaignTimezone] = useState('Asia/Dhaka');
-  const [campaignFee, setCampaignFee] = useState('1000');
+  const [campaignFee, setCampaignFee] = useState('175');
+  const [pricingSettings, setPricingSettings] = useState(createDefaultAdsPricingSettings);
+  const [pricingMode, setPricingMode] = useState('package'); // 'package' | 'custom'
+  const [selectedPackageId, setSelectedPackageId] = useState('pkg_basic');
+  const [customDailyBudget, setCustomDailyBudget] = useState('');
+  const [customDurationDays, setCustomDurationDays] = useState(3);
   const [paymentStatus, setPaymentStatus] = useState('unpaid'); // 'unpaid' | 'verified_paid'
   const [paymentMethod, setPaymentMethod] = useState('bKash');
   const [transactionRef, setTransactionRef] = useState('');
@@ -138,22 +158,69 @@ export default function DigitalMarketingView({
       restaurantsUsingNotifications: 0
     }
   });
-  const [recentChannelTab, setRecentChannelTab] = useState('more_offers'); // 'more_offers' | 'notification' | 'banner_ads'
+  const [recentChannelTab, setRecentChannelTab] = useState('more_offers'); // 'more_offers' | 'notification' | 'banner_ads' | 'ads_request'
   const [notifInitialTab, setNotifInitialTab] = useState('create');
   const [notifInitialDetailsId, setNotifInitialDetailsId] = useState(null);
+
+  // Restaurant Ad Requests (Bridges Restaurant Panel "Digital Ads" <-> Super Admin Marketing Engines)
+  const [adRequests, setAdRequests] = useState([]);
+  const [reqSearchQuery, setReqSearchQuery] = useState('');
+  const [reqRestoFilter, setReqRestoFilter] = useState('All Restaurants');
+  const [reqChannelFilter, setReqChannelFilter] = useState('All Channels');
+  const [reqStatusFilter, setReqStatusFilter] = useState('All Status');
+  const [viewReqItem, setViewReqItem] = useState(null);
+  const [editReqItem, setEditReqItem] = useState(null);
+  const [editReqForm, setEditReqForm] = useState({ campaignName: '', preferredStartDate: '', durationDays: 7, dailyBudget: 500, adminNotes: '', askConsent: true });
+  const [approveReqItem, setApproveReqItem] = useState(null);
+  const [approveForm, setApproveForm] = useState({
+    dailyLimit: '1000',
+    launchMode: 'immediate', // 'immediate' | 'start_date'
+    audienceTarget: 'native',
+    campaignFee: '0',
+    paymentVerified: true,
+    paymentMethod: 'bKash',
+    transactionRef: '',
+    adminNotes: ''
+  });
+  const [rejectReqItem, setRejectReqItem] = useState(null);
+  const [rejectReasonText, setRejectReasonText] = useState('');
+  const [reqActionBusy, setReqActionBusy] = useState(false);
+
+  const pendingAdRequestsCount = useMemo(
+    () => (adRequests || []).filter(r => r.status === 'Pending Approval' || r.status === 'Changes Requested' || r.status === 'Awaiting Payment').length,
+    [adRequests]
+  );
+
+  const filteredAdRequests = useMemo(() => {
+    const q = reqSearchQuery.trim().toLowerCase();
+    return (adRequests || []).filter(r => {
+      if (reqRestoFilter !== 'All Restaurants' && r.restaurantName !== reqRestoFilter) return false;
+      if (reqChannelFilter !== 'All Channels' && r.channel !== reqChannelFilter) return false;
+      if (reqStatusFilter !== 'All Status' && r.status !== reqStatusFilter) return false;
+      if (q) {
+        const hay = `${r.id} ${r.restaurantName} ${r.campaignName} ${(r.selectedOffers || []).map(o => o.title).join(' ')}`.toLowerCase();
+        if (!hay.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [adRequests, reqSearchQuery, reqRestoFilter, reqChannelFilter, reqStatusFilter]);
 
   const hasLoadedOnceRef = React.useRef(false);
 
   const loadOverviewData = async (silent = false, forceRefresh = false) => {
     if (!silent && !hasLoadedOnceRef.current) setLoadingOverview(true);
     try {
-      const [moreData, notifData] = await Promise.all([
+      const [moreData, notifData, reqData, pricingData] = await Promise.all([
         fetchDigitalMarketingOverview(restaurants, forceRefresh),
-        fetchNotificationMarketingOverview(restaurants, forceRefresh)
+        fetchNotificationMarketingOverview(restaurants, forceRefresh),
+        getAllAdRequests(forceRefresh),
+        loadAdsPricingSettings(forceRefresh)
       ]);
       hasLoadedOnceRef.current = true;
       setOverview(moreData);
       if (notifData) setNotifOverview(notifData);
+      if (reqData?.requests) setAdRequests(reqData.requests);
+      if (pricingData) setPricingSettings(pricingData);
     } finally {
       setLoadingOverview(false);
     }
@@ -189,17 +256,132 @@ export default function DigitalMarketingView({
       })
       .subscribe();
 
+    const reqChannel = supabase
+      .channel('realtime_digital_ad_requests_store')
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'platform_settings',
+        filter: 'id=eq.digital_ad_requests_store_v1'
+      }, () => {
+        loadOverviewData(true, true);
+      })
+      .subscribe();
+
     const handleCustomUpdate = () => loadOverviewData(true, true);
     window.addEventListener('digital_marketing_updated', handleCustomUpdate);
     window.addEventListener('notification_marketing_updated', handleCustomUpdate);
+    window.addEventListener('digital_ad_requests_updated', handleCustomUpdate);
+    window.addEventListener('ads_pricing_updated', handleCustomUpdate);
 
     return () => {
       supabase.removeChannel(channel);
       supabase.removeChannel(notifChannel);
+      supabase.removeChannel(reqChannel);
       window.removeEventListener('digital_marketing_updated', handleCustomUpdate);
       window.removeEventListener('notification_marketing_updated', handleCustomUpdate);
+      window.removeEventListener('digital_ad_requests_updated', handleCustomUpdate);
+      window.removeEventListener('ads_pricing_updated', handleCustomUpdate);
     };
   }, []);
+
+  const openEditRequestModal = (req) => {
+    setEditReqItem(req);
+    setEditReqForm({
+      campaignName: req.campaignName || '',
+      preferredStartDate: req.preferredStartDate || getDateKeyInTimezone('Asia/Dhaka'),
+      durationDays: req.durationDays || 7,
+      dailyBudget: req.dailyBudget || 500,
+      adminNotes: req.adminNotes || '',
+      askConsent: true
+    });
+  };
+
+  const handleSaveEditRequest = async () => {
+    if (!editReqItem) return;
+    setReqActionBusy(true);
+    try {
+      await updateAdRequestByAdmin(editReqItem.id, {
+        campaignName: editReqForm.campaignName,
+        preferredStartDate: editReqForm.preferredStartDate,
+        durationDays: editReqForm.durationDays,
+        dailyBudget: editReqForm.dailyBudget,
+        adminNotes: editReqForm.adminNotes,
+        requestOwnerConfirmation: editReqForm.askConsent
+      });
+      setEditReqItem(null);
+      await loadOverviewData(true, true);
+      onShowToast && onShowToast(editReqForm.askConsent ? 'Updated terms sent to restaurant for consent.' : 'Request details updated.');
+    } finally {
+      setReqActionBusy(false);
+    }
+  };
+
+  const openApproveRequestModal = (req) => {
+    setApproveReqItem(req);
+    setApproveForm({
+      dailyLimit: '1000',
+      launchMode: 'immediate',
+      audienceTarget: req.audienceTarget || 'native',
+      campaignFee: String(req.estimatedBudget ?? 0),
+      paymentVerified: true,
+      paymentMethod: 'bKash',
+      transactionRef: '',
+      adminNotes: ''
+    });
+  };
+
+  const handleConfirmApproveRequest = async () => {
+    if (!approveReqItem) return;
+    setReqActionBusy(true);
+    try {
+      const feeNum = Number(approveForm.campaignFee || 0);
+      const todayKey = getDateKeyInTimezone('Asia/Dhaka');
+      const sDate = approveForm.launchMode === 'immediate' ? todayKey : (approveReqItem.preferredStartDate || todayKey);
+      const res = await approveAdRequest({
+        requestId: approveReqItem.id,
+        dailyImpressionLimit: Number(approveForm.dailyLimit || 1000),
+        startDate: sDate,
+        endDate: undefined,
+        deliveryType: approveForm.launchMode === 'immediate' ? 'now' : 'schedule',
+        scheduledDate: sDate,
+        scheduledTime: approveReqItem.preferredSendTime || '18:00',
+        audienceTarget: approveForm.audienceTarget,
+        campaignFee: feeNum,
+        paymentStatus: feeNum <= 0 ? 'free' : (approveForm.paymentVerified ? 'verified_paid' : 'unpaid'),
+        paymentMethod: approveForm.paymentMethod,
+        transactionRef: approveForm.transactionRef,
+        adminNotes: approveForm.adminNotes
+      });
+      setApproveReqItem(null);
+      await loadOverviewData(true, true);
+      if (res?.duplicatePrevented) {
+        onShowToast && onShowToast(`Request already approved as campaign ${res.campaignId}.`);
+      } else if (res?.awaitingPayment) {
+        onShowToast && onShowToast('Request marked Awaiting Payment until payment is verified.');
+      } else {
+        onShowToast && onShowToast(`Campaign ${res.campaignId} approved and launched!`);
+      }
+    } catch (err) {
+      onShowToast && onShowToast(err?.message || 'Approval failed.', 'error');
+    } finally {
+      setReqActionBusy(false);
+    }
+  };
+
+  const handleConfirmRejectRequest = async () => {
+    if (!rejectReqItem) return;
+    setReqActionBusy(true);
+    try {
+      await rejectAdRequest(rejectReqItem.id, rejectReasonText || 'Declined by Super Admin');
+      setRejectReqItem(null);
+      setRejectReasonText('');
+      await loadOverviewData(true, true);
+      onShowToast && onShowToast('Ad request rejected.');
+    } finally {
+      setReqActionBusy(false);
+    }
+  };
 
   // Keep selected restaurant initialized cleanly
   useEffect(() => {
@@ -244,6 +426,51 @@ export default function DigitalMarketingView({
     };
   }, [selectedRestaurant?.id]);
 
+  const activePricingPackages = useMemo(
+    () => (pricingSettings?.packages || []).filter(p => p.active !== false),
+    [pricingSettings]
+  );
+
+  const selectedPackageObj = useMemo(
+    () => (pricingMode === 'package' ? activePricingPackages.find(p => p.id === selectedPackageId) || null : null),
+    [pricingMode, activePricingPackages, selectedPackageId]
+  );
+
+  const moreOffersCpmRate = Number(pricingSettings?.rates?.moreOffersCpm || 100);
+  const customCalc = useMemo(
+    () => computeCustomBudgetMetrics({
+      dailyBudget: customDailyBudget,
+      durationDays: customDurationDays,
+      cpmRate: moreOffersCpmRate
+    }),
+    [customDailyBudget, customDurationDays, moreOffersCpmRate]
+  );
+
+  const handleSelectPackageOption = (pkg) => {
+    setPricingMode('package');
+    setSelectedPackageId(pkg.id);
+    const days = Math.max(1, Number(pkg.durationDays || 7));
+    const perDay = Math.max(1, Math.ceil(Number(pkg.impressionsLimit || 1000) / days));
+    setDailyLimit(String(perDay));
+    setEndDate(addDaysToDateKey(startDate, days - 1));
+    setCampaignFee(String(pkg.price || 0));
+  };
+
+  const handleSelectCustomBudget = (nextDaily = customDailyBudget, nextDays = customDurationDays) => {
+    setPricingMode('custom');
+    setSelectedPackageId('');
+    setCustomDailyBudget(nextDaily);
+    setCustomDurationDays(nextDays);
+    const calc = computeCustomBudgetMetrics({
+      dailyBudget: nextDaily,
+      durationDays: nextDays,
+      cpmRate: moreOffersCpmRate
+    });
+    setEndDate(addDaysToDateKey(startDate, calc.durationDays - 1));
+    setDailyLimit(String(Math.max(0, calc.dailyImpressions)));
+    setCampaignFee(String(calc.totalFee));
+  };
+
   const handleOpenCreateNew = () => {
     const first = activeRestaurants[0] || null;
     setEditingCampaignId(null);
@@ -253,10 +480,26 @@ export default function DigitalMarketingView({
     }
     setIsNameEditedManually(false);
     setSelectedOfferIds([]);
-    setDailyLimit('1000');
-    setStartDate(getDateKeyInTimezone(campaignTimezone));
-    setEndDate(getDateKeyInTimezone(campaignTimezone, new Date(Date.now() + 6 * 86400000)));
-    setCampaignFee('1000');
+    const today = getDateKeyInTimezone(campaignTimezone);
+    setStartDate(today);
+    const defaultPkg = activePricingPackages[1] || activePricingPackages[0] || null;
+    if (defaultPkg) {
+      setPricingMode('package');
+      setSelectedPackageId(defaultPkg.id);
+      setCustomDailyBudget('');
+      setCustomDurationDays(defaultPkg.durationDays);
+      setEndDate(addDaysToDateKey(today, Math.max(1, defaultPkg.durationDays) - 1));
+      setDailyLimit(String(Math.max(1, Math.ceil(defaultPkg.impressionsLimit / Math.max(1, defaultPkg.durationDays)))));
+      setCampaignFee(String(defaultPkg.price));
+    } else {
+      setPricingMode('custom');
+      setSelectedPackageId('');
+      setCustomDailyBudget('');
+      setCustomDurationDays(3);
+      setEndDate(addDaysToDateKey(today, 2));
+      setDailyLimit('0');
+      setCampaignFee('0');
+    }
     setPaymentStatus('unpaid');
     setPaymentMethod('bKash');
     setTransactionRef('');
@@ -655,29 +898,41 @@ export default function DigitalMarketingView({
                     ? 'More Offers Marketing · Current campaign delivery'
                     : recentChannelTab === 'notification'
                     ? 'Notification Marketing · Promotional push campaigns'
+                    : recentChannelTab === 'ads_request'
+                    ? 'Ads Request · Review, edit, approve or reject restaurant requests'
                     : 'Banner Ads Marketing · Phase 03 (Coming Soon)'}
                 </p>
               </div>
 
               <div className="flex flex-wrap items-center gap-3">
                 {/* Campaign Type Switch Button */}
-                <div className="inline-flex p-1 rounded-[8px] bg-slate-100 border border-slate-200 gap-1">
+                <div className="inline-flex flex-wrap p-1 rounded-[8px] bg-slate-100 border border-slate-200 gap-1">
                   {[
                     { id: 'more_offers', label: 'More Offers Marketing' },
                     { id: 'notification', label: 'Notification Marketing' },
-                    { id: 'banner_ads', label: 'Banner Ads (Phase 03)' }
+                    { id: 'banner_ads', label: 'Banner Ads (Phase 03)' },
+                    { id: 'ads_request', label: 'Ads Request', count: pendingAdRequestsCount }
                   ].map(tab => (
                     <button
                       key={tab.id}
                       type="button"
                       onClick={() => setRecentChannelTab(tab.id)}
-                      className={`px-3 py-1.5 rounded-[6px] text-xs font-bold cursor-pointer transition-colors ${
+                      className={`px-3 py-1.5 rounded-[6px] text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
                         recentChannelTab === tab.id
-                          ? 'bg-white text-[#e66000] shadow-2xs'
+                          ? tab.id === 'ads_request'
+                            ? 'bg-[#f76b00] text-white shadow-2xs'
+                            : 'bg-white text-[#e66000] shadow-2xs'
                           : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
-                      {tab.label}
+                      <span>{tab.label}</span>
+                      {tab.id === 'ads_request' && tab.count > 0 && (
+                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
+                          recentChannelTab === 'ads_request' ? 'bg-white text-[#e66000]' : 'bg-[#f76b00] text-white'
+                        }`}>
+                          {tab.count}
+                        </span>
+                      )}
                     </button>
                   ))}
                 </div>
@@ -890,6 +1145,158 @@ export default function DigitalMarketingView({
             {recentChannelTab === 'banner_ads' && (
               <div className="p-10 text-center text-xs sm:text-sm text-slate-500">
                 <strong>Banner Ads Marketing (Phase 03)</strong> is planned after Notification Marketing testing is completed.
+              </div>
+            )}
+
+            {recentChannelTab === 'ads_request' && (
+              <div>
+                {/* Search & Filters */}
+                <div className="p-4 border-b border-slate-200 bg-slate-50/70 flex flex-wrap items-center gap-2.5">
+                  <div className="relative flex-1 min-w-[200px]">
+                    <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      value={reqSearchQuery}
+                      onChange={e => setReqSearchQuery(e.target.value)}
+                      placeholder="Search request ID, restaurant or campaign..."
+                      className="w-full pl-9 pr-3 py-2 rounded-[7px] border border-slate-200 bg-white text-xs text-slate-800"
+                    />
+                  </div>
+                  <select
+                    value={reqRestoFilter}
+                    onChange={e => setReqRestoFilter(e.target.value)}
+                    className="px-3 py-2 rounded-[7px] border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                  >
+                    <option value="All Restaurants">All Restaurants</option>
+                    {activeRestaurants.map(r => (
+                      <option key={r.id} value={r.name}>{r.name}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={reqChannelFilter}
+                    onChange={e => setReqChannelFilter(e.target.value)}
+                    className="px-3 py-2 rounded-[7px] border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                  >
+                    <option value="All Channels">All Channels</option>
+                    <option value="more_offers">More Offers</option>
+                    <option value="notification">Notification</option>
+                  </select>
+                  <select
+                    value={reqStatusFilter}
+                    onChange={e => setReqStatusFilter(e.target.value)}
+                    className="px-3 py-2 rounded-[7px] border border-slate-200 bg-white text-xs font-semibold text-slate-700"
+                  >
+                    <option value="All Status">All Status</option>
+                    {['Pending Approval', 'Changes Requested', 'Awaiting Payment', 'Approved', 'Rejected', 'Cancelled', 'Draft'].map(st => (
+                      <option key={st} value={st}>{st}</option>
+                    ))}
+                  </select>
+                </div>
+
+                {/* Ads Request Table */}
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse">
+                    <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                      <tr>
+                        <th className="px-4 py-3">Request ID</th>
+                        <th className="px-4 py-3">Restaurant / Campaign</th>
+                        <th className="px-4 py-3">Ad Channel</th>
+                        <th className="px-4 py-3">Selected Promotions</th>
+                        <th className="px-4 py-3">Requested Period</th>
+                        <th className="px-4 py-3">Requested Budget</th>
+                        <th className="px-4 py-3">Submitted Date</th>
+                        <th className="px-4 py-3">Status</th>
+                        <th className="px-4 py-3 text-right">Action</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-slate-100 text-xs sm:text-[13px]">
+                      {filteredAdRequests.length === 0 ? (
+                        <tr>
+                          <td colSpan={9} className="px-4 py-10 text-center text-slate-500">
+                            No restaurant ad requests match your filters yet.
+                          </td>
+                        </tr>
+                      ) : (
+                        filteredAdRequests.map(req => {
+                          const canReview = req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Cancelled' && req.status !== 'Draft';
+                          return (
+                            <tr key={req.id} className={req.status === 'Pending Approval' ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50/70'}>
+                              <td className="px-4 py-3 font-mono font-bold text-slate-800 whitespace-nowrap">{req.id}</td>
+                              <td className="px-4 py-3">
+                                <div className="font-bold text-slate-900">{req.restaurantName}</div>
+                                <div className="text-[11px] text-slate-500 truncate max-w-[200px]">{req.campaignName}</div>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap font-semibold text-slate-700">
+                                {req.channel === 'more_offers' ? 'More Offers' : 'Notification'}
+                              </td>
+                              <td className="px-4 py-3 text-slate-700 max-w-[180px] truncate">
+                                {(req.selectedOffers || []).map(o => o.title).join(', ') || '—'}
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-slate-600">
+                                {formatShortPeriod(req.preferredStartDate, req.preferredEndDate)}
+                              </td>
+                              <td className="px-4 py-3 font-bold text-slate-900 tabular-nums whitespace-nowrap">
+                                {req.currency}{Number(req.estimatedBudget || 0).toLocaleString('en-US')}
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-[11px] text-slate-500">
+                                {req.submittedAt ? new Date(req.submittedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Draft'}
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap">
+                                <span className={`inline-block px-2.5 py-0.5 rounded-[5px] border text-[11px] font-bold ${
+                                  req.status === 'Approved'
+                                    ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                    : req.status === 'Rejected'
+                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                    : req.status === 'Changes Requested'
+                                    ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                    : 'bg-amber-50 text-amber-800 border-amber-200'
+                                }`}>
+                                  {req.status}
+                                </span>
+                              </td>
+                              <td className="px-4 py-3 whitespace-nowrap text-right">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setViewReqItem(req)}
+                                    className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-orange-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
+                                  >
+                                    View Details
+                                  </button>
+                                  {canReview && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() => openEditRequestModal(req)}
+                                        className="px-2.5 py-1 rounded-[5px] border border-slate-200 hover:border-sky-400 text-slate-700 text-[11px] font-semibold cursor-pointer bg-white"
+                                      >
+                                        Edit
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => { setRejectReqItem(req); setRejectReasonText(''); }}
+                                        className="px-2.5 py-1 rounded-[5px] border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold cursor-pointer"
+                                      >
+                                        Reject
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => openApproveRequestModal(req)}
+                                        className="px-2.5 py-1 rounded-[5px] bg-[#16a34a] hover:bg-[#15803d] text-white text-[11px] font-bold cursor-pointer"
+                                      >
+                                        Approve
+                                      </button>
+                                    </>
+                                  )}
+                                </div>
+                              </td>
+                            </tr>
+                          );
+                        })
+                      )}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )}
           </div>
@@ -1145,71 +1552,204 @@ export default function DigitalMarketingView({
                   </div>
                 </div>
 
-                {/* Step 4: Campaign Fee & Payment */}
-                <div className="p-5 border-b border-slate-100 space-y-3">
-                  <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
-                    <span className="w-6 h-6 rounded-[6px] bg-[#fff0e2] text-[#e45e00] border border-[#ffddbf] flex items-center justify-center text-xs font-extrabold">4</span>
-                    <span>Campaign Fee &amp; Payment</span>
+                {/* Step 4: Campaign Fee & Payment (Packages + Custom Budget CPM Engine) */}
+                <div className="p-5 border-b border-slate-100 space-y-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-sm font-bold text-slate-900">
+                      <span className="w-6 h-6 rounded-[6px] bg-[#fff0e2] text-[#e45e00] border border-[#ffddbf] flex items-center justify-center text-xs font-extrabold">4</span>
+                      <span>Campaign Fee &amp; Payment</span>
+                    </div>
+                    <span className="text-[11px] font-semibold text-slate-500">
+                      Choose a Package or Custom Budget
+                    </span>
                   </div>
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 items-end">
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">
-                        Campaign Fee (BDT) <span className="text-[#e55a00]">*</span>
-                      </label>
-                      <input
-                        type="number"
-                        min="1"
-                        value={campaignFee}
-                        onChange={(e) => setCampaignFee(e.target.value)}
-                        className="w-full h-10 px-3 rounded-[6px] border border-slate-300 bg-white text-sm text-slate-800 focus:outline-none focus:border-orange-500"
-                      />
-                    </div>
-                    <div>
-                      <label className="block text-xs font-bold text-slate-700 mb-1.5">Ad Payment Status</label>
-                      <div className={`h-10 px-3 rounded-[6px] border flex items-center justify-between text-xs font-bold ${
-                        paymentStatus === 'verified_paid'
-                          ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
-                          : 'bg-amber-50 border-amber-200 text-amber-700'
+                  {/* Option 1: Active Packages Grid (Loaded live from Ads Pricing Settings) */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                    {activePricingPackages.map(pkg => {
+                      const isPicked = pricingMode === 'package' && selectedPackageId === pkg.id;
+                      return (
+                        <button
+                          key={pkg.id}
+                          type="button"
+                          onClick={() => handleSelectPackageOption(pkg)}
+                          className={`relative p-3 rounded-[10px] border text-left transition-all cursor-pointer ${
+                            isPicked
+                              ? 'border-[1.5px] border-[#f76b00] bg-[#fffaf5] shadow-2xs'
+                              : 'border-slate-200 hover:border-orange-300 bg-white'
+                          }`}
+                        >
+                          <div className="flex items-start gap-2 pr-5">
+                            <Layers className="w-4 h-4 text-[#f76b00] shrink-0 mt-0.5" />
+                            <div>
+                              <div className="text-xs font-bold text-slate-900 leading-tight">{pkg.name}</div>
+                              <div className="text-base font-black text-slate-900 tabular-nums mt-0.5">
+                                ৳{Number(pkg.price || 0).toLocaleString('en-US')}
+                              </div>
+                            </div>
+                          </div>
+                          <span className={`absolute top-2.5 right-2.5 w-4 h-4 rounded-full border flex items-center justify-center ${
+                            isPicked ? 'border-[#f76b00] bg-[#f76b00]' : 'border-slate-300'
+                          }`}>
+                            {isPicked && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                          </span>
+                          <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-1 text-[11px] text-slate-500">
+                            <div className="flex items-center gap-1.5">
+                              <CalendarDays className="w-3 h-3 text-[#f76b00]" />
+                              <span>{pkg.durationDays} days</span>
+                            </div>
+                            <div className="flex items-center gap-1.5">
+                              <Eye className="w-3 h-3 text-[#f76b00]" />
+                              <span>Up to {Number(pkg.impressionsLimit || 0).toLocaleString('en-US')} impressions</span>
+                            </div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {/* Option 2: Custom Budget Card (CPM-driven live calculation) */}
+                  <div
+                    onClick={() => {
+                      if (pricingMode !== 'custom') {
+                        handleSelectCustomBudget(customDailyBudget || String(pricingSettings?.rates?.minDailyBudget || 100), customDurationDays);
+                      }
+                    }}
+                    className={`rounded-[11px] border p-4 space-y-3 transition-all cursor-pointer ${
+                      pricingMode === 'custom'
+                        ? 'border-[1.5px] border-[#f76b00] bg-[#fffaf5]'
+                        : 'border-slate-200 hover:border-orange-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-[8px] bg-[#fff0e2] flex items-center justify-center text-[#f76b00] shrink-0">
+                          <Wallet className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="text-xs sm:text-sm font-extrabold text-slate-900">Custom Budget</div>
+                          <div className="text-[11px] text-slate-500">Set the amount to spend each day and how long the campaign will run.</div>
+                        </div>
+                      </div>
+                      <span className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
+                        pricingMode === 'custom' ? 'border-[#f76b00] bg-[#f76b00]' : 'border-slate-300'
                       }`}>
-                        <span>{paymentStatus === 'verified_paid' ? '✓ Verified Paid' : 'Unpaid / Not verified'}</span>
-                        <span className="text-[11px] font-medium opacity-80">{paymentMethod}</span>
+                        {pricingMode === 'custom' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-end" onClick={e => e.stopPropagation()}>
+                      <div className="sm:col-span-4">
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Daily Budget (BDT) <span className="text-[#e55a00]">*</span>
+                        </label>
+                        <div className="flex items-center h-10 rounded-[7px] border border-slate-300 bg-white px-2.5 focus-within:border-orange-500">
+                          <span className="text-xs font-bold text-slate-500 mr-1.5">৳</span>
+                          <input
+                            type="number"
+                            min="0"
+                            placeholder="0"
+                            value={customDailyBudget}
+                            onFocus={() => {
+                              if (pricingMode !== 'custom') handleSelectCustomBudget(customDailyBudget, customDurationDays);
+                            }}
+                            onChange={(e) => handleSelectCustomBudget(e.target.value, customDurationDays)}
+                            className="w-full text-sm font-bold text-slate-900 focus:outline-none tabular-nums"
+                          />
+                          <span className="text-[11px] text-slate-400 ml-1 shrink-0">/ day</span>
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-3">
+                        <label className="block text-xs font-bold text-slate-700 mb-1">
+                          Campaign Duration <span className="text-[#e55a00]">*</span>
+                        </label>
+                        <select
+                          value={customDurationDays}
+                          onChange={(e) => handleSelectCustomBudget(customDailyBudget, Number(e.target.value))}
+                          className="w-full h-10 px-2.5 rounded-[7px] border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-800 focus:outline-none focus:border-orange-500 cursor-pointer"
+                        >
+                          {[3, 5, 7, 10, 15, 30].map(d => (
+                            <option key={d} value={d}>{d} days</option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2 sm:pl-2 sm:border-l border-slate-200">
+                        <div className="text-[11px] text-slate-500">Daily Impression Limit</div>
+                        <div className="text-base font-black text-[#e65c00] tabular-nums mt-0.5">
+                          {(pricingMode === 'custom' ? customCalc.dailyImpressions : numericLimit || 0).toLocaleString('en-US')}
+                        </div>
+                      </div>
+
+                      <div className="sm:col-span-3 sm:pl-2 sm:border-l border-slate-200">
+                        <div className="text-[11px] text-slate-500">Maximum Total Impressions</div>
+                        <div className="text-base font-black text-[#e65c00] tabular-nums mt-0.5">
+                          {(pricingMode === 'custom' ? customCalc.totalImpressions : maxImpressions).toLocaleString('en-US')}
+                        </div>
                       </div>
                     </div>
+
+                    <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                      <Info className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        Rate: ৳{moreOffersCpmRate.toLocaleString('en-US')} per 1,000 valid impressions. Actual delivery depends on customer traffic.
+                      </span>
+                    </div>
                   </div>
 
-                  <div className="flex items-center justify-between gap-2 pt-1">
-                    <span className="text-[11px] text-slate-500">
-                      {paymentStatus === 'verified_paid'
-                        ? 'Verified manual ad payment — Separate from weekly ৳5 platform fee settlements.'
-                        : 'Payment must be verified before launching campaign.'}
-                    </span>
+                  {/* Ad Payment Status Bar */}
+                  <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
+                    <span className="text-xs font-bold text-slate-700 shrink-0 sm:w-36">Ad Payment Status</span>
+                    <div className={`flex-1 h-10 px-3 rounded-[7px] border flex items-center justify-between text-xs font-bold ${
+                      paymentStatus === 'verified_paid'
+                        ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
+                        : 'bg-amber-50 border-amber-200 text-amber-700'
+                    }`}>
+                      <span>{paymentStatus === 'verified_paid' ? '✓ Verified Paid' : 'Unpaid / Not verified'}</span>
+                      <span className="text-[11px] font-medium opacity-80">{paymentMethod}</span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => setIsPaymentModalOpen(true)}
-                      className="px-3 py-1.5 rounded-[6px] border border-slate-200 hover:border-orange-400 bg-white text-slate-700 text-xs font-bold cursor-pointer shrink-0"
+                      className="h-10 px-3.5 rounded-[7px] border border-slate-200 hover:border-orange-400 bg-white text-slate-700 text-xs font-bold cursor-pointer shrink-0"
                     >
                       Review Payment
                     </button>
                   </div>
 
-                  <div className="grid grid-cols-3 rounded-[8px] bg-[#fff7ef] border border-[#f4dcc7] py-3">
-                    <div className="px-3.5 border-r border-[#edd6c1]">
-                      <div className="text-[11px] text-slate-500">Selected Offers</div>
-                      <div className="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">
-                        {selectedOffersObjects.length}
+                  {/* Pricing Summary Strip */}
+                  <div className="grid grid-cols-2 sm:grid-cols-5 rounded-[9px] bg-[#fff7ef] border border-[#f4dcc7] py-3">
+                    <div className="px-3.5 sm:border-r border-[#edd6c1]">
+                      <div className="text-[11px] text-slate-500">Pricing Option</div>
+                      <div className="text-sm font-extrabold text-slate-900 mt-0.5 truncate">
+                        {pricingMode === 'package' && selectedPackageObj ? selectedPackageObj.name : 'Custom Budget'}
                       </div>
                     </div>
-                    <div className="px-3.5 border-r border-[#edd6c1]">
+                    <div className="px-3.5 sm:border-r border-[#edd6c1]">
+                      <div className="text-[11px] text-slate-500">Daily Budget</div>
+                      <div className="text-sm font-extrabold text-slate-900 mt-0.5 tabular-nums">
+                        {pricingMode === 'package'
+                          ? 'Package Rate'
+                          : `৳${Number(customCalc.dailyBudget || 0).toLocaleString('en-US')}`}
+                      </div>
+                    </div>
+                    <div className="px-3.5 sm:border-r border-[#edd6c1]">
                       <div className="text-[11px] text-slate-500">Campaign Days</div>
-                      <div className="text-xl font-extrabold text-slate-900 mt-0.5 tabular-nums">
-                        {campaignDays}
+                      <div className="text-sm font-extrabold text-slate-900 mt-0.5 tabular-nums">
+                        {campaignDays} days
+                      </div>
+                    </div>
+                    <div className="px-3.5 sm:border-r border-[#edd6c1]">
+                      <div className="text-[11px] text-slate-500">Max. Impressions</div>
+                      <div className="text-sm font-extrabold text-[#e76500] mt-0.5 tabular-nums">
+                        {maxImpressions.toLocaleString('en-US')}
                       </div>
                     </div>
                     <div className="px-3.5">
-                      <div className="text-[11px] text-slate-500">Max. Impressions</div>
-                      <div className="text-xl font-extrabold text-[#e76500] mt-0.5 tabular-nums">
-                        {maxImpressions.toLocaleString('en-US')}
+                      <div className="text-[11px] text-slate-500">Total Campaign Fee</div>
+                      <div className="text-sm font-extrabold text-[#e76500] mt-0.5 tabular-nums">
+                        ৳{Number(numericFee || 0).toLocaleString('en-US')}
                       </div>
                     </div>
                   </div>
@@ -1887,6 +2427,216 @@ export default function DigitalMarketingView({
                 className="px-4 py-2 rounded-[7px] border border-slate-200 text-slate-700 text-xs font-bold cursor-pointer"
               >
                 Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* =================================================================== */}
+      {/* AD REQUEST REVIEW / EDIT / APPROVE / REJECT MODALS                   */}
+      {/* =================================================================== */}
+      {viewReqItem && (
+        <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-[12px] border border-slate-200 w-full max-w-[520px] shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div>
+                <h3 className="text-base font-extrabold text-slate-900">Ad Request Details — {viewReqItem.id}</h3>
+                <p className="text-xs text-slate-500">{viewReqItem.restaurantName} · {viewReqItem.channel === 'more_offers' ? 'More Offers' : 'Notification'}</p>
+              </div>
+              <button type="button" onClick={() => setViewReqItem(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-5 space-y-3 text-xs sm:text-sm text-slate-700">
+              <div className="flex justify-between"><span>Campaign Name</span><strong className="text-slate-900">{viewReqItem.campaignName}</strong></div>
+              <div className="flex justify-between"><span>Requested Period</span><strong>{formatShortPeriod(viewReqItem.preferredStartDate, viewReqItem.preferredEndDate)} ({viewReqItem.durationDays || 1}d)</strong></div>
+              <div className="flex justify-between"><span>Requested Budget</span><strong className="text-[#bf4d00]">{viewReqItem.currency}{Number(viewReqItem.estimatedBudget || 0).toLocaleString('en-US')}</strong></div>
+              <div>
+                <div className="text-slate-500 mb-1">Selected Offers</div>
+                <div className="flex flex-wrap gap-1.5">
+                  {(viewReqItem.selectedOffers || []).map(o => (
+                    <span key={o.id} className="px-2.5 py-1 rounded bg-slate-100 text-slate-800 text-xs font-semibold">{o.title}</span>
+                  ))}
+                </div>
+              </div>
+              {viewReqItem.notes && (
+                <div className="p-3 rounded bg-slate-50 border border-slate-200 text-xs">
+                  <strong>Owner Note:</strong> {viewReqItem.notes}
+                </div>
+              )}
+              {viewReqItem.approvedCampaignId && (
+                <div className="p-3 rounded bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                  Approved Campaign ID: <strong>{viewReqItem.approvedCampaignId}</strong>
+                </div>
+              )}
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" onClick={() => setViewReqItem(null)} className="px-4 py-2 rounded-[7px] border border-slate-200 bg-white text-xs font-bold cursor-pointer">Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {editReqItem && (
+        <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-[12px] border border-slate-200 w-full max-w-[500px] shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">Edit Ad Request ({editReqItem.id})</h3>
+              <button type="button" onClick={() => setEditReqItem(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Campaign Name</label>
+                <input type="text" value={editReqForm.campaignName} onChange={e => setEditReqForm(p => ({ ...p, campaignName: e.target.value }))} className="w-full px-3 py-2 rounded border border-slate-300" />
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Start Date</label>
+                  <input type="date" value={editReqForm.preferredStartDate} onChange={e => setEditReqForm(p => ({ ...p, preferredStartDate: e.target.value }))} className="w-full px-3 py-2 rounded border border-slate-300" />
+                </div>
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Duration (Days)</label>
+                  <input type="number" min="1" value={editReqForm.durationDays} onChange={e => setEditReqForm(p => ({ ...p, durationDays: Number(e.target.value) }))} className="w-full px-3 py-2 rounded border border-slate-300" />
+                </div>
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">{editReqItem.channel === 'more_offers' ? 'Daily Budget' : 'Campaign Fee'}</label>
+                <input type="number" min="0" value={editReqForm.dailyBudget} onChange={e => setEditReqForm(p => ({ ...p, dailyBudget: Number(e.target.value) }))} className="w-full px-3 py-2 rounded border border-slate-300" />
+              </div>
+              <div>
+                <label className="block font-bold text-slate-700 mb-1">Note for Restaurant</label>
+                <textarea rows={2} value={editReqForm.adminNotes} onChange={e => setEditReqForm(p => ({ ...p, adminNotes: e.target.value }))} className="w-full px-3 py-2 rounded border border-slate-300" placeholder="Explain any budget or schedule adjustment..." />
+              </div>
+              <label className="flex items-center gap-2 font-semibold text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={editReqForm.askConsent} onChange={e => setEditReqForm(p => ({ ...p, askConsent: e.target.checked }))} />
+                <span>Require restaurant confirmation (Changes Requested)</span>
+              </label>
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" onClick={() => setEditReqItem(null)} className="px-4 py-2 rounded border border-slate-200 bg-white text-xs font-bold cursor-pointer">Cancel</button>
+              <button type="button" disabled={reqActionBusy} onClick={handleSaveEditRequest} className="px-4 py-2 rounded bg-[#f76b00] text-white text-xs font-bold cursor-pointer">
+                {reqActionBusy ? 'Saving...' : 'Save Changes'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {approveReqItem && (
+        <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-[12px] border border-slate-200 w-full max-w-[540px] max-h-[92vh] overflow-y-auto shadow-2xl">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-600">
+                  <CheckCircle2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-base font-extrabold text-slate-900">Approve Ad Request</h3>
+                  <p className="text-xs text-slate-500">Review campaign settings before approval.</p>
+                </div>
+              </div>
+              <button type="button" onClick={() => setApproveReqItem(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+
+            <div className="p-5 space-y-4 text-xs">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3.5 space-y-1.5">
+                <div className="flex justify-between"><span className="text-slate-500">Request ID</span><strong>{approveReqItem.id}</strong></div>
+                <div className="flex justify-between"><span className="text-slate-500">Restaurant</span><strong>{approveReqItem.restaurantName}</strong></div>
+                <div className="flex justify-between"><span className="text-slate-500">Ad Channel</span><strong>{approveReqItem.channel === 'more_offers' ? 'More Offers Marketing' : 'Notification Marketing'}</strong></div>
+                <div className="flex justify-between"><span className="text-slate-500">Selected Offer</span><strong className="truncate max-w-[60%]">{(approveReqItem.selectedOffers || []).map(o => o.title).join(', ')}</strong></div>
+                <div className="flex justify-between"><span className="text-slate-500">Campaign Duration</span><strong>{approveReqItem.durationDays || 1} Days</strong></div>
+              </div>
+
+              {approveReqItem.channel === 'more_offers' ? (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Daily Impression Limit</label>
+                  <input type="number" min="50" value={approveForm.dailyLimit} onChange={e => setApproveForm(p => ({ ...p, dailyLimit: e.target.value }))} className="w-full px-3 py-2 rounded border border-slate-300" />
+                </div>
+              ) : (
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">Audience Scope</label>
+                  <select value={approveForm.audienceTarget} onChange={e => setApproveForm(p => ({ ...p, audienceTarget: e.target.value }))} className="w-full px-3 py-2 rounded border border-slate-300">
+                    <option value="native">Native Followers</option>
+                    <option value="all">All Followers (Platform-wide)</option>
+                  </select>
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <div className="font-bold text-slate-700">Campaign Launch</div>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="radio" checked={approveForm.launchMode === 'immediate'} onChange={() => setApproveForm(p => ({ ...p, launchMode: 'immediate' }))} />
+                  <span>Run immediately after approval</span>
+                </label>
+                <label className="flex items-center gap-2 cursor-pointer">
+                  <input type="radio" checked={approveForm.launchMode === 'start_date'} onChange={() => setApproveForm(p => ({ ...p, launchMode: 'start_date' }))} />
+                  <span>Run on agreed start date ({approveReqItem.preferredStartDate})</span>
+                </label>
+              </div>
+
+              <div className="rounded-lg border border-slate-200 p-3.5 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="font-bold text-slate-700">Final Campaign Fee ({approveReqItem.currency})</span>
+                  <input type="number" min="0" value={approveForm.campaignFee} onChange={e => setApproveForm(p => ({ ...p, campaignFee: e.target.value }))} className="w-28 px-2.5 py-1.5 rounded border border-slate-300 text-right font-extrabold text-slate-900" />
+                </div>
+                {Number(approveForm.campaignFee || 0) > 0 && (
+                  <>
+                    <label className="flex items-center gap-2 font-bold text-emerald-700 cursor-pointer">
+                      <input type="checkbox" checked={approveForm.paymentVerified} onChange={e => setApproveForm(p => ({ ...p, paymentVerified: e.target.checked }))} />
+                      <span>Campaign payment received and verified</span>
+                    </label>
+                    {approveForm.paymentVerified && (
+                      <div className="grid grid-cols-2 gap-2">
+                        <input type="text" value={approveForm.paymentMethod} onChange={e => setApproveForm(p => ({ ...p, paymentMethod: e.target.value }))} placeholder="Method (e.g. bKash)" className="px-2.5 py-1.5 rounded border border-slate-300" />
+                        <input type="text" value={approveForm.transactionRef} onChange={e => setApproveForm(p => ({ ...p, transactionRef: e.target.value }))} placeholder="Transaction ID (Optional)" className="px-2.5 py-1.5 rounded border border-slate-300" />
+                      </div>
+                    )}
+                    {!approveForm.paymentVerified && (
+                      <div className="text-[11px] text-amber-700">
+                        Payment verification is required before adding to Total Ad Revenue or launching paid campaigns.
+                      </div>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
+
+            <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" onClick={() => setApproveReqItem(null)} className="px-4 py-2 rounded border border-slate-200 bg-white text-xs font-bold cursor-pointer">Cancel</button>
+              <button
+                type="button"
+                disabled={reqActionBusy}
+                onClick={handleConfirmApproveRequest}
+                className="px-4 py-2 rounded bg-[#16a34a] hover:bg-[#15803d] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{reqActionBusy ? 'Processing...' : (approveForm.paymentVerified || Number(approveForm.campaignFee || 0) <= 0 ? 'Approve & Run Campaign' : 'Approve (Awaiting Payment)')}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {rejectReqItem && (
+        <div className="fixed inset-0 z-[80] bg-black/50 backdrop-blur-[1px] flex items-center justify-center p-4">
+          <div className="bg-white rounded-[12px] border border-slate-200 w-full max-w-[440px] shadow-2xl overflow-hidden">
+            <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between">
+              <h3 className="text-base font-extrabold text-slate-900">Reject Ad Request ({rejectReqItem.id})</h3>
+              <button type="button" onClick={() => setRejectReqItem(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer"><X className="w-5 h-5" /></button>
+            </div>
+            <div className="p-5 space-y-3 text-xs">
+              <label className="block font-bold text-slate-700">Reason for Rejection (visible to Restaurant Owner)</label>
+              <textarea
+                rows={3}
+                value={rejectReasonText}
+                onChange={e => setRejectReasonText(e.target.value)}
+                placeholder="e.g. Please adjust offer pricing or choose another start date..."
+                className="w-full px-3 py-2 rounded border border-slate-300"
+              />
+            </div>
+            <div className="px-5 py-3 bg-slate-50 border-t border-slate-200 flex justify-end gap-2">
+              <button type="button" onClick={() => setRejectReqItem(null)} className="px-4 py-2 rounded border border-slate-200 bg-white text-xs font-bold cursor-pointer">Cancel</button>
+              <button type="button" disabled={reqActionBusy} onClick={handleConfirmRejectRequest} className="px-4 py-2 rounded bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer">
+                {reqActionBusy ? 'Rejecting...' : 'Confirm Reject'}
               </button>
             </div>
           </div>

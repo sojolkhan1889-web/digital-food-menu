@@ -241,7 +241,7 @@ export default function RestaurantDueSettlementModal({
               <h3 className="text-base sm:text-lg font-bold tracking-tight">
                 Platform Fee Due Settlement
               </h3>
-              <p className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <p className={`text-sm ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 Pay your due with bKash, then submit your payment details.
               </p>
             </div>
@@ -331,12 +331,12 @@ export default function RestaurantDueSettlementModal({
                 <div className="flex items-center gap-2.5">
                   <Calendar className="w-4 h-4 text-[#F97316] shrink-0" />
                   <div className="min-w-0 flex-1">
-                    <div className="text-[11px] text-slate-500">Settlement period</div>
+                    <div className="text-xs text-slate-500">Settlement period</div>
                     {unpaidCycles.length > 1 ? (
                       <select
                         value={activeCycle?.id || ''}
                         onChange={e => setSelectedCycleId(e.target.value)}
-                        className={`mt-0.5 text-xs font-bold bg-transparent border-b border-dashed focus:outline-none w-full ${
+                        className={`mt-0.5 text-sm font-bold bg-transparent border-b border-dashed focus:outline-none w-full ${
                           isDark ? 'border-slate-600 text-white' : 'border-slate-400 text-slate-900'
                         }`}
                       >
@@ -347,7 +347,7 @@ export default function RestaurantDueSettlementModal({
                         ))}
                       </select>
                     ) : (
-                      <div className="text-xs font-bold truncate">{activeCycle?.periodLabel}</div>
+                      <div className="text-sm font-bold truncate">{activeCycle?.periodLabel}</div>
                     )}
                   </div>
                 </div>
@@ -355,31 +355,31 @@ export default function RestaurantDueSettlementModal({
                 <div className="flex items-center gap-2.5">
                   <Calendar className="w-4 h-4 text-slate-400 shrink-0" />
                   <div>
-                    <div className="text-[11px] text-slate-500">Due date</div>
-                    <div className="text-xs font-bold">{formatDhakaDate(activeCycle?.paymentDueDate)}</div>
+                    <div className="text-xs text-slate-500">Due date</div>
+                    <div className="text-sm font-bold">{formatDhakaDate(activeCycle?.paymentDueDate)}</div>
                   </div>
                 </div>
 
                 <div className="flex items-center gap-2.5">
                   <Coins className="w-4 h-4 text-[#F97316] shrink-0" />
                   <div>
-                    <div className="text-[11px] text-slate-500">Total due</div>
-                    <div className="text-sm font-extrabold text-[#EA580C]">৳{displayDue.toFixed(2)}</div>
+                    <div className="text-xs text-slate-500">Total due</div>
+                    <div className="text-base font-extrabold text-[#EA580C]">৳{displayDue.toFixed(2)}</div>
                   </div>
                 </div>
 
                 <div className="sm:text-right">
                   {isLockedPendingVerification ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]">
-                      <Info className="w-3.5 h-3.5" /> Verification Pending
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold bg-[#EFF6FF] text-[#2563EB] border border-[#BFDBFE]">
+                      <Info className="w-4 h-4" /> Verification Pending
                     </span>
                   ) : activeCycle?.status === 'overdue' ? (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]">
-                      <AlertTriangle className="w-3.5 h-3.5" /> Overdue ({activeCycle.daysOverdue}d)
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold bg-[#FEF2F2] text-[#DC2626] border border-[#FECACA]">
+                      <AlertTriangle className="w-4 h-4" /> Overdue ({activeCycle.daysOverdue}d)
                     </span>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-[#FFF7ED] text-[#D97706] border border-[#FED7AA]">
-                      <Clock className="w-3.5 h-3.5" /> Pending payment
+                    <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-sm font-semibold bg-[#FFF7ED] text-[#D97706] border border-[#FED7AA]">
+                      <Clock className="w-4 h-4" /> Pending payment
                     </span>
                   )}
                 </div>
@@ -438,13 +438,13 @@ export default function RestaurantDueSettlementModal({
                       </div>
                     </div>
 
-                    <div className="text-[11px] text-slate-500 mt-2">
+                    <div className="text-xs text-slate-500 mt-2">
                       {merchantQRConfig?.qrImageUrl ? 'Official Merchant QR' : 'Merchant QR Preview'}
                     </div>
 
                     {/* Merchant Number Copy Row */}
                     <div
-                      className={`mt-3 w-full rounded-[8px] border px-3 py-2 flex items-center justify-between text-xs ${
+                      className={`mt-3 w-full rounded-[8px] border px-3 py-2 flex items-center justify-between text-sm ${
                         isDark ? 'bg-slate-800 border-slate-700' : 'bg-slate-50 border-slate-200'
                       }`}
                     >
@@ -475,7 +475,7 @@ export default function RestaurantDueSettlementModal({
                       Open bKash → Scan QR → Pay ৳{Number(paidAmount || displayDue).toFixed(2)}
                     </div>
 
-                    <p className="text-[11px] text-slate-500 mt-2.5 leading-snug">
+                    <p className="text-xs text-slate-500 mt-2.5 leading-snug">
                       Complete the payment before submitting. Already paid via physical QR Stand? Enter details on the right.
                     </p>
                   </div>
@@ -489,7 +489,7 @@ export default function RestaurantDueSettlementModal({
                     </span>
                     <div>
                       <h4 className="text-sm font-bold leading-tight">Submit payment details</h4>
-                      <p className="text-[11.5px] text-slate-500">
+                      <p className="text-sm text-slate-500">
                         Enter the details from your payment receipt.
                       </p>
                     </div>
@@ -567,7 +567,7 @@ export default function RestaurantDueSettlementModal({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className="block text-xs font-semibold mb-1">
+                          <label className="block text-sm font-semibold mb-1">
                             Payment mobile number <span className="text-red-500">*</span>
                           </label>
                           <div className="relative">
@@ -578,18 +578,18 @@ export default function RestaurantDueSettlementModal({
                               onChange={e => setPaymentMobile(e.target.value)}
                               placeholder="01XXXXXXXXX"
                               required
-                              className={`w-full pl-9 pr-3 py-2 rounded-[8px] border text-xs ${
+                              className={`w-full pl-9 pr-3 py-2 rounded-[8px] border text-sm ${
                                 isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                               }`}
                             />
                           </div>
-                          <span className="text-[11px] text-slate-500 mt-0.5 block">
+                          <span className="text-xs text-slate-500 mt-1 block">
                             The bKash number you paid from.
                           </span>
                         </div>
 
                         <div>
-                          <label className="block text-xs font-semibold mb-1">
+                          <label className="block text-sm font-semibold mb-1">
                             Transaction ID <span className="text-red-500">*</span>
                           </label>
                           <div className="relative">
@@ -600,7 +600,7 @@ export default function RestaurantDueSettlementModal({
                               onChange={e => setTransactionRef(e.target.value.toUpperCase())}
                               placeholder="e.g. 9X8K7D3P6Q"
                               required
-                              className={`w-full pl-9 pr-3 py-2 rounded-[8px] border text-xs font-mono ${
+                              className={`w-full pl-9 pr-3 py-2 rounded-[8px] border text-sm font-mono ${
                                 isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                               }`}
                             />
@@ -608,11 +608,11 @@ export default function RestaurantDueSettlementModal({
                         </div>
 
                         <div>
-                          <label className="block text-xs font-semibold mb-1">
+                          <label className="block text-sm font-semibold mb-1">
                             Paid amount <span className="text-red-500">*</span>
                           </label>
                           <div className="relative">
-                            <span className="text-xs font-bold text-slate-500 absolute left-3 top-1/2 -translate-y-1/2">৳</span>
+                            <span className="text-sm font-bold text-slate-500 absolute left-3 top-1/2 -translate-y-1/2">৳</span>
                             <input
                               type="number"
                               step="0.01"
@@ -621,7 +621,7 @@ export default function RestaurantDueSettlementModal({
                               value={paidAmount}
                               onChange={e => setPaidAmount(e.target.value)}
                               required
-                              className={`w-full pl-7 pr-3 py-2 rounded-[8px] border text-xs font-bold ${
+                              className={`w-full pl-7 pr-3 py-2 rounded-[8px] border text-sm font-bold ${
                                 isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                               }`}
                             />
@@ -629,7 +629,7 @@ export default function RestaurantDueSettlementModal({
                         </div>
 
                         <div>
-                          <label className="block text-xs font-semibold mb-1">
+                          <label className="block text-sm font-semibold mb-1">
                             Payment date &amp; time <span className="text-red-500">*</span>
                           </label>
                           <input
@@ -637,7 +637,7 @@ export default function RestaurantDueSettlementModal({
                             value={paymentDate}
                             onChange={e => setPaymentDate(e.target.value)}
                             required
-                            className={`w-full px-3 py-2 rounded-[8px] border text-xs ${
+                            className={`w-full px-3 py-2 rounded-[8px] border text-sm ${
                               isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                             }`}
                           />
@@ -646,7 +646,7 @@ export default function RestaurantDueSettlementModal({
 
                       {/* Payment Screenshot Upload Box */}
                       <div>
-                        <label className="block text-xs font-semibold mb-1">
+                        <label className="block text-sm font-semibold mb-1">
                           Payment screenshot <span className="text-red-500">*</span>
                         </label>
                         <input
@@ -723,7 +723,7 @@ export default function RestaurantDueSettlementModal({
 
                       {/* Optional Note */}
                       <div>
-                        <label className="block text-xs font-semibold mb-1">
+                        <label className="block text-sm font-semibold mb-1">
                           Payment note <span className="text-slate-400 font-normal">(optional)</span>
                         </label>
                         <textarea
@@ -731,7 +731,7 @@ export default function RestaurantDueSettlementModal({
                           value={paymentNote}
                           onChange={e => setPaymentNote(e.target.value)}
                           placeholder="Add a note about this payment"
-                          className={`w-full px-3 py-2 rounded-[8px] border text-xs ${
+                          className={`w-full px-3 py-2 rounded-[8px] border text-sm ${
                             isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                           }`}
                         />
@@ -739,7 +739,7 @@ export default function RestaurantDueSettlementModal({
 
                       {/* Verification Notice Strip */}
                       <div
-                        className={`rounded-[8px] border px-3 py-2 text-[11.5px] flex items-center gap-2 ${
+                        className={`rounded-[8px] border px-3 py-2 text-sm flex items-center gap-2 ${
                           isDark
                             ? 'bg-blue-950/30 border-blue-800/50 text-blue-300'
                             : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
@@ -758,14 +758,14 @@ export default function RestaurantDueSettlementModal({
                     isDark ? 'border-slate-800' : 'border-slate-200'
                   }`}
                 >
-                  <span className="text-xs text-slate-500">
+                  <span className="text-sm text-slate-500">
                     {isLockedPendingVerification ? 'Verification status updates live automatically.' : 'Check your details before submitting.'}
                   </span>
                   <div className="flex items-center justify-end gap-2.5">
                     <button
                       type="button"
                       onClick={onClose}
-                      className={`px-4 py-2 rounded-[8px] border text-xs font-semibold cursor-pointer ${
+                      className={`px-4 py-2 rounded-[8px] border text-sm font-semibold cursor-pointer ${
                         isDark ? 'border-slate-700 hover:bg-slate-800 text-slate-200' : 'border-slate-300 hover:bg-slate-50 text-slate-700'
                       }`}
                     >
@@ -775,9 +775,9 @@ export default function RestaurantDueSettlementModal({
                       <button
                         type="submit"
                         disabled={isSubmitting || isUploadingProof}
-                        className="px-4 py-2 rounded-[8px] bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-55 text-white text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                        className="px-4 py-2 rounded-[8px] bg-[#F97316] hover:bg-[#EA580C] disabled:opacity-55 text-white text-sm font-bold flex items-center gap-1.5 cursor-pointer"
                       >
-                        <Send className="w-3.5 h-3.5" />
+                        <Send className="w-4 h-4" />
                         <span>{isSubmitting ? 'Submitting...' : 'Submit for Verification'}</span>
                       </button>
                     )}

@@ -49,6 +49,7 @@ import RevenueOverviewView from './RevenueOverviewView';
 import RestaurantDuesView from './RestaurantDuesView';
 import PaymentTransactionsView from './PaymentTransactionsView';
 import DigitalMarketingView from './DigitalMarketingView';
+import AdsPricingSettingsView from './AdsPricingSettingsView';
 import { fetchSuperAdminDGMMetrics, fetchDGMBillingLedger } from '../../data/dgmSessionStore';
 import { isSameCalendarDay } from '../../data/menuStore';
 import { supabase } from '../../lib/supabaseClient';
@@ -62,7 +63,7 @@ const NAV = [
   { name: 'Design & Themes', icon: Paintbrush, routes: ['Theme Library', 'Festival Campaigns'] },
   { name: 'Media & 3D Library', icon: ImageIcon, routes: ['Food Photos', '3D Models', 'Media Library'] },
   { name: 'Reports & Analytics', icon: ChartNoAxesCombined, routes: ['Menu Engagement', 'Business Reports'] },
-  { name: 'Digital Marketing', icon: Megaphone, routes: [] },
+  { name: 'Digital Marketing', icon: Megaphone, routes: ['Marketing Overview', 'Ads Pricing Settings'] },
   { name: 'Support Center', icon: Headset, routes: [] },
   { name: 'Users & Roles', icon: Users, routes: ['Admins', 'Roles & Permissions'] },
   { name: 'Platform Settings', icon: Settings, routes: ['Service Fee Rules', 'Security & Audit Logs', 'System Configuration'] },
@@ -941,10 +942,15 @@ export default function SuperAdminPanel({ onLogout, onGoToCustomerMenu, onGoToRe
                 }}
                 onShowToast={showToast}
               />
-            ) : current === 'Digital Marketing' ? (
+            ) : current === 'Digital Marketing' || current === 'Marketing Overview' ? (
               <DigitalMarketingView
                 restaurants={restaurants}
                 onShowToast={showToast}
+              />
+            ) : current === 'Ads Pricing Settings' ? (
+              <AdsPricingSettingsView
+                onShowToast={showToast}
+                onNavigateDigitalMarketing={() => setCurrent('Marketing Overview')}
               />
             ) : current === 'Support Center' ? (
               <SupportCenterView

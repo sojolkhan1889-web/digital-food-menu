@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   ShoppingBag,
   Search,
@@ -46,7 +46,14 @@ export default function RestaurantOrderManagementView({
   isDark = false,
   onUpdateOrderStatus
 }) {
-  const [statusFilter, setStatusFilter] = useState('all');
+  const hasUserSelectedTabRef = useRef(false);
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const hasPending = (orders || []).some((o) => {
+      const st = String(o.orderStatus || 'pending').toLowerCase();
+      return st === 'pending' || st === 'confirmed';
+    });
+    return hasPending ? 'pending' : 'all';
+  });
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState(null);
@@ -87,6 +94,12 @@ export default function RestaurantOrderManagementView({
     });
     return counts;
   }, [orders]);
+
+  // Auto-select Pending when pending orders exist, otherwise All (until user manually chooses a tab)
+  useEffect(() => {
+    if (hasUserSelectedTabRef.current) return;
+    setStatusFilter(statusCounts.pending > 0 ? 'pending' : 'all');
+  }, [statusCounts.pending, orders.length]);
 
   // Filter by status tab & search query (Order ID, Table/QR, Customer, or Item Name)
   const filteredOrders = useMemo(() => {
@@ -165,6 +178,7 @@ export default function RestaurantOrderManagementView({
                 key={tab.key}
                 type="button"
                 onClick={() => {
+                  hasUserSelectedTabRef.current = true;
                   setStatusFilter(tab.key);
                   setPage(1);
                 }}

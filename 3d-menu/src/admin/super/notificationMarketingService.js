@@ -429,6 +429,8 @@ export const createOrUpdateNotificationCampaign = async ({
   paymentMethod = 'Manual',
   transactionRef = '',
   paymentNotes = '',
+  campaignSource = 'admin_direct',
+  requestId = null,
   actionType = 'launch' // 'draft' | 'launch'
 }) => {
   const createdOrUpdated = await enqueueStoreMutation(async () => {
@@ -476,6 +478,8 @@ export const createOrUpdateNotificationCampaign = async ({
       paymentMethod: effectivePaymentStatus === 'verified_paid' ? (paymentMethod || 'Manual') : '',
       transactionRef: transactionRef || '',
       paymentNotes: paymentNotes || '',
+      campaignSource: existing?.campaignSource || campaignSource || 'admin_direct',
+      requestId: existing?.requestId || requestId || null,
       status: nextStatus,
       metrics: existing?.metrics || {
         targetRecipients: Number(estimatedRecipients || 0),
