@@ -48,6 +48,68 @@ export const convertBdtAmount = (bdtAmount, currencyInput = '৳') => {
   return Number(converted.toFixed(2));
 };
 
+export const createDefaultNotificationPackages = () => ([
+  {
+    id: 'npkg_starter',
+    name: 'Starter',
+    validityDays: 7,
+    sendingSessions: 1,
+    audienceLimitPerSession: 100,
+    rateSnapshot: 0.5,
+    version: 1,
+    active: true
+  },
+  {
+    id: 'npkg_basic',
+    name: 'Basic',
+    validityDays: 7,
+    sendingSessions: 2,
+    audienceLimitPerSession: 250,
+    rateSnapshot: 0.5,
+    version: 1,
+    active: true
+  },
+  {
+    id: 'npkg_growth',
+    name: 'Growth',
+    validityDays: 7,
+    sendingSessions: 3,
+    audienceLimitPerSession: 500,
+    rateSnapshot: 0.5,
+    version: 1,
+    active: true
+  },
+  {
+    id: 'npkg_business',
+    name: 'Business',
+    validityDays: 7,
+    sendingSessions: 5,
+    audienceLimitPerSession: 1000,
+    rateSnapshot: 0.5,
+    version: 1,
+    active: true
+  }
+]);
+
+export const computeNotificationPackagePricing = (pkg, ratePerNotification = 0.5) => {
+  const sendingSessions = Math.max(1, Math.round(Number(pkg?.sendingSessions || 1)));
+  const audienceLimitPerSession = Math.max(1, Math.round(Number(pkg?.audienceLimitPerSession || 100)));
+  const maxNotifications = sendingSessions * audienceLimitPerSession;
+  const rateMinor = Math.max(0, Math.round(Number(ratePerNotification ?? pkg?.rateSnapshot ?? 0.5) * 100));
+  const maxBudgetMinor = maxNotifications * rateMinor;
+  const maxBudget = Math.round(maxBudgetMinor) / 100;
+  return {
+    sendingSessions,
+    audienceLimitPerSession,
+    maxNotifications,
+    rateMinor,
+    ratePerNotification: rateMinor / 100,
+    maxBudgetMinor,
+    maxBudget,
+    price: maxBudget
+  };
+};
+
 export const createDefaultAdsPricingSettings = () => ({
   version: 1,
   rates: {
@@ -91,6 +153,7 @@ export const createDefaultAdsPricingSettings = () => ({
       active: true
     }
   ],
+  notificationPackages: createDefaultNotificationPackages(),
   currencyOverrides: {},
   updatedAt: null
 });
@@ -105,6 +168,9 @@ const mergeWithDefaults = (raw) => {
       ...(raw.rates || {})
     },
     packages: Array.isArray(raw.packages) && raw.packages.length > 0 ? raw.packages : def.packages,
+    notificationPackages: Array.isArray(raw.notificationPackages) && raw.notificationPackages.length > 0
+      ? raw.notificationPackages
+      : def.notificationPackages,
     currencyOverrides: raw.currencyOverrides && typeof raw.currencyOverrides === 'object' ? raw.currencyOverrides : {},
     updatedAt: raw.updatedAt || null
   };
@@ -114,10 +180,27 @@ export const resolvePricingForCurrency = (settings, currencyInput = '৳') => {
   const base = mergeWithDefaults(settings);
   const meta = getCurrencyMeta(currencyInput);
   if (meta.code === 'BDT') {
+    const bdtRate = Number(base.rates.notificationRate ?? 0.5);
+    const enrichedNotifPkgs = (base.notificationPackages || []).map(p => {
+      const calc = computeNotificationPackagePricing(p, bdtRate);
+      return {
+        ...p,
+        validityDays: 7,
+        sendingSessions: calc.sendingSessions,
+        audienceLimitPerSession: calc.audienceLimitPerSession,
+        maxNotifications: calc.maxNotifications,
+        ratePerNotification: calc.ratePerNotification,
+        rateMinor: calc.rateMinor,
+        maxBudget: calc.maxBudget,
+        maxBudgetMinor: calc.maxBudgetMinor,
+        price: calc.maxBudget
+      };
+    });
     return {
       currencyMeta: meta,
       rates: base.rates,
       packages: base.packages,
+      notificationPackages: enrichedNotifPkgs,
       isCustomOverride: false
     };
   }
@@ -135,22 +218,43 @@ export const resolvePricingForCurrency = (settings, currencyInput = '৳') => {
   }));
 
   const override = base.currencyOverrides?.[meta.code];
+  const effectiveRates = override && typeof override === 'object'
+    ? { ...autoRates, ...(override.rates || {}) }
+    : autoRates;
+  const rawNotifPkgs = (override && Array.isArray(override.notificationPackages) && override.notificationPackages.length > 0)
+    ? override.notificationPackages
+    : base.notificationPackages;
+  const resolvedNotifPkgs = (rawNotifPkgs || []).map(p => {
+    const calc = computeNotificationPackagePricing(p, effectiveRates.notificationRate);
+    return {
+      ...p,
+      validityDays: 7,
+      sendingSessions: calc.sendingSessions,
+      audienceLimitPerSession: calc.audienceLimitPerSession,
+      maxNotifications: calc.maxNotifications,
+      ratePerNotification: calc.ratePerNotification,
+      rateMinor: calc.rateMinor,
+      maxBudget: calc.maxBudget,
+      maxBudgetMinor: calc.maxBudgetMinor,
+      price: calc.maxBudget
+    };
+  });
+
   if (!override || typeof override !== 'object') {
     return {
       currencyMeta: meta,
       rates: autoRates,
       packages: autoPackages,
+      notificationPackages: resolvedNotifPkgs,
       isCustomOverride: false
     };
   }
 
   return {
     currencyMeta: meta,
-    rates: {
-      ...autoRates,
-      ...(override.rates || {})
-    },
+    rates: effectiveRates,
     packages: Array.isArray(override.packages) && override.packages.length > 0 ? override.packages : autoPackages,
+    notificationPackages: resolvedNotifPkgs,
     isCustomOverride: true
   };
 };
@@ -241,9 +345,21 @@ export const saveAdRates = async (nextRates, currencyInput = 'BDT') => {
       minBalanceTopup: Math.max(0.01, Number(nextRates?.minBalanceTopup ?? resolved.rates.minBalanceTopup ?? 50))
     };
     if (meta.code === 'BDT') {
+      const prevRate = Number(cur.rates?.notificationRate ?? 0.5);
+      const rateChanged = Math.abs(prevRate - cleaned.notificationRate) > 0.00001;
+      const nowIso = new Date().toISOString();
+      const nextNotifPkgs = rateChanged
+        ? (cur.notificationPackages || []).map(p => ({
+            ...p,
+            rateSnapshot: cleaned.notificationRate,
+            version: Number(p.version || 1) + 1,
+            updatedAt: nowIso
+          }))
+        : (cur.notificationPackages || createDefaultNotificationPackages());
       return await saveAdsPricingSettings({
         ...cur,
-        rates: cleaned
+        rates: cleaned,
+        notificationPackages: nextNotifPkgs
       });
     }
     const prevOverride = cur.currencyOverrides?.[meta.code] || {};
@@ -352,6 +468,120 @@ export const resetCurrencyOverride = async (currencyInput) => {
     return await saveAdsPricingSettings({
       ...cur,
       currencyOverrides: nextOverrides
+    });
+  });
+};
+
+export const saveNotificationPackage = async (pkgInput, currencyInput = 'BDT') => {
+  return enqueueMutation(async () => {
+    const cur = await loadAdsPricingSettings(true);
+    const meta = getCurrencyMeta(currencyInput);
+    const resolved = resolvePricingForCurrency(cur, meta.symbol);
+    const currentPkgs = resolved.notificationPackages || [];
+    const isExisting = Boolean(pkgInput?.id);
+    const prevPkg = isExisting ? currentPkgs.find(p => p.id === pkgInput.id) : null;
+    const rateSnapshot = Math.max(0, Number(resolved?.rates?.notificationRate ?? 0.5));
+    const calc = computeNotificationPackagePricing({
+      sendingSessions: pkgInput?.sendingSessions,
+      audienceLimitPerSession: pkgInput?.audienceLimitPerSession
+    }, rateSnapshot);
+    const cleanPkg = {
+      id: pkgInput?.id || `npkg_${Date.now()}`,
+      name: String(pkgInput?.name || 'Custom Notification Package').trim(),
+      validityDays: 7,
+      sendingSessions: calc.sendingSessions,
+      audienceLimitPerSession: calc.audienceLimitPerSession,
+      rateSnapshot,
+      version: prevPkg ? Number(prevPkg.version || 1) + 1 : 1,
+      active: pkgInput?.active !== false,
+      updatedAt: new Date().toISOString()
+    };
+
+    const nextPackages = isExisting && currentPkgs.some(p => p.id === cleanPkg.id)
+      ? currentPkgs.map(p => (p.id === cleanPkg.id ? cleanPkg : p))
+      : [...currentPkgs, cleanPkg];
+
+    if (meta.code === 'BDT') {
+      return await saveAdsPricingSettings({
+        ...cur,
+        notificationPackages: nextPackages
+      });
+    }
+    const prevOverride = cur.currencyOverrides?.[meta.code] || {};
+    return await saveAdsPricingSettings({
+      ...cur,
+      currencyOverrides: {
+        ...(cur.currencyOverrides || {}),
+        [meta.code]: {
+          ...prevOverride,
+          notificationPackages: nextPackages
+        }
+      }
+    });
+  });
+};
+
+export const toggleNotificationPackageStatus = async (packageId, currencyInput = 'BDT') => {
+  return enqueueMutation(async () => {
+    const cur = await loadAdsPricingSettings(true);
+    const meta = getCurrencyMeta(currencyInput);
+    const resolved = resolvePricingForCurrency(cur, meta.symbol);
+    const nextPackages = (resolved.notificationPackages || []).map(p =>
+      p.id === packageId ? { ...p, active: !p.active, updatedAt: new Date().toISOString() } : p
+    );
+    if (meta.code === 'BDT') {
+      return await saveAdsPricingSettings({ ...cur, notificationPackages: nextPackages });
+    }
+    const prevOverride = cur.currencyOverrides?.[meta.code] || {};
+    return await saveAdsPricingSettings({
+      ...cur,
+      currencyOverrides: {
+        ...(cur.currencyOverrides || {}),
+        [meta.code]: { ...prevOverride, notificationPackages: nextPackages }
+      }
+    });
+  });
+};
+
+export const deleteNotificationPackage = async (packageId, currencyInput = 'BDT') => {
+  return enqueueMutation(async () => {
+    const cur = await loadAdsPricingSettings(true);
+    const meta = getCurrencyMeta(currencyInput);
+    const resolved = resolvePricingForCurrency(cur, meta.symbol);
+    const nextPackages = (resolved.notificationPackages || []).filter(p => p.id !== packageId);
+    if (meta.code === 'BDT') {
+      return await saveAdsPricingSettings({ ...cur, notificationPackages: nextPackages });
+    }
+    const prevOverride = cur.currencyOverrides?.[meta.code] || {};
+    return await saveAdsPricingSettings({
+      ...cur,
+      currencyOverrides: {
+        ...(cur.currencyOverrides || {}),
+        [meta.code]: { ...prevOverride, notificationPackages: nextPackages }
+      }
+    });
+  });
+};
+
+export const updateSharedNotificationRate = async (rateValue) => {
+  const numericRate = Math.max(0, Math.round(Number(rateValue || 0) * 100) / 100);
+  return enqueueMutation(async () => {
+    const cur = await loadAdsPricingSettings(true);
+    const prevRate = Number(cur.rates?.notificationRate ?? 0.5);
+    const rateChanged = Math.abs(prevRate - numericRate) > 0.00001;
+    const nowIso = new Date().toISOString();
+    const nextNotifPkgs = (cur.notificationPackages || []).map(p => (
+      rateChanged
+        ? { ...p, rateSnapshot: numericRate, version: Number(p.version || 1) + 1, updatedAt: nowIso }
+        : p
+    ));
+    return await saveAdsPricingSettings({
+      ...cur,
+      rates: {
+        ...(cur.rates || {}),
+        notificationRate: numericRate
+      },
+      notificationPackages: nextNotifPkgs
     });
   });
 };

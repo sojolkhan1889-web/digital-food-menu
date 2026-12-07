@@ -27,7 +27,10 @@ import {
   Zap,
   Activity,
   Headphones,
-  Wallet
+  Wallet,
+  Globe,
+  Info,
+  Pencil
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
@@ -36,7 +39,18 @@ import {
   getDateKeyInTimezone
 } from '../super/digitalMarketingService';
 import {
+  fetchNotificationAudienceStats,
+  findNextAvailableWeek,
+  formatTime12h,
+  getDhakaWeekStart,
+  getNotificationWeeksList,
+  getNowInDhaka,
+  getWeeklyNotificationUsage,
+  getWeeklySlotAvailability
+} from '../super/notificationMarketingService';
+import {
   getRestaurantDigitalAdsOverview,
+  processDueAutoApproveFreeNotificationRequests,
   submitAdRequest,
   restaurantRespondToAdRequest,
   formatShortPeriod
@@ -153,6 +167,7 @@ export default function RestaurantDigitalAdsView({
   const [detailsRequest, setDetailsRequest] = useState(null);
 
   // Request Modal Form State
+  const [editingRequestId, setEditingRequestId] = useState(null);
   const [reqChannel, setReqChannel] = useState('more_offers'); // 'more_offers' | 'notification'
   const [selectedSliderIds, setSelectedSliderIds] = useState([]);
   const [reqCampaignName, setReqCampaignName] = useState('');
@@ -164,7 +179,20 @@ export default function RestaurantDigitalAdsView({
   const [adsPricing, setAdsPricing] = useState(() => createDefaultAdsPricingSettings());
   const [reqSendTime, setReqSendTime] = useState('18:00');
   const [reqAudienceTarget, setReqAudienceTarget] = useState('native');
+  // V2 Notification Request State
+  const [notifAudienceType, setNotifAudienceType] = useState('native'); // 'native' | 'paid'
+  const [notifPackageId, setNotifPackageId] = useState('npkg_basic');
+  const [notifWeeksList] = useState(() => getNotificationWeeksList(4));
+  const [notifWeekStart, setNotifWeekStart] = useState(() => getDhakaWeekStart());
+  const [notifWeekAvail, setNotifWeekAvail] = useState({});
+  const [notifSelectedSlots, setNotifSelectedSlots] = useState([]); // slotId strings
+  const [notifWeeklyUsage, setNotifWeeklyUsage] = useState({
+    free: { limit: 5, used: 0, reserved: 0, consumed: 0, available: 5 },
+    paid: { limit: 5, used: 0, reserved: 0, consumed: 0, available: 5 }
+  });
+  const [notifAudienceCounts, setNotifAudienceCounts] = useState({ native: 0, all: 0 });
   const [reqNotes, setReqNotes] = useState('');
+  const [reqDirty, setReqDirty] = useState(false);
   const [reqSubmitting, setReqSubmitting] = useState(false);
   const [reqError, setReqError] = useState('');
   const modalScrollRef = useRef(null);
@@ -218,7 +246,14 @@ export default function RestaurantDigitalAdsView({
     window.addEventListener('notification_marketing_updated', handleLocalUpdate);
     window.addEventListener('ads_pricing_updated', handleLocalUpdate);
 
+    const autoApproveInterval = setInterval(() => {
+      processDueAutoApproveFreeNotificationRequests().then(ran => {
+        if (ran && ran.length > 0) loadData(true, true);
+      });
+    }, 5000);
+
     return () => {
+      clearInterval(autoApproveInterval);
       supabase.removeChannel(channel);
       window.removeEventListener('digital_ad_requests_updated', handleLocalUpdate);
       window.removeEventListener('digital_marketing_updated', handleLocalUpdate);
@@ -235,11 +270,82 @@ export default function RestaurantDigitalAdsView({
   const currencyMeta = resolvedPricing.currencyMeta;
   const minDailyBudget = Number(resolvedPricing?.rates?.minDailyBudget ?? 0);
   const moreOffersCpm = Number(resolvedPricing?.rates?.moreOffersCpm ?? 100);
+  const activeNotifPackages = useMemo(
+    () => (resolvedPricing?.notificationPackages || []).filter(p => p.active !== false),
+    [resolvedPricing]
+  );
+  const selectedNotifPackage = useMemo(
+    () => activeNotifPackages.find(p => String(p.id) === String(notifPackageId)) || activeNotifPackages[0] || null,
+    [activeNotifPackages, notifPackageId]
+  );
 
-  const openRequestModal = (channel = 'more_offers') => {
+  const refreshNotificationRequestContext = async (targetWeek = notifWeekStart, forceRefresh = true) => {
+    if (!restaurantId) return;
+    const [usage, audStats, ...weekRes] = await Promise.all([
+      getWeeklyNotificationUsage(restaurantId, targetWeek, null, forceRefresh),
+      fetchNotificationAudienceStats(restaurantId),
+      ...notifWeeksList.map(w => getWeeklySlotAvailability(w.weekStart, forceRefresh))
+    ]);
+    if (usage) setNotifWeeklyUsage(usage);
+    if (audStats) setNotifAudienceCounts({ native: audStats.native || 0, all: audStats.all || 0 });
+    const availMap = {};
+    notifWeeksList.forEach((w, idx) => {
+      availMap[w.weekStart] = weekRes[idx];
+    });
+    setNotifWeekAvail(availMap);
+    return availMap;
+  };
+
+  useEffect(() => {
+    if (!isRequestModalOpen || reqChannel !== 'notification' || !restaurantId) return;
+    const targetWeek = notifAudienceType === 'native'
+      ? getDhakaWeekStart(reqStartDate || getNowInDhaka().dateKey)
+      : notifWeekStart;
+    getWeeklyNotificationUsage(restaurantId, targetWeek, null, false).then(u => {
+      if (u) setNotifWeeklyUsage(u);
+    });
+  }, [isRequestModalOpen, reqChannel, notifAudienceType, notifWeekStart, reqStartDate, restaurantId]);
+
+  const openRequestModal = (channel = 'more_offers', draftReq = null) => {
+    setEditingRequestId(draftReq?.id || null);
     setReqChannel(channel);
     setRequestSuccessRecord(null);
     setReqError('');
+    setReqDirty(false);
+
+    if (draftReq) {
+      const draftOfferIds = (draftReq.selectedOffers || []).map(o => String(o.id)).filter(Boolean);
+      setSelectedSliderIds(draftOfferIds.length > 0 ? draftOfferIds : (activePublishedSliders[0] ? [String(activePublishedSliders[0].id)] : []));
+      setReqCampaignName(draftReq.campaignName || '');
+      setReqStartDate(draftReq.preferredStartDate || getDateKeyInTimezone(DEFAULT_TIMEZONE));
+      setReqDurationDays(Number(draftReq.durationDays || 7));
+      setReqDailyBudget(String(draftReq.dailyBudget || Math.max(minDailyBudget, convertBdtAmount(500, currency))));
+      setReqPricingMode(draftReq.pricingMode || 'custom');
+      setReqPackageId(draftReq.packageId || null);
+      setReqSendTime(draftReq.preferredSendTime || '18:00');
+      const dAud = draftReq.audienceType || (draftReq.audienceTarget === 'all' ? 'paid' : 'native');
+      setNotifAudienceType(dAud);
+      setReqAudienceTarget(dAud === 'paid' ? 'all' : 'native');
+      if (draftReq.packageId) setNotifPackageId(draftReq.packageId);
+      const dWeek = draftReq.scheduledWeekStart || getDhakaWeekStart();
+      setNotifWeekStart(dWeek);
+      setNotifSelectedSlots((draftReq.selectedSlots || []).map(s => s.slotId || s).filter(Boolean));
+      setReqNotes(draftReq.notes || '');
+      setIsRequestModalOpen(true);
+      loadData(true, true);
+      if (channel === 'notification') {
+        refreshNotificationRequestContext(dWeek, true).then(availMap => {
+          // Prune any draft slot that was booked by someone else while draft sat idle
+          const wAvail = availMap?.[dWeek];
+          if (wAvail) {
+            const availIds = new Set(wAvail.days.flatMap(d => d.slots.filter(s => s.status === 'Available').map(s => s.slotId)));
+            setNotifSelectedSlots(prev => prev.filter(sid => availIds.has(sid)));
+          }
+        });
+      }
+      return;
+    }
+
     const firstSlider = activePublishedSliders[0] || null;
     setSelectedSliderIds(firstSlider ? [String(firstSlider.id)] : []);
     setReqCampaignName(
@@ -249,16 +355,22 @@ export default function RestaurantDigitalAdsView({
     );
     setReqStartDate(getDateKeyInTimezone(DEFAULT_TIMEZONE));
     setReqDurationDays(channel === 'notification' ? 1 : 7);
-    const defaultDaily = channel === 'notification'
-      ? convertBdtAmount(300, currency)
-      : Math.max(minDailyBudget, convertBdtAmount(500, currency));
+    const defaultDaily = Math.max(minDailyBudget, convertBdtAmount(500, currency));
     setReqDailyBudget(String(defaultDaily));
     setReqPricingMode('custom');
     setReqPackageId(null);
     setReqSendTime('18:00');
     setReqAudienceTarget('native');
+    setNotifAudienceType('native');
+    setNotifPackageId(activeNotifPackages[1]?.id || activeNotifPackages[0]?.id || 'npkg_basic');
+    const curWeek = getDhakaWeekStart();
+    setNotifWeekStart(curWeek);
+    setNotifSelectedSlots([]);
     setReqNotes('');
     setIsRequestModalOpen(true);
+    if (channel === 'notification') {
+      refreshNotificationRequestContext(curWeek, true);
+    }
   };
 
   useEffect(() => {
@@ -325,12 +437,75 @@ export default function RestaurantDigitalAdsView({
   }, [reqChannel, reqPricingMode, selectedPackage, reqDurationDays]);
 
   const estimatedBudget = useMemo(() => {
-    if (reqChannel === 'notification') return Math.max(0, Number(reqDailyBudget || 0));
+    if (reqChannel === 'notification') {
+      if (notifAudienceType === 'native') return 0;
+      return Math.max(0, Number(selectedNotifPackage?.maxBudget ?? selectedNotifPackage?.price ?? 0));
+    }
     if (reqPricingMode === 'package' && selectedPackage) {
       return Math.max(0, Number(selectedPackage.price || 0));
     }
     return Math.max(0, Number(customBudgetMetrics.totalFee || 0));
-  }, [reqChannel, reqDailyBudget, reqPricingMode, selectedPackage, customBudgetMetrics]);
+  }, [reqChannel, notifAudienceType, selectedNotifPackage, reqPricingMode, selectedPackage, customBudgetMetrics]);
+
+  const currentNotifWeekAvail = notifWeekAvail[notifWeekStart] || {
+    weekStart: notifWeekStart,
+    label: notifWeeksList[0]?.label || '',
+    availableCount: 0,
+    days: []
+  };
+
+  const notifFreeDailyLimit = Number(notifWeeklyUsage.free?.dailyLimit ?? 1);
+  const notifFreeUsedOnDate = Number(notifWeeklyUsage.free?.usedByDate?.[reqStartDate] || 0);
+  const notifFreeDailyBlocked =
+    reqChannel === 'notification' &&
+    notifAudienceType === 'native' &&
+    notifFreeDailyLimit > 0 &&
+    notifFreeUsedOnDate >= notifFreeDailyLimit;
+
+  const isNotifReady = useMemo(() => {
+    if (reqChannel !== 'notification') return true;
+    if (selectedOfferObjects.length === 0 || !reqCampaignName.trim()) return false;
+    if (notifAudienceType === 'native') {
+      return Boolean(
+        reqStartDate &&
+        reqStartDate >= getNowInDhaka().dateKey &&
+        reqSendTime &&
+        notifWeeklyUsage.free.available >= 1 &&
+        !notifFreeDailyBlocked
+      );
+    }
+    if (!selectedNotifPackage) return false;
+    return (
+      notifWeeklyUsage.paid.available >= selectedNotifPackage.sendingSessions &&
+      notifSelectedSlots.length === selectedNotifPackage.sendingSessions
+    );
+  }, [reqChannel, selectedOfferObjects.length, reqCampaignName, notifAudienceType, reqStartDate, reqSendTime, notifWeeklyUsage, notifFreeDailyBlocked, selectedNotifPackage, notifSelectedSlots]);
+
+  const handleToggleNotifSlot = (slotObj) => {
+    if (!selectedNotifPackage || slotObj.status !== 'Available') return;
+    setReqDirty(true);
+    setReqError('');
+    const reqCount = Number(selectedNotifPackage.sendingSessions || 1);
+    setNotifSelectedSlots(prev => {
+      if (prev.includes(slotObj.slotId)) {
+        return prev.filter(id => id !== slotObj.slotId);
+      }
+      if (prev.length >= reqCount) {
+        setReqError(`All ${reqCount} ${reqCount === 1 ? 'slot' : 'slots'} selected. Tap a selected slot to deselect it.`);
+        return prev;
+      }
+      return [...prev, slotObj.slotId];
+    });
+  };
+
+  const handleCloseRequestModal = () => {
+    if (reqDirty && !requestSuccessRecord && !reqSubmitting) {
+      if (typeof window !== 'undefined' && !window.confirm('You have unsaved changes. Discard and close?')) {
+        return;
+      }
+    }
+    setIsRequestModalOpen(false);
+  };
 
   const handleSelectPackage = (pkg) => {
     setReqError('');
@@ -371,9 +546,50 @@ export default function RestaurantDigitalAdsView({
       }
     }
 
+    if (reqChannel === 'notification' && mode === 'submit') {
+      if (notifAudienceType === 'native') {
+        if (!reqStartDate || reqStartDate < getNowInDhaka().dateKey || !reqSendTime) {
+          setReqError('Please select a valid future sending date and time.');
+          scrollModalTop();
+          return;
+        }
+        if (notifWeeklyUsage.free.available < 1) {
+          setReqError('Weekly free sending limit (5 sessions/week) reached. Please select All Followers (Paid) or another week.');
+          scrollModalTop();
+          return;
+        }
+        if (notifFreeDailyBlocked) {
+          setReqError(`Daily free sending limit (${notifFreeDailyLimit} session/day) already used for ${reqStartDate}. Please choose another day.`);
+          scrollModalTop();
+          return;
+        }
+      } else {
+        if (!selectedNotifPackage) {
+          setReqError('Please select a Notification Package.');
+          scrollModalTop();
+          return;
+        }
+        if (notifWeeklyUsage.paid.available < selectedNotifPackage.sendingSessions) {
+          setReqError(`Only ${notifWeeklyUsage.paid.available} paid sessions remaining this week (${selectedNotifPackage.sendingSessions} required).`);
+          scrollModalTop();
+          return;
+        }
+        if (notifSelectedSlots.length !== selectedNotifPackage.sendingSessions) {
+          setReqError(`Please select ${selectedNotifPackage.sendingSessions} available sending ${selectedNotifPackage.sendingSessions === 1 ? 'slot' : 'slots'}.`);
+          scrollModalTop();
+          return;
+        }
+      }
+    }
+
     setReqSubmitting(true);
     try {
+      const slotPayload = notifSelectedSlots.map(sid => {
+        const [dk, t24] = sid.split('_');
+        return { slotId: sid, dateKey: dk, time24: t24 };
+      });
       const saved = await submitAdRequest({
+        existingId: editingRequestId,
         restaurantId,
         restaurantName,
         restaurantSlug,
@@ -385,13 +601,37 @@ export default function RestaurantDigitalAdsView({
         preferredStartDate: reqStartDate,
         durationDays: effectiveDurationDays,
         preferredSendTime: reqSendTime,
-        audienceTarget: reqAudienceTarget,
+        audienceTarget: reqChannel === 'notification' ? (notifAudienceType === 'paid' ? 'all' : 'native') : reqAudienceTarget,
+        audienceType: reqChannel === 'notification' ? notifAudienceType : null,
         dailyBudget: reqChannel === 'more_offers' && reqPricingMode === 'package' && selectedPackage
           ? Math.round(Number(selectedPackage.price || 0) / Math.max(1, Number(selectedPackage.durationDays || 1)))
           : Number(reqDailyBudget || 0),
-        pricingMode: reqChannel === 'more_offers' ? reqPricingMode : 'custom',
-        packageId: reqChannel === 'more_offers' && selectedPackage ? selectedPackage.id : null,
-        packageName: reqChannel === 'more_offers' && selectedPackage ? selectedPackage.name : '',
+        pricingMode: reqChannel === 'more_offers' ? reqPricingMode : (notifAudienceType === 'paid' ? 'package' : 'free'),
+        packageId: reqChannel === 'more_offers'
+          ? (selectedPackage ? selectedPackage.id : null)
+          : (notifAudienceType === 'paid' && selectedNotifPackage ? selectedNotifPackage.id : null),
+        packageName: reqChannel === 'more_offers'
+          ? (selectedPackage ? selectedPackage.name : '')
+          : (notifAudienceType === 'paid' && selectedNotifPackage ? selectedNotifPackage.name : 'Free'),
+        packageVersion: reqChannel === 'notification' && notifAudienceType === 'paid' && selectedNotifPackage
+          ? (selectedNotifPackage.version || 1)
+          : 1,
+        sendingSessions: reqChannel === 'notification' && notifAudienceType === 'paid' && selectedNotifPackage
+          ? Number(selectedNotifPackage.sendingSessions || 1)
+          : 1,
+        audienceLimitPerSession: reqChannel === 'notification' && notifAudienceType === 'paid' && selectedNotifPackage
+          ? Number(selectedNotifPackage.audienceLimitPerSession || 0)
+          : 0,
+        maxNotifications: reqChannel === 'notification' && notifAudienceType === 'paid' && selectedNotifPackage
+          ? Number(selectedNotifPackage.maxNotifications || 0)
+          : 0,
+        ratePerNotification: reqChannel === 'notification' && notifAudienceType === 'paid'
+          ? Number(resolvedPricing?.rates?.notificationRate ?? 0.5)
+          : 0,
+        scheduledWeekStart: reqChannel === 'notification'
+          ? (notifAudienceType === 'paid' ? notifWeekStart : getDhakaWeekStart(reqStartDate))
+          : '',
+        selectedSlots: reqChannel === 'notification' && notifAudienceType === 'paid' ? slotPayload : [],
         estimatedBudgetOverride: estimatedBudget,
         estimatedImpressions: reqChannel === 'more_offers'
           ? (selectedPackage ? Number(selectedPackage.impressionsLimit || 0) : customBudgetMetrics.totalImpressions)
@@ -399,6 +639,8 @@ export default function RestaurantDigitalAdsView({
         notes: reqNotes,
         mode
       });
+      setReqDirty(false);
+      setEditingRequestId(null);
       await loadData(true, true);
       if (mode === 'submit') {
         setRequestSuccessRecord(saved);
@@ -407,6 +649,7 @@ export default function RestaurantDigitalAdsView({
       }
     } catch (err) {
       setReqError(err?.message || 'Could not submit request. Please try again.');
+      scrollModalTop();
     } finally {
       setReqSubmitting(false);
     }
@@ -1045,7 +1288,9 @@ export default function RestaurantDigitalAdsView({
                       </span>
                     </td>
                     <td className="px-4 py-3.5 font-bold tabular-nums whitespace-nowrap">
-                      {req.currency}{Number(req.estimatedBudget || 0).toLocaleString('en-US')}
+                      {req.channel === 'notification' && (req.audienceType === 'native' || Number(req.estimatedBudget || 0) === 0)
+                        ? <span className="text-emerald-600">Free</span>
+                        : `${req.currency}${Number(req.estimatedBudget || 0).toLocaleString('en-US')}`}
                     </td>
                     <td className={`px-4 py-3.5 text-xs whitespace-nowrap ${mutedText}`}>
                       {formatSubmittedDateTime(req.submittedAt || req.createdAt)}
@@ -1055,7 +1300,16 @@ export default function RestaurantDigitalAdsView({
                         {req.status}
                       </span>
                     </td>
-                    <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                    <td className="px-5 py-3.5 text-right whitespace-nowrap space-x-3">
+                      {req.status === 'Draft' && (
+                        <button
+                          type="button"
+                          onClick={() => openRequestModal(req.channel || 'more_offers', req)}
+                          className="text-xs font-bold text-slate-700 dark:text-slate-200 hover:text-[#EA580C] cursor-pointer"
+                        >
+                          Edit Draft
+                        </button>
+                      )}
                       <button
                         type="button"
                         onClick={() => setDetailsRequest(req)}
@@ -1101,7 +1355,7 @@ export default function RestaurantDigitalAdsView({
               </div>
               <button
                 type="button"
-                onClick={() => setIsRequestModalOpen(false)}
+                onClick={handleCloseRequestModal}
                 className={`w-9 h-9 rounded-[10px] border flex items-center justify-center cursor-pointer transition-colors relative z-10 ${
                   isDark
                     ? 'border-slate-700 bg-slate-800/80 hover:bg-slate-800 text-slate-300'
@@ -1121,7 +1375,7 @@ export default function RestaurantDigitalAdsView({
                 <div>
                   <h4 className="text-lg sm:text-xl font-extrabold">Ad Request Submitted!</h4>
                   <p className={`text-xs sm:text-sm mt-1 max-w-md mx-auto ${mutedText}`}>
-                    Your ad request (<strong>{requestSuccessRecord.id}</strong>) has been sent to PhoneMenu. You will be notified once your request is reviewed and approved.
+                    Your {requestSuccessRecord.channel === 'notification' ? 'notification ad' : 'ad'} request (<strong>{requestSuccessRecord.id}</strong>) has been sent to PhoneMenu. We will notify you once it has been reviewed.
                   </p>
                 </div>
                 <span className="inline-block px-3.5 py-1 rounded-full bg-amber-50 text-amber-700 border border-amber-200 text-xs font-bold">
@@ -1200,10 +1454,11 @@ export default function RestaurantDigitalAdsView({
                               setReqError('');
                               setReqChannel('notification');
                               setReqDurationDays(1);
-                              setReqDailyBudget(String(convertBdtAmount(300, currency)));
+                              setReqDirty(true);
                               if (selectedSliderIds.length > 1) {
                                 setSelectedSliderIds([selectedSliderIds[0]]);
                               }
+                              refreshNotificationRequestContext(notifWeekStart, true);
                             }}
                             className={`relative p-3.5 rounded-[14px] border text-left transition-all cursor-pointer flex items-center gap-3 ${
                               reqChannel === 'notification'
@@ -1332,26 +1587,27 @@ export default function RestaurantDigitalAdsView({
                           <input
                             type="text"
                             value={reqCampaignName}
-                            onChange={e => setReqCampaignName(e.target.value)}
-                            placeholder="e.g. Burger Combo Special – Dec"
+                            onChange={e => { setReqCampaignName(e.target.value); setReqDirty(true); }}
+                            placeholder="e.g. Royal Kacchi Biryani Feast Promo"
                             className={`w-full px-3.5 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] ${
                               isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-slate-50/70 border-slate-200/90 text-slate-900'
                             }`}
                           />
                         </div>
 
-                        {/* Preferred Start Date + Run For / Preferred Send Time */}
+                        {reqChannel === 'more_offers' && (
+                        /* Preferred Start Date + Run For (More Offers) */
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                           <div>
                             <label className="block text-sm font-bold mb-1.5">
-                              {reqChannel === 'notification' ? 'Preferred Sending Date' : 'Preferred Start Date'} <span className="text-red-500">*</span>
+                              Preferred Start Date <span className="text-red-500">*</span>
                             </label>
                             <div className="relative">
                               <CalendarDays className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedText}`} />
                               <input
                                 type="date"
                                 value={reqStartDate}
-                                onChange={e => setReqStartDate(e.target.value)}
+                                onChange={e => { setReqStartDate(e.target.value); setReqDirty(true); }}
                                 className={`w-full pl-10 pr-3.5 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] ${
                                   isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-slate-50/70 border-slate-200/90 text-slate-900'
                                 }`}
@@ -1359,46 +1615,32 @@ export default function RestaurantDigitalAdsView({
                             </div>
                           </div>
 
-                          {reqChannel === 'more_offers' ? (
-                            <div>
-                              <label className="block text-sm font-bold mb-1.5">
-                                Run For <span className="text-red-500">*</span>
-                              </label>
-                              <div className="relative">
-                                <select
-                                  value={effectiveDurationDays}
-                                  onChange={e => {
-                                    setReqPricingMode('custom');
-                                    setReqPackageId(null);
-                                    setReqDurationDays(Number(e.target.value));
-                                  }}
-                                  className={`w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] cursor-pointer ${
-                                    isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-slate-50/70 border-slate-200/90 text-slate-900'
-                                  }`}
-                                >
-                                  {DURATION_OPTIONS.map(opt => (
-                                    <option key={opt.days} value={opt.days}>{opt.label}</option>
-                                  ))}
-                                </select>
-                                <ChevronDown className={`w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${mutedText}`} />
-                              </div>
-                            </div>
-                          ) : (
-                            <div>
-                              <label className="block text-sm font-bold mb-1.5">
-                                Preferred Send Time <span className="text-red-500">*</span>
-                              </label>
-                              <input
-                                type="time"
-                                value={reqSendTime}
-                                onChange={e => setReqSendTime(e.target.value)}
-                                className={`w-full px-3.5 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] ${
+                          <div>
+                            <label className="block text-sm font-bold mb-1.5">
+                              Run For <span className="text-red-500">*</span>
+                            </label>
+                            <div className="relative">
+                              <select
+                                value={effectiveDurationDays}
+                                onChange={e => {
+                                  setReqPricingMode('custom');
+                                  setReqPackageId(null);
+                                  setReqDurationDays(Number(e.target.value));
+                                  setReqDirty(true);
+                                }}
+                                className={`w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] cursor-pointer ${
                                   isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-slate-50/70 border-slate-200/90 text-slate-900'
                                 }`}
-                              />
+                              >
+                                {DURATION_OPTIONS.map(opt => (
+                                  <option key={opt.days} value={opt.days}>{opt.label}</option>
+                                ))}
+                              </select>
+                              <ChevronDown className={`w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${mutedText}`} />
                             </div>
-                          )}
+                          </div>
                         </div>
+                        )}
 
                         {/* Daily Budget or Package */}
                         {reqChannel === 'more_offers' ? (
@@ -1624,51 +1866,337 @@ export default function RestaurantDigitalAdsView({
                             </div>
                           </div>
                         ) : (
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                          /* V2 NOTIFICATION AD REQUEST DETAILS (MATCHES RESTAURANT HTML TEMPLATE) */
+                          <div className="space-y-4">
                             <div>
-                              <label className="block text-sm font-bold mb-1.5">
-                                Daily Budget or Package <span className="text-red-500">*</span>
+                              <label className="block text-sm font-bold mb-2">
+                                Audience <span className="text-red-500">*</span>
                               </label>
-                              <div className="relative">
-                                <Layers className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none ${mutedText}`} />
-                                <select
-                                  value={(() => {
-                                    const nativePresets = BUDGET_PRESETS.map(v => convertBdtAmount(v, currency));
-                                    return nativePresets.includes(Number(reqDailyBudget)) ? Number(reqDailyBudget) : nativePresets[0];
-                                  })()}
-                                  onChange={e => setReqDailyBudget(String(e.target.value))}
-                                  className={`w-full appearance-none pl-10 pr-9 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] cursor-pointer ${
-                                    isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-slate-50/70 border-slate-200/90 text-slate-900'
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNotifAudienceType('native');
+                                    setReqAudienceTarget('native');
+                                    setReqError('');
+                                    setReqDirty(true);
+                                  }}
+                                  className={`relative p-3.5 rounded-[11px] border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                                    notifAudienceType === 'native'
+                                      ? (isDark ? 'border-[#F97316] bg-orange-950/25' : 'border-[#f58a3d] bg-[#fff9f2]')
+                                      : (isDark ? 'border-slate-700 bg-[#0B0F19]' : 'border-[#e1e6ea] bg-white hover:border-orange-300')
                                   }`}
                                 >
-                                  {BUDGET_PRESETS.map(val => {
-                                    const nativeVal = convertBdtAmount(val, currency);
-                                    return (
-                                      <option key={val} value={nativeVal}>
-                                        {currency}{nativeVal.toLocaleString('en-US')} package
-                                      </option>
-                                    );
-                                  })}
-                                </select>
-                                <ChevronDown className={`w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${mutedText}`} />
-                              </div>
-                            </div>
-                            <div>
-                              <label className="block text-sm font-bold mb-1.5">Audience</label>
-                              <div className="relative">
-                                <select
-                                  value={reqAudienceTarget}
-                                  onChange={e => setReqAudienceTarget(e.target.value)}
-                                  className={`w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] cursor-pointer ${
-                                    isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-slate-50/70 border-slate-200/90 text-slate-900'
+                                  <Users className="w-5 h-5 text-[#f76c12] shrink-0 mt-0.5" />
+                                  <div className="flex-1 min-w-0 pr-5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <strong className="text-sm font-bold">My Followers</strong>
+                                      <span className="rounded-[5px] px-1.5 py-0.5 text-[10px] font-bold bg-[#e8f7ee] text-[#087b51]">
+                                        FREE
+                                      </span>
+                                    </div>
+                                    <small className={`block text-xs mt-0.5 ${mutedText}`}>
+                                      Your own restaurant followers ({Number(notifAudienceCounts.native || 0).toLocaleString('en-US')} eligible).
+                                    </small>
+                                    <div className="text-[11px] mt-1 font-semibold text-[#11845e]">
+                                      {notifWeeklyUsage.free.consumed} of {notifWeeklyUsage.free.limit} used · {notifWeeklyUsage.free.available} left
+                                    </div>
+                                  </div>
+                                  <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center border shrink-0 ${
+                                    notifAudienceType === 'native' ? 'bg-[#f77b1d] border-[#f77b1d] text-white' : 'border-[#d7dce1]'
+                                  }`}>
+                                    {notifAudienceType === 'native' && <Check className="w-3 h-3 stroke-[3]" />}
+                                  </span>
+                                </button>
+
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setNotifAudienceType('paid');
+                                    setReqAudienceTarget('all');
+                                    setReqError('');
+                                    setReqDirty(true);
+                                  }}
+                                  className={`relative p-3.5 rounded-[11px] border text-left transition-all cursor-pointer flex items-start gap-3 ${
+                                    notifAudienceType === 'paid'
+                                      ? (isDark ? 'border-[#F97316] bg-orange-950/25' : 'border-[#f58a3d] bg-[#fff9f2]')
+                                      : (isDark ? 'border-slate-700 bg-[#0B0F19]' : 'border-[#e1e6ea] bg-white hover:border-orange-300')
                                   }`}
                                 >
-                                  <option value="native">Native Followers</option>
-                                  <option value="all">All Followers (Platform-wide)</option>
-                                </select>
-                                <ChevronDown className={`w-4 h-4 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none ${mutedText}`} />
+                                  <Globe className="w-5 h-5 text-[#f76c12] shrink-0 mt-0.5" />
+                                  <div className="flex-1 min-w-0 pr-5">
+                                    <div className="flex items-center gap-1.5 flex-wrap">
+                                      <strong className="text-sm font-bold">All Followers (Platform-wide)</strong>
+                                      <span className="rounded-[5px] px-1.5 py-0.5 text-[10px] font-bold bg-[#fff0df] text-[#c76512]">
+                                        PAID
+                                      </span>
+                                    </div>
+                                    <small className={`block text-xs mt-0.5 ${mutedText}`}>
+                                      Other restaurant followers · own followers excluded ({Number(notifAudienceCounts.all || 0).toLocaleString('en-US')} eligible).
+                                    </small>
+                                    <div className={`text-[11px] mt-1 font-semibold ${notifWeeklyUsage.paid.available > 0 ? 'text-[#11845e]' : 'text-rose-600'}`}>
+                                      {notifWeeklyUsage.paid.consumed} of {notifWeeklyUsage.paid.limit} used · {notifWeeklyUsage.paid.available} left
+                                    </div>
+                                  </div>
+                                  <span className={`w-4.5 h-4.5 rounded-full flex items-center justify-center border shrink-0 ${
+                                    notifAudienceType === 'paid' ? 'bg-[#f77b1d] border-[#f77b1d] text-white' : 'border-[#d7dce1]'
+                                  }`}>
+                                    {notifAudienceType === 'paid' && <Check className="w-3 h-3 stroke-[3]" />}
+                                  </span>
+                                </button>
                               </div>
                             </div>
+
+                            {notifAudienceType === 'native' ? (
+                              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                                <div>
+                                  <label className="block text-sm font-bold mb-1.5">
+                                    Preferred Sending Date <span className="text-red-500">*</span>
+                                  </label>
+                                  <input
+                                    type="date"
+                                    min={getNowInDhaka().dateKey}
+                                    value={reqStartDate}
+                                    onChange={e => { setReqStartDate(e.target.value); setReqDirty(true); }}
+                                    className={`w-full px-3.5 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] ${
+                                      isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-slate-50/70 border-slate-200/90 text-slate-900'
+                                    }`}
+                                  />
+                                </div>
+                                <div>
+                                  <label className="block text-sm font-bold mb-1.5">
+                                    Preferred Send Time <span className="text-red-500">*</span>
+                                  </label>
+                                  <input
+                                    type="time"
+                                    value={reqSendTime}
+                                    onChange={e => { setReqSendTime(e.target.value); setReqDirty(true); }}
+                                    className={`w-full px-3.5 py-2.5 rounded-[11px] border text-sm font-semibold focus:outline-none focus:border-[#F97316] ${
+                                      isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-slate-50/70 border-slate-200/90 text-slate-900'
+                                    }`}
+                                  />
+                                </div>
+                                <div className={`sm:col-span-2 flex items-center gap-2 text-xs ${mutedText}`}>
+                                  <Info className="w-3.5 h-3.5 shrink-0" />
+                                  <span>Free to send (max {notifFreeDailyLimit}/day, {notifWeeklyUsage.free.limit}/week). Weekly allowance resets every Saturday.</span>
+                                </div>
+                                {notifFreeDailyBlocked && (
+                                  <div className={`sm:col-span-2 p-2.5 rounded-[10px] border text-xs font-semibold ${
+                                    isDark ? 'bg-amber-950/35 border-amber-800/70 text-amber-200' : 'bg-amber-50 border-amber-200 text-amber-800'
+                                  }`}>
+                                    Daily free sending limit ({notifFreeDailyLimit} session/day) already used for {reqStartDate}. Please select another day.
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="space-y-4">
+                                <div className="space-y-2">
+                                  <label className="block text-sm font-bold">
+                                    Notification Package <span className="text-red-500">*</span>
+                                  </label>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                                    {activeNotifPackages.map(pkg => {
+                                      const isSel = selectedNotifPackage?.id === pkg.id;
+                                      return (
+                                        <button
+                                          key={pkg.id}
+                                          type="button"
+                                          onClick={() => {
+                                            setNotifPackageId(pkg.id);
+                                            setNotifSelectedSlots(prev => prev.slice(0, pkg.sendingSessions));
+                                            setReqError('');
+                                            setReqDirty(true);
+                                          }}
+                                          className={`relative p-3.5 rounded-[10px] border text-left transition-all cursor-pointer ${
+                                            isSel
+                                              ? (isDark ? 'border-[#f77b1d] bg-orange-950/25 ring-1 ring-[#f77b1d]' : 'border-[#f77b1d] bg-[#fff7ee] ring-1 ring-[#f77b1d]')
+                                              : (isDark ? 'border-slate-700 bg-[#0B0F19]' : 'border-[#dfe4e9] bg-white hover:border-orange-300')
+                                          }`}
+                                        >
+                                          <div className="flex items-center justify-between">
+                                            <strong className="text-sm font-bold">{pkg.name}</strong>
+                                            <span className={`w-4 h-4 rounded-full border flex items-center justify-center ${
+                                              isSel ? 'bg-[#f77b1d] border-[#f77b1d] text-white' : 'border-[#d7dce1]'
+                                            }`}>
+                                              {isSel && <Check className="w-2.5 h-2.5 stroke-[3]" />}
+                                            </span>
+                                          </div>
+                                          <div className="text-xl font-extrabold my-2 tabular-nums">
+                                            {currency}{Number(pkg.maxBudget ?? pkg.price ?? 0).toLocaleString('en-US')}
+                                          </div>
+                                          <div className={`text-xs leading-relaxed ${mutedText}`}>
+                                            <div>{pkg.sendingSessions} {pkg.sendingSessions === 1 ? 'send' : 'sends'} / week</div>
+                                            <div>Up to {Number(pkg.audienceLimitPerSession || 0).toLocaleString('en-US')} per send</div>
+                                          </div>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+
+                                <div className="space-y-2">
+                                  <label className="block text-sm font-bold">
+                                    Select Week <span className="text-red-500">*</span>
+                                  </label>
+                                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                                    {notifWeeksList.slice(0, 2).map(w => {
+                                      const wAvail = notifWeekAvail[w.weekStart];
+                                      const availCount = wAvail ? wAvail.availableCount : 0;
+                                      const needed = Number(selectedNotifPackage?.sendingSessions || 1);
+                                      const insufficient = wAvail && availCount < needed;
+                                      const isSel = notifWeekStart === w.weekStart;
+                                      return (
+                                        <button
+                                          key={w.weekStart}
+                                          type="button"
+                                          onClick={() => {
+                                            setNotifWeekStart(w.weekStart);
+                                            setNotifSelectedSlots([]);
+                                            setReqError('');
+                                            setReqDirty(true);
+                                          }}
+                                          className={`flex items-center gap-3 p-3 rounded-[10px] border text-left transition-all cursor-pointer ${
+                                            isSel
+                                              ? (isDark ? 'border-[#f77b1d] bg-orange-950/25 ring-1 ring-[#f77b1d]' : 'border-[#f77b1d] bg-[#fff7ee] ring-1 ring-[#f77b1d]')
+                                              : (isDark ? 'border-slate-700 bg-[#0B0F19]' : 'border-[#dfe4e9] bg-white hover:border-orange-300')
+                                          }`}
+                                        >
+                                          <CalendarDays className="w-4.5 h-4.5 text-[#f76c12] shrink-0" />
+                                          <div className="flex-1 min-w-0">
+                                            <div className="text-xs sm:text-sm font-bold">{w.label}</div>
+                                            <div className={`text-xs mt-0.5 ${insufficient ? 'text-amber-600 font-semibold' : mutedText}`}>
+                                              {availCount} slots available{insufficient ? ' · Not enough for this package' : ''}
+                                            </div>
+                                          </div>
+                                          <span className={`w-4.5 h-4.5 rounded-full border flex items-center justify-center shrink-0 ${
+                                            isSel ? 'bg-[#f77b1d] border-[#f77b1d] text-white' : 'border-[#d7dce1]'
+                                          }`}>
+                                            {isSel && <Check className="w-3 h-3 stroke-[3]" />}
+                                          </span>
+                                        </button>
+                                      );
+                                    })}
+                                  </div>
+                                  {notifWeeksList.length > 2 && (
+                                    <div className="flex flex-wrap items-center gap-2 pt-0.5">
+                                      <span className={`text-xs ${mutedText}`}>More weeks:</span>
+                                      {notifWeeksList.slice(2).map(w => (
+                                        <button
+                                          key={w.weekStart}
+                                          type="button"
+                                          onClick={() => {
+                                            setNotifWeekStart(w.weekStart);
+                                            setNotifSelectedSlots([]);
+                                            setReqDirty(true);
+                                          }}
+                                          className={`px-2.5 py-1 rounded-[6px] border text-xs font-semibold cursor-pointer ${
+                                            notifWeekStart === w.weekStart
+                                              ? 'border-[#f77b1d] bg-[#fff7ee] text-[#bd540b]'
+                                              : (isDark ? 'border-slate-700 text-slate-300' : 'border-[#dfe4e9] bg-white text-[#687686]')
+                                          }`}
+                                        >
+                                          {w.label} ({notifWeekAvail[w.weekStart]?.availableCount ?? 0} free)
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )}
+                                </div>
+
+                                {selectedNotifPackage && (
+                                  <div className={`rounded-[12px] border p-4 space-y-3 ${isDark ? 'border-slate-800 bg-[#0B0F19]' : 'border-[#e4e8ec] bg-[#fafbfc]'}`}>
+                                    <div className="flex flex-wrap items-center justify-between gap-2">
+                                      <div>
+                                        <strong className="text-sm">Choose Sending Slots</strong>
+                                        <p className={`text-xs mt-0.5 ${mutedText}`}>
+                                          Tap {selectedNotifPackage.sendingSessions} available time {selectedNotifPackage.sendingSessions === 1 ? 'slot' : 'slots'}. Tap again to deselect.
+                                        </p>
+                                      </div>
+                                      <span className="px-2.5 py-1 rounded-[6px] bg-[#fff0e0] text-[#aa510d] text-xs font-bold">
+                                        {notifSelectedSlots.length} of {selectedNotifPackage.sendingSessions} selected
+                                      </span>
+                                    </div>
+
+                                    {currentNotifWeekAvail.availableCount < selectedNotifPackage.sendingSessions && (
+                                      <div className="p-2.5 rounded-[8px] bg-amber-50 border border-amber-200 flex items-center justify-between gap-2 text-xs text-amber-800">
+                                        <span>Not enough slots in this week for this package.</span>
+                                        <button
+                                          type="button"
+                                          onClick={async () => {
+                                            const nw = await findNextAvailableWeek(selectedNotifPackage.sendingSessions, true);
+                                            if (nw?.weekStart) {
+                                              setNotifWeekStart(nw.weekStart);
+                                              setNotifSelectedSlots([]);
+                                            }
+                                          }}
+                                          className="px-2.5 py-1 rounded-[6px] bg-white border border-amber-300 font-bold text-amber-900 cursor-pointer"
+                                        >
+                                          Select Next Week
+                                        </button>
+                                      </div>
+                                    )}
+
+                                    <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+                                      {(currentNotifWeekAvail.days || []).map(day => (
+                                        <div key={day.dateKey} className="text-center min-w-0">
+                                          <div className={`text-xs ${mutedText}`}>{day.dayShort}</div>
+                                          <strong className="block text-xs font-bold mt-0.5 mb-2">{day.dayLabel}</strong>
+                                          <div className="space-y-1.5">
+                                            {(day.slots || []).map(slot => {
+                                              const isOn = notifSelectedSlots.includes(slot.slotId);
+                                              const isAvailable = slot.status === 'Available';
+                                              const isBooked = slot.status === 'Booked' || slot.status === 'Reserved';
+                                              const isBookedPast = isBooked && Boolean(slot.isPast);
+                                              const isUnbookedPast = slot.status === 'Past';
+                                              const slotTitle = isBookedPast
+                                                ? 'Booked & time passed'
+                                                : isBooked
+                                                ? 'Booked'
+                                                : isUnbookedPast
+                                                ? 'Time passed (unbooked)'
+                                                : 'Available';
+                                              return (
+                                                <button
+                                                  key={slot.slotId}
+                                                  type="button"
+                                                  title={slotTitle}
+                                                  disabled={!isAvailable}
+                                                  onClick={() => handleToggleNotifSlot(slot)}
+                                                  className={`w-full py-2 px-1 rounded-[7px] text-[11px] font-bold border transition-all flex items-center justify-center gap-1 ${
+                                                    isOn
+                                                      ? 'bg-[#f77712] text-white border-[#f77712] shadow-xs cursor-pointer'
+                                                      : isAvailable
+                                                      ? (isDark ? 'bg-slate-900 text-slate-200 border-slate-700 hover:border-[#f77712] cursor-pointer' : 'bg-white text-[#101d30] border-[#dfe4e9] hover:border-[#f77712] cursor-pointer')
+                                                      : isBookedPast
+                                                      ? (isDark ? 'bg-[#172554]/80 text-blue-200 border-blue-800 line-through cursor-not-allowed' : 'bg-[#1e3a8a]/15 text-[#1e3a8a] border-[#1e3a8a]/40 line-through cursor-not-allowed')
+                                                      : isBooked
+                                                      ? (isDark ? 'bg-emerald-950/60 text-emerald-300 border-emerald-800 cursor-not-allowed' : 'bg-emerald-50 text-emerald-700 border-emerald-300 cursor-not-allowed')
+                                                      : (isDark ? 'bg-rose-950/50 text-rose-300 border-rose-800 line-through cursor-not-allowed' : 'bg-rose-50 text-rose-600 border-rose-200 line-through cursor-not-allowed')
+                                                  }`}
+                                                >
+                                                  {isOn && <Check className="w-3 h-3 shrink-0" />}
+                                                  <span>{slot.timeLabel}</span>
+                                                </button>
+                                              );
+                                            })}
+                                          </div>
+                                        </div>
+                                      ))}
+                                    </div>
+
+                                    <div className={`flex flex-wrap items-center justify-between gap-2 pt-1 text-xs ${mutedText}`}>
+                                      <div className="flex flex-wrap items-center gap-3.5">
+                                        <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[3px] border border-[#dce2e7] bg-white inline-block" /> Available</span>
+                                        <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[3px] bg-[#f77712] inline-block" /> Selected</span>
+                                        <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[3px] bg-emerald-500 inline-block" /> Booked</span>
+                                        <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[3px] bg-[#1e3a8a] inline-block" /> Booked (Past)</span>
+                                        <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[3px] bg-rose-500 inline-block" /> Time Passed</span>
+                                      </div>
+                                      <span>Asia/Dhaka (UTC+6) · Up to {Number(selectedNotifPackage.audienceLimitPerSession || 0).toLocaleString('en-US')} customers per send.</span>
+                                    </div>
+                                  </div>
+                                )}
+                              </div>
+                            )}
                           </div>
                         )}
 
@@ -1750,45 +2278,127 @@ export default function RestaurantDigitalAdsView({
                             )}
                           </div>
 
-                          {/* Start Date */}
-                          <div className="py-3 flex items-center justify-between gap-2">
-                            <span className={`inline-flex items-center gap-2 ${mutedText}`}>
-                              <CalendarDays className="w-4 h-4 text-[#F97316]" />
-                              Start Date
-                            </span>
-                            <span className="font-extrabold">{formatSummaryDate(reqStartDate)}</span>
-                          </div>
-
-                          {/* Duration / Send Time */}
-                          <div className="py-3 flex items-center justify-between gap-2">
-                            <span className={`inline-flex items-center gap-2 ${mutedText}`}>
-                              <Clock3 className="w-4 h-4 text-[#F97316]" />
-                              {reqChannel === 'notification' ? 'Send Time' : 'Duration'}
-                            </span>
-                            <span className="font-extrabold">
-                              {reqChannel === 'notification' ? reqSendTime : `${effectiveDurationDays} days`}
-                            </span>
-                          </div>
-
-                          {/* Estimated Budget */}
-                          <div className="py-3 flex items-start justify-between gap-2">
-                            <span className={`inline-flex items-center gap-2 mt-0.5 ${mutedText}`}>
-                              <Layers className="w-4 h-4 text-[#F97316]" />
-                              Estimated Budget
-                            </span>
-                            <div className="text-right">
-                              <div className="text-base font-black tabular-nums">
-                                {currency}{estimatedBudget.toLocaleString('en-US')}
+                          {reqChannel === 'more_offers' ? (
+                            <>
+                              {/* Start Date */}
+                              <div className="py-3 flex items-center justify-between gap-2">
+                                <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                  <CalendarDays className="w-4 h-4 text-[#F97316]" />
+                                  Start Date
+                                </span>
+                                <span className="font-extrabold">{formatSummaryDate(reqStartDate)}</span>
                               </div>
-                              {reqChannel === 'more_offers' && (
-                                <div className={`text-xs mt-0.5 ${mutedText}`}>
-                                  {reqPricingMode === 'package' && selectedPackage
-                                    ? `${selectedPackage.name} · Up to ${Number(selectedPackage.impressionsLimit || 0).toLocaleString('en-US')} impr.`
-                                    : `(${currency}${Number(reqDailyBudget || 0)} per day × ${reqDurationDays} days)`}
+
+                              {/* Duration */}
+                              <div className="py-3 flex items-center justify-between gap-2">
+                                <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                  <Clock3 className="w-4 h-4 text-[#F97316]" />
+                                  Duration
+                                </span>
+                                <span className="font-extrabold">{effectiveDurationDays} days</span>
+                              </div>
+
+                              {/* Estimated Budget */}
+                              <div className="py-3 flex items-start justify-between gap-2">
+                                <span className={`inline-flex items-center gap-2 mt-0.5 ${mutedText}`}>
+                                  <Layers className="w-4 h-4 text-[#F97316]" />
+                                  Estimated Budget
+                                </span>
+                                <div className="text-right">
+                                  <div className="text-base font-black tabular-nums">
+                                    {currency}{estimatedBudget.toLocaleString('en-US')}
+                                  </div>
+                                  <div className={`text-xs mt-0.5 ${mutedText}`}>
+                                    {reqPricingMode === 'package' && selectedPackage
+                                      ? `${selectedPackage.name} · Up to ${Number(selectedPackage.impressionsLimit || 0).toLocaleString('en-US')} impr.`
+                                      : `(${currency}${Number(reqDailyBudget || 0)} per day × ${reqDurationDays} days)`}
+                                  </div>
                                 </div>
+                              </div>
+                            </>
+                          ) : (
+                            <>
+                              <div className="py-3 flex items-center justify-between gap-2">
+                                <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                  <Users className="w-4 h-4 text-[#F97316]" />
+                                  Audience
+                                </span>
+                                <span className="font-extrabold">
+                                  {notifAudienceType === 'native' ? 'My Followers' : 'All Followers'}
+                                </span>
+                              </div>
+
+                              <div className="py-3 flex items-center justify-between gap-2">
+                                <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                  <Layers className="w-4 h-4 text-[#F97316]" />
+                                  {notifAudienceType === 'native' ? 'Sending Sessions' : 'Package'}
+                                </span>
+                                <span className="font-extrabold">
+                                  {notifAudienceType === 'native' ? '1 free send' : `${selectedNotifPackage?.name || ''} Package`}
+                                </span>
+                              </div>
+
+                              {notifAudienceType === 'native' ? (
+                                <>
+                                  <div className="py-3 flex items-center justify-between gap-2">
+                                    <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                      <CalendarDays className="w-4 h-4 text-[#F97316]" />
+                                      Sending Date
+                                    </span>
+                                    <span className="font-extrabold">{formatSummaryDate(reqStartDate)}</span>
+                                  </div>
+                                  <div className="py-3 flex items-center justify-between gap-2">
+                                    <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                      <Clock3 className="w-4 h-4 text-[#F97316]" />
+                                      Send Time
+                                    </span>
+                                    <span className="font-extrabold">{formatTime12h(reqSendTime)}</span>
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  <div className="py-3 flex items-center justify-between gap-2">
+                                    <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                      <CalendarDays className="w-4 h-4 text-[#F97316]" />
+                                      Selected Week
+                                    </span>
+                                    <span className="font-extrabold">{currentNotifWeekAvail.label}</span>
+                                  </div>
+                                  <div className="py-3 flex items-center justify-between gap-2">
+                                    <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                      <Clock3 className="w-4 h-4 text-[#F97316]" />
+                                      Sending Slots
+                                    </span>
+                                    <span className="font-extrabold">
+                                      {notifSelectedSlots.length} of {selectedNotifPackage?.sendingSessions || 1} selected
+                                    </span>
+                                  </div>
+                                </>
                               )}
-                            </div>
-                          </div>
+
+                              <div className="py-3 flex items-center justify-between gap-2">
+                                <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                  <Bell className="w-4 h-4 text-[#F97316]" />
+                                  Max. Notifications
+                                </span>
+                                <span className="font-extrabold tabular-nums">
+                                  {notifAudienceType === 'native'
+                                    ? Number(notifAudienceCounts.native || 0).toLocaleString('en-US')
+                                    : Number(selectedNotifPackage?.maxNotifications || 0).toLocaleString('en-US')}
+                                </span>
+                              </div>
+
+                              <div className="py-3 flex items-center justify-between gap-2">
+                                <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                  <Wallet className="w-4 h-4 text-[#F97316]" />
+                                  {notifAudienceType === 'native' ? 'Campaign Fee' : 'Maximum Budget'}
+                                </span>
+                                <span className="text-lg font-black text-[#e86b11] tabular-nums">
+                                  {currency}{estimatedBudget.toLocaleString('en-US')}
+                                </span>
+                              </div>
+                            </>
+                          )}
 
                           {/* Status */}
                           <div className="py-3 flex items-center justify-between gap-2">
@@ -1801,7 +2411,7 @@ export default function RestaurantDigitalAdsView({
                                 <span className="w-2 h-2 rounded-full bg-rose-500" />
                                 Below Min. Budget
                               </span>
-                            ) : selectedOfferObjects.length > 0 && reqCampaignName.trim() ? (
+                            ) : selectedOfferObjects.length > 0 && reqCampaignName.trim() && isNotifReady ? (
                               <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-xs font-bold">
                                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                                 Ready to Submit
@@ -1856,9 +2466,19 @@ export default function RestaurantDigitalAdsView({
                 <div className={`px-6 py-4 border-t flex flex-wrap items-center justify-end gap-3 ${
                   isDark ? 'border-slate-800 bg-[#0B0F19]/60' : 'border-slate-200/80 bg-slate-50/40'
                 }`}>
+                  {reqChannel === 'notification' && (
+                    <span className={`mr-auto inline-flex items-center gap-1.5 text-xs ${mutedText}`}>
+                      <Info className="w-3.5 h-3.5 shrink-0" />
+                      <span>
+                        {notifAudienceType === 'native'
+                          ? 'Free weekly allowance applies.'
+                          : 'No money is deducted on request submission.'}
+                      </span>
+                    </span>
+                  )}
                   <button
                     type="button"
-                    onClick={() => setIsRequestModalOpen(false)}
+                    onClick={handleCloseRequestModal}
                     className={`px-5 py-2.5 rounded-[11px] border text-xs sm:text-sm font-bold cursor-pointer transition-colors ${
                       isDark ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'
                     }`}
@@ -1878,7 +2498,7 @@ export default function RestaurantDigitalAdsView({
                   </button>
                   <button
                     type="button"
-                    disabled={reqSubmitting}
+                    disabled={reqSubmitting || (reqChannel === 'notification' && !isNotifReady)}
                     onClick={() => handleSubmitRequest('submit')}
                     className="px-6 py-2.5 rounded-[11px] bg-gradient-to-r from-[#FF6B00] to-[#F95700] hover:from-[#EA580C] hover:to-[#E04F00] disabled:opacity-50 text-white text-xs sm:text-sm font-bold inline-flex items-center gap-2 cursor-pointer shadow-[0_4px_12px_rgba(249,87,0,0.28)] transition-all"
                   >
@@ -2071,9 +2691,46 @@ export default function RestaurantDigitalAdsView({
                 </div>
               )}
 
+              {/* Sending Session History (Notification Campaigns) */}
+              {detailsCampaign.channel === 'notification' && Array.isArray(detailsCampaign.sessions) && detailsCampaign.sessions.length > 0 && (
+                <div className={`rounded-2xl border overflow-hidden ${subSurface}`}>
+                  <div className={`px-4 py-3 border-b text-xs sm:text-sm font-extrabold ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                    Sending Session History
+                  </div>
+                  <table className="w-full text-left text-xs">
+                    <thead className={`${isDark ? 'text-slate-400' : 'text-slate-500'} border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                      <tr>
+                        <th className="px-4 py-2.5">Session</th>
+                        <th className="px-4 py-2.5">Scheduled Slot</th>
+                        <th className="px-4 py-2.5 text-right">Accepted</th>
+                        <th className="px-4 py-2.5 text-right">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200/70'}`}>
+                      {detailsCampaign.sessions.map((s, idx) => (
+                        <tr key={s.sessionId || idx}>
+                          <td className="px-4 py-2.5 font-semibold">Session {s.sessionNumber || idx + 1}</td>
+                          <td className="px-4 py-2.5">{formatSummaryDate(s.dateKey)} · {formatTime12h(s.time24)}</td>
+                          <td className="px-4 py-2.5 text-right font-bold tabular-nums">{Number(s.acceptedCount || 0).toLocaleString('en-US')}</td>
+                          <td className="px-4 py-2.5 text-right font-semibold">{s.status}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
               {/* Campaign Information */}
               <div className={`rounded-2xl border p-4 space-y-2 text-xs ${subSurface}`}>
                 <div className="text-xs sm:text-sm font-extrabold mb-1">Campaign Information</div>
+                {detailsCampaign.channel === 'notification' && (
+                  <div className="flex justify-between">
+                    <span className={mutedText}>Audience &amp; Package</span>
+                    <span className="font-bold">
+                      {detailsCampaign.audienceType === 'native' ? 'My Followers (Free)' : `Platform-wide · ${detailsCampaign.packageName || 'Paid'}`}
+                    </span>
+                  </div>
+                )}
                 <div className="flex justify-between">
                   <span className={mutedText}>Campaign period</span>
                   <span className="font-bold">{detailsCampaign.periodLabel}</span>
@@ -2085,15 +2742,25 @@ export default function RestaurantDigitalAdsView({
                   </span>
                 </div>
                 <div className="flex justify-between">
-                  <span className={mutedText}>Campaign fee</span>
+                  <span className={mutedText}>{detailsCampaign.channel === 'notification' ? 'Amount Spent' : 'Campaign fee'}</span>
                   <span className="font-bold tabular-nums">
-                    {detailsCampaign.currency}{Number(detailsCampaign.campaignFee || 0).toLocaleString('en-US')}
+                    {detailsCampaign.paymentStatus === 'free'
+                      ? 'Free (৳0)'
+                      : `${detailsCampaign.currency}${Number(detailsCampaign.channel === 'notification' ? (detailsCampaign.actualSpent ?? detailsCampaign.campaignFee ?? 0) : (detailsCampaign.campaignFee || 0)).toLocaleString('en-US')}`}
                     {' · '}
-                    <span className={detailsCampaign.paymentStatus === 'verified_paid' ? 'text-emerald-600' : mutedText}>
+                    <span className={detailsCampaign.paymentStatus === 'verified_paid' || detailsCampaign.paymentStatus === 'free' ? 'text-emerald-600' : mutedText}>
                       {detailsCampaign.paymentStatus === 'free' ? 'Free' : detailsCampaign.paymentStatus === 'verified_paid' ? 'Verified Paid' : 'Pending'}
                     </span>
                   </span>
                 </div>
+                {detailsCampaign.channel === 'notification' && Number(detailsCampaign.unusedBudgetReturned || 0) > 0 && (
+                  <div className="flex justify-between">
+                    <span className={mutedText}>Unused Budget Returned to Ads Balance</span>
+                    <span className="font-bold text-emerald-600 tabular-nums">
+                      {detailsCampaign.currency}{Number(detailsCampaign.unusedBudgetReturned).toLocaleString('en-US')}
+                    </span>
+                  </div>
+                )}
               </div>
 
               <div className="flex justify-end">
@@ -2142,11 +2809,35 @@ export default function RestaurantDigitalAdsView({
                 <span className="font-bold">{formatShortPeriod(detailsRequest.preferredStartDate, detailsRequest.preferredEndDate)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className={mutedText}>Estimated Budget</span>
+                <span className={mutedText}>{detailsRequest.channel === 'notification' && (detailsRequest.audienceType === 'native' || Number(detailsRequest.estimatedBudget || 0) === 0) ? 'Campaign Fee' : 'Estimated Budget'}</span>
                 <span className="font-extrabold text-[#EA580C]">
-                  {detailsRequest.currency}{Number(detailsRequest.estimatedBudget || 0).toLocaleString('en-US')}
+                  {detailsRequest.channel === 'notification' && (detailsRequest.audienceType === 'native' || Number(detailsRequest.estimatedBudget || 0) === 0)
+                    ? 'Free (৳0)'
+                    : `${detailsRequest.currency}${Number(detailsRequest.estimatedBudget || 0).toLocaleString('en-US')}`}
                 </span>
               </div>
+              {detailsRequest.channel === 'notification' && (
+                <>
+                  <div className="flex items-center justify-between">
+                    <span className={mutedText}>Audience &amp; Package</span>
+                    <span className="font-bold">
+                      {detailsRequest.audienceType === 'paid' ? `All Followers · ${detailsRequest.packageName || 'Paid'}` : 'My Followers (Free)'}
+                    </span>
+                  </div>
+                  {Array.isArray(detailsRequest.selectedSlots) && detailsRequest.selectedSlots.length > 0 && (
+                    <div>
+                      <div className={`mb-1 ${mutedText}`}>Reserved Sending Slots ({detailsRequest.selectedSlots.length})</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {detailsRequest.selectedSlots.map((sl, idx) => (
+                          <span key={idx} className={`px-2 py-1 rounded-lg border text-xs font-semibold ${subSurface}`}>
+                            {formatSummaryDate(sl.dateKey)} · {formatTime12h(sl.time24)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
               <div>
                 <div className={`mb-1 ${mutedText}`}>Selected Promotion Items</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -2174,6 +2865,29 @@ export default function RestaurantDigitalAdsView({
               )}
 
               <div className="pt-2 flex flex-wrap justify-end gap-2">
+                {detailsRequest.status === 'Draft' && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const req = detailsRequest;
+                      setDetailsRequest(null);
+                      openRequestModal(req.channel || 'more_offers', req);
+                    }}
+                    className="px-4 py-2 rounded-xl bg-[#F97316] hover:bg-[#EA580C] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer"
+                  >
+                    <Pencil className="w-3.5 h-3.5" />
+                    <span>Edit Draft</span>
+                  </button>
+                )}
+                {detailsRequest.status === 'Pending Approval' && (
+                  <button
+                    type="button"
+                    onClick={() => handleOwnerRespond(detailsRequest.id, 'cancel')}
+                    className="px-3.5 py-2 rounded-xl border border-rose-300 text-rose-600 text-xs font-bold cursor-pointer"
+                  >
+                    Cancel Request
+                  </button>
+                )}
                 {detailsRequest.status === 'Changes Requested' && (
                   <>
                     <button

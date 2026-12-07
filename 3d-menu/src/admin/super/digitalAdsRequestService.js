@@ -14,7 +14,11 @@ import {
   loadNotificationMarketingStore,
   enrichNotificationCampaigns,
   getNowInDhaka,
-  createOrUpdateNotificationCampaign
+  createOrUpdateNotificationCampaign,
+  getWeeklyNotificationUsage,
+  reserveNotificationSlots,
+  releaseNotificationSlots,
+  getDhakaWeekStart
 } from './notificationMarketingService';
 import {
   loadAdsPricingSettings,
@@ -28,6 +32,50 @@ const STORE_TTL_MS = 10000;
 let memReqStore = null;
 let memReqFetchedAt = 0;
 let reqMutationQueue = Promise.resolve();
+const autoApproveTimers = new Map();
+let isAutoApproveRunning = false;
+
+const AUTO_APPROVE_FREE_NATIVE_DELAY_MS = 20000;
+
+export const isFreeNativeNotificationRequest = (r) =>
+  Boolean(
+    r &&
+    r.channel === 'notification' &&
+    (r.audienceType === 'native' || (!r.audienceType && r.audienceTarget !== 'all')) &&
+    Number(r.estimatedBudget || 0) === 0
+  );
+
+const getAutoApproveDueMs = (r) => {
+  if (!r) return NaN;
+  if (r.autoApproveAt) return new Date(r.autoApproveAt).getTime();
+  const baseMs = new Date(r.submittedAt || r.createdAt || 0).getTime();
+  return Number.isNaN(baseMs) ? NaN : baseMs + AUTO_APPROVE_FREE_NATIVE_DELAY_MS;
+};
+
+const scheduleAutoApproveTimer = (requestId, delayMs = AUTO_APPROVE_FREE_NATIVE_DELAY_MS) => {
+  if (typeof window === 'undefined' || !requestId) return;
+  if (autoApproveTimers.has(requestId)) {
+    clearTimeout(autoApproveTimers.get(requestId));
+  }
+  const waitMs = Math.max(0, Number(delayMs || 0));
+  const timerId = setTimeout(async () => {
+    autoApproveTimers.delete(requestId);
+    await processDueAutoApproveFreeNotificationRequests();
+  }, waitMs);
+  autoApproveTimers.set(requestId, timerId);
+};
+
+const schedulePendingAutoApprovals = (requests = []) => {
+  const now = Date.now();
+  (requests || []).forEach(r => {
+    if (r?.status === 'Pending Approval' && isFreeNativeNotificationRequest(r)) {
+      const dueMs = getAutoApproveDueMs(r);
+      if (!Number.isNaN(dueMs) && dueMs > now) {
+        scheduleAutoApproveTimer(r.id, dueMs - now + 100);
+      }
+    }
+  });
+};
 
 const enqueueReqMutation = (taskFn) => {
   const next = reqMutationQueue.then(taskFn, taskFn);
@@ -143,7 +191,7 @@ export const addDaysToDateKey = (dateKey, daysToAdd) => {
   return new Date(ms + daysToAdd * 86400000).toISOString().slice(0, 10);
 };
 
-// 1. Restaurant Owner: Submit / Save Draft Ad Request
+// 1. Restaurant Owner: Submit / Save Draft Ad Request (V2 Notification Quota & Atomic Slot Reservation)
 export const submitAdRequest = async ({
   existingId = null,
   restaurantId,
@@ -158,10 +206,18 @@ export const submitAdRequest = async ({
   durationDays = 7,
   preferredSendTime = '18:00',
   audienceTarget = 'native',
+  audienceType = null, // 'native' | 'paid'
   dailyBudget = 500,
   pricingMode = 'custom',
   packageId = null,
   packageName = '',
+  packageVersion = 1,
+  sendingSessions = 1,
+  audienceLimitPerSession = 0,
+  maxNotifications = 0,
+  ratePerNotification = 0.5,
+  scheduledWeekStart = '',
+  selectedSlots = [],
   estimatedBudgetOverride = null,
   estimatedImpressions = null,
   notes = '',
@@ -176,6 +232,15 @@ export const submitAdRequest = async ({
     const cleanDuration = channel === 'notification' ? 1 : Math.max(1, Number(durationDays || 7));
     const endKey = channel === 'notification' ? startKey : addDaysToDateKey(startKey, cleanDuration - 1);
     const cleanDaily = Math.max(0, Number(dailyBudget || 0));
+
+    const existing = existingId
+      ? (store.requests || []).find(r => r.id === existingId && String(r.restaurantId) === String(restaurantId))
+      : null;
+
+    if (mode === 'submit' && existing && !['Draft', 'Changes Requested'].includes(existing.status)) {
+      throw new Error('This ad request has already been submitted.');
+    }
+
     if (mode === 'submit' && channel === 'more_offers' && pricingMode === 'custom') {
       const pricingData = await loadAdsPricingSettings(true);
       const resolvedPricing = resolvePricingForCurrency(pricingData, currency);
@@ -185,18 +250,79 @@ export const submitAdRequest = async ({
         throw new Error(`Minimum daily budget is ${sym}${minDaily.toLocaleString('en-US')}. Please enter at least ${sym}${minDaily.toLocaleString('en-US')} or select an ad package.`);
       }
     }
-    const estimatedBudget = (estimatedBudgetOverride !== null && estimatedBudgetOverride !== undefined)
-      ? Math.max(0, Number(estimatedBudgetOverride))
-      : (channel === 'notification' ? cleanDaily : cleanDaily * cleanDuration);
 
-    const existing = existingId
-      ? (store.requests || []).find(r => r.id === existingId && String(r.restaurantId) === String(restaurantId))
-      : null;
+    const effAudienceType = channel === 'notification'
+      ? (audienceType || (audienceTarget === 'all' ? 'paid' : 'native'))
+      : 'cross_restaurant';
+    const isNotifPaid = channel === 'notification' && effAudienceType === 'paid';
+    const effAudienceTarget = channel === 'notification'
+      ? (isNotifPaid ? 'all' : 'native')
+      : 'cross_restaurant';
+
+    const cleanWeekStart = channel === 'notification'
+      ? (scheduledWeekStart ? getDhakaWeekStart(scheduledWeekStart) : getDhakaWeekStart(startKey))
+      : '';
+
+    const normalizedSlots = (Array.isArray(selectedSlots) ? selectedSlots : []).map(s => {
+      if (typeof s === 'string') {
+        const [dk, t24] = s.split('_');
+        return { slotId: s, dateKey: dk || '', time24: t24 || '' };
+      }
+      return {
+        slotId: s.slotId || `${s.dateKey}_${s.time24}`,
+        dateKey: s.dateKey,
+        time24: s.time24
+      };
+    });
+
+    const cleanSessionsCount = channel === 'notification'
+      ? (isNotifPaid ? Math.max(1, Number(sendingSessions || normalizedSlots.length || 1)) : 1)
+      : 1;
 
     const year = todayKey.slice(0, 4);
     const nextNum = (store.requests || []).length + 1;
     const reqId = existing?.id || `REQ-${year}-${String(nextNum).padStart(3, '0')}`;
     const nextStatus = mode === 'draft' ? 'Draft' : 'Pending Approval';
+
+    // V2 Notification Request Quota & Atomic Slot Reservation (ONLY on submit, never on draft)
+    if (mode === 'submit' && channel === 'notification') {
+      const otherRequests = (store.requests || []).filter(r => r.id !== reqId);
+      const usage = await getWeeklyNotificationUsage(restaurantId, cleanWeekStart, otherRequests, true);
+
+      if (!isNotifPaid) {
+        if (usage.free.available < 1) {
+          throw new Error('Weekly free sending limit reached for this week. Select All Followers (Paid) or schedule for next week.');
+        }
+        const freeDailyLimit = Number(usage.free.dailyLimit ?? 1);
+        const usedOnDate = Number(usage.free.usedByDate?.[startKey] || 0);
+        if (freeDailyLimit > 0 && usedOnDate >= freeDailyLimit) {
+          throw new Error(`Daily free sending limit (${freeDailyLimit} session/day) already used for ${startKey}. Please choose another day.`);
+        }
+      } else {
+        if (!packageId) {
+          throw new Error('Please select a Notification Package.');
+        }
+        if (usage.paid.available < cleanSessionsCount) {
+          throw new Error(`Weekly paid sending limit exceeded (${usage.paid.available} sessions left, ${cleanSessionsCount} required).`);
+        }
+        if (normalizedSlots.length !== cleanSessionsCount) {
+          throw new Error(`Please select ${cleanSessionsCount} available sending ${cleanSessionsCount === 1 ? 'slot' : 'slots'}.`);
+        }
+        await reserveNotificationSlots({
+          weekStart: cleanWeekStart,
+          slotIds: normalizedSlots.map(s => s.slotId),
+          restaurantId,
+          requestId: reqId,
+          status: 'Reserved'
+        });
+      }
+    }
+
+    const estimatedBudget = channel === 'notification'
+      ? (isNotifPaid ? Math.max(0, Number(estimatedBudgetOverride ?? 0)) : 0)
+      : ((estimatedBudgetOverride !== null && estimatedBudgetOverride !== undefined)
+        ? Math.max(0, Number(estimatedBudgetOverride))
+        : cleanDaily * cleanDuration);
 
     const sanitizedOffers = (selectedOffers || []).map(off => ({
       id: String(off.id),
@@ -210,6 +336,7 @@ export const submitAdRequest = async ({
       subtitle: off.subtitle || ''
     }));
 
+    const firstSlot = normalizedSlots[0] || null;
     const record = {
       id: reqId,
       restaurantId: String(restaurantId),
@@ -220,16 +347,30 @@ export const submitAdRequest = async ({
       channel,
       campaignName: (campaignName || `${restaurantName || 'Restaurant'} Promo`).trim(),
       selectedOffers: sanitizedOffers,
-      preferredStartDate: startKey,
-      preferredEndDate: endKey,
+      preferredStartDate: isNotifPaid && firstSlot?.dateKey ? firstSlot.dateKey : startKey,
+      preferredEndDate: isNotifPaid && normalizedSlots.length > 0
+        ? normalizedSlots[normalizedSlots.length - 1].dateKey
+        : endKey,
       durationDays: cleanDuration,
-      preferredSendTime: channel === 'notification' ? (preferredSendTime || '18:00') : '',
-      audienceTarget: channel === 'notification' ? (audienceTarget || 'native') : 'cross_restaurant',
-      dailyBudget: cleanDaily,
+      preferredSendTime: channel === 'notification'
+        ? (isNotifPaid && firstSlot?.time24 ? firstSlot.time24 : (preferredSendTime || '18:00'))
+        : '',
+      audienceTarget: effAudienceTarget,
+      audienceType: effAudienceType,
+      dailyBudget: channel === 'notification' ? 0 : cleanDaily,
       estimatedBudget,
-      pricingMode: pricingMode || 'custom',
-      packageId: packageId || null,
-      packageName: packageName || '',
+      pricingMode: channel === 'notification' ? (isNotifPaid ? 'package' : 'free') : (pricingMode || 'custom'),
+      packageId: channel === 'notification' ? (isNotifPaid ? packageId : null) : (packageId || null),
+      packageName: channel === 'notification' ? (isNotifPaid ? packageName : 'Free') : (packageName || ''),
+      packageVersion: channel === 'notification' && isNotifPaid ? Number(packageVersion || 1) : null,
+      sendingSessions: cleanSessionsCount,
+      audienceLimitPerSession: isNotifPaid ? Number(audienceLimitPerSession || 0) : null,
+      maxNotifications: channel === 'notification'
+        ? (isNotifPaid ? Number(maxNotifications || cleanSessionsCount * Number(audienceLimitPerSession || 0)) : null)
+        : null,
+      ratePerNotification: isNotifPaid ? Number(ratePerNotification ?? 0.5) : 0,
+      scheduledWeekStart: cleanWeekStart,
+      selectedSlots: isNotifPaid ? normalizedSlots : [],
       estimatedImpressions: estimatedImpressions !== null && estimatedImpressions !== undefined ? Number(estimatedImpressions) : null,
       notes: (notes || '').trim(),
       status: nextStatus,
@@ -237,7 +378,10 @@ export const submitAdRequest = async ({
       rejectionReason: '',
       proposedChanges: null,
       approvedCampaignId: existing?.approvedCampaignId || null,
-      paymentStatus: existing?.paymentStatus || 'unpaid',
+      paymentStatus: isNotifPaid ? (existing?.paymentStatus || 'unpaid') : (channel === 'notification' ? 'free' : (existing?.paymentStatus || 'unpaid')),
+      autoApproveAt: (mode === 'submit' && channel === 'notification' && !isNotifPaid)
+        ? new Date(Date.now() + AUTO_APPROVE_FREE_NATIVE_DELAY_MS).toISOString()
+        : null,
       submittedAt: mode === 'draft' ? (existing?.submittedAt || null) : nowIso,
       createdAt: existing?.createdAt || nowIso,
       updatedAt: nowIso
@@ -262,6 +406,10 @@ export const submitAdRequest = async ({
         ...(store.activityLogs || [])
       ]
     });
+
+    if (record.autoApproveAt) {
+      scheduleAutoApproveTimer(record.id, AUTO_APPROVE_FREE_NATIVE_DELAY_MS);
+    }
 
     return record;
   });
@@ -300,6 +448,9 @@ export const restaurantRespondToAdRequest = async (requestId, restaurantId, acti
     });
 
     if (updated) {
+      if (action === 'cancel' && updated.channel === 'notification') {
+        await releaseNotificationSlots({ requestId });
+      }
       await saveAdRequestsStore({
         ...store,
         requests: nextRequests,
@@ -320,9 +471,58 @@ export const restaurantRespondToAdRequest = async (requestId, restaurantId, acti
   });
 };
 
-// 3. Super Admin: Load All Ad Requests
+// 3. Super Admin: Load All Ad Requests (also processes due 10s Free Native auto-approvals)
+export const processDueAutoApproveFreeNotificationRequests = async () => {
+  if (isAutoApproveRunning) return [];
+  isAutoApproveRunning = true;
+  const approvedIds = [];
+  try {
+    const store = await loadAdRequestsStore(true);
+    const now = Date.now();
+    const dueRequests = (store.requests || []).filter(r => {
+      if (r?.status !== 'Pending Approval') return false;
+      if (!isFreeNativeNotificationRequest(r)) return false;
+      const dueMs = getAutoApproveDueMs(r);
+      return !Number.isNaN(dueMs) && now >= dueMs;
+    });
+
+    for (const r of dueRequests) {
+      try {
+        await approveAdRequest({
+          requestId: r.id,
+          deliveryType: 'schedule',
+          scheduledDate: r.preferredStartDate,
+          scheduledTime: r.preferredSendTime || '18:00',
+          audienceTarget: 'native',
+          campaignFee: 0,
+          paymentStatus: 'free',
+          paymentMethod: 'Free',
+          adminNotes: 'Auto-approved after 20s (My Followers Free)'
+        });
+        approvedIds.push(r.id);
+      } catch (err) {
+        console.warn(`Auto-approve failed for ${r.id}:`, err);
+      }
+    }
+  } finally {
+    isAutoApproveRunning = false;
+  }
+  return approvedIds;
+};
+
 export const getAllAdRequests = async (forceRefresh = false) => {
-  const store = await loadAdRequestsStore(forceRefresh);
+  let store = await loadAdRequestsStore(forceRefresh);
+  const now = Date.now();
+  const hasDue = (store.requests || []).some(
+    r => r?.status === 'Pending Approval' && isFreeNativeNotificationRequest(r) && now >= getAutoApproveDueMs(r)
+  );
+  if (hasDue) {
+    const ran = await processDueAutoApproveFreeNotificationRequests();
+    if (ran.length > 0) {
+      store = await loadAdRequestsStore(true);
+    }
+  }
+  schedulePendingAutoApprovals(store.requests || []);
   return {
     requests: [...(store.requests || [])].sort((a, b) => new Date(b.updatedAt || b.createdAt || 0) - new Date(a.updatedAt || a.createdAt || 0)),
     activityLogs: store.activityLogs || []
@@ -412,6 +612,9 @@ export const rejectAdRequest = async (requestId, rejectionReason = '') => {
     });
 
     if (updated) {
+      if (updated.channel === 'notification') {
+        await releaseNotificationSlots({ requestId });
+      }
       await saveAdRequestsStore({
         ...store,
         requests: nextRequests,
@@ -538,10 +741,15 @@ export const approveAdRequest = async ({
   } else if (req.channel === 'notification') {
     const primaryOffer = (req.selectedOffers || [])[0] || null;
     const { dateKey: dhakaToday } = getNowInDhaka();
+    const isNativeReq = (req.audienceType === 'native' || (!req.audienceType && req.audienceTarget !== 'all')) && isFree;
+    const isPaidNotif = !isNativeReq && (req.audienceType === 'paid' || req.audienceTarget === 'all' || !isFree);
     const targetDate = scheduledDate || req.preferredStartDate || dhakaToday;
-    const effDelivery = deliveryType === 'now'
-      ? 'now'
-      : (targetDate > dhakaToday ? 'schedule' : (deliveryType || 'schedule'));
+    const reqSessions = isPaidNotif ? Math.max(1, Number(req.sendingSessions || req.selectedSlots?.length || 1)) : 1;
+    const effDelivery = isPaidNotif && reqSessions > 1
+      ? 'schedule'
+      : (deliveryType === 'now'
+        ? 'now'
+        : (targetDate > dhakaToday ? 'schedule' : (deliveryType || 'schedule')));
 
     createdCampaign = await createOrUpdateNotificationCampaign({
       restaurantId: req.restaurantId,
@@ -552,19 +760,29 @@ export const approveAdRequest = async ({
       campaignName: req.campaignName,
       offerId: primaryOffer?.id || '',
       offerSnapshot: primaryOffer,
-      audienceTarget: audienceTarget || req.audienceTarget || 'native',
+      audienceType: isPaidNotif ? 'paid' : 'native',
+      audienceTarget: isPaidNotif ? 'all' : 'native',
+      packageId: isPaidNotif ? req.packageId : null,
+      packageName: isPaidNotif ? req.packageName : 'Free Native',
+      packageVersion: isPaidNotif ? (req.packageVersion || 1) : 1,
+      sendingSessionsLimit: reqSessions,
+      audienceLimitPerSession: isPaidNotif ? Number(req.audienceLimitPerSession || 0) : 0,
+      ratePerNotification: isPaidNotif ? Number(req.ratePerNotification ?? 0.5) : 0,
+      scheduledWeekStart: req.scheduledWeekStart || getDhakaWeekStart(targetDate),
+      selectedSlots: isPaidNotif ? (req.selectedSlots || []) : [],
       deliveryType: effDelivery,
       scheduledDate: targetDate,
       scheduledTime: scheduledTime || req.preferredSendTime || '18:00',
       frequencyLimit: 1,
-      billingType: isFree ? 'free' : 'paid',
-      campaignFee: effectiveFee,
-      paymentStatus: isFree ? 'not_required' : 'verified_paid',
-      paymentMethod: isFree ? 'Free' : (paymentMethod || 'Manual'),
+      billingType: isPaidNotif ? 'paid' : 'free',
+      campaignFee: isPaidNotif ? effectiveFee : 0,
+      paymentStatus: isPaidNotif ? 'verified_paid' : 'not_required',
+      paymentMethod: isPaidNotif ? (paymentMethod || 'Manual') : 'Free',
       transactionRef: transactionRef || `REQ-${req.id}`,
       paymentNotes: adminNotes || `Approved from Restaurant Ad Request ${req.id}`,
       campaignSource: 'restaurant_request',
       requestId: req.id,
+      actorRole: 'super_admin',
       actionType: 'launch'
     });
   }
@@ -636,11 +854,32 @@ export const getRestaurantDigitalAdsOverview = async (restaurantId, forceRefresh
     };
   }
 
-  const [reqStore, dmStore, notifStore] = await Promise.all([
+  let [reqStore, dmStore, notifStore] = await Promise.all([
     loadAdRequestsStore(forceRefresh),
     loadDigitalMarketingStore(forceRefresh),
     loadNotificationMarketingStore(forceRefresh)
   ]);
+
+  const nowMs = Date.now();
+  const hasDueAutoApprove = (reqStore.requests || []).some(
+    r =>
+      String(r.restaurantId) === String(restaurantId) &&
+      r?.status === 'Pending Approval' &&
+      isFreeNativeNotificationRequest(r) &&
+      nowMs >= getAutoApproveDueMs(r)
+  );
+  if (hasDueAutoApprove) {
+    const ran = await processDueAutoApproveFreeNotificationRequests();
+    if (ran.length > 0) {
+      [reqStore, notifStore] = await Promise.all([
+        loadAdRequestsStore(true),
+        loadNotificationMarketingStore(true)
+      ]);
+    }
+  }
+  schedulePendingAutoApprovals(
+    (reqStore.requests || []).filter(r => String(r.restaurantId) === String(restaurantId))
+  );
 
   const restoKey = String(restaurantId);
   const todayKey = getDateKeyInTimezone(DEFAULT_TIMEZONE);
@@ -776,6 +1015,10 @@ export const getRestaurantDigitalAdsOverview = async (restaurantId, forceRefresh
       channel: 'notification',
       channelLabel: 'Notification',
       campaignName: c.campaignName || c.offerSnapshot?.title || 'Notification Ad',
+      audienceType: c.audienceType || (c.billingType === 'free' ? 'native' : 'paid'),
+      packageName: c.packageName || (c.billingType === 'free' ? 'Free Native' : 'Package'),
+      sendingSessionsLimit: c.sendingSessionsLimit || (c.sessions?.length || 1),
+      sessions: Array.isArray(c.sessions) ? c.sessions : [],
       status: c.status,
       periodLabel: formatShortPeriod(c.scheduledDate, c.scheduledDate),
       startDate: c.scheduledDate,
@@ -785,8 +1028,11 @@ export const getRestaurantDigitalAdsOverview = async (restaurantId, forceRefresh
       offerViews,
       clicks,
       ctr: isScheduled ? null : c.ctr,
-      ctrLabel: c.ctrType || 'Sent-based CTR',
-      campaignFee: Number(c.campaignFee || 0),
+      ctrLabel: 'Sent-based CTR',
+      campaignFee: Number(c.maxBudget ?? c.campaignFee ?? 0),
+      maxBudget: Number(c.maxBudget ?? c.campaignFee ?? 0),
+      actualSpent: Number(c.actualSpent ?? 0),
+      unusedBudgetReturned: Number(c.unusedBudgetReturned ?? 0),
       currency: c.restaurantCurrency || '৳',
       paymentStatus: c.billingType === 'free' ? 'free' : (c.paymentStatus || 'unpaid'),
       campaignSource: c.campaignSource || 'admin_direct',

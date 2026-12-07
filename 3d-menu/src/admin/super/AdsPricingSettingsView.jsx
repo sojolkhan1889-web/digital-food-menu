@@ -22,6 +22,7 @@ import {
 import { supabase } from '../../lib/supabaseClient';
 import {
   ADS_CURRENCY_OPTIONS,
+  computeNotificationPackagePricing,
   createDefaultAdsPricingSettings,
   loadAdsPricingSettings,
   resolvePricingForCurrency,
@@ -29,6 +30,9 @@ import {
   saveAdPackage,
   toggleAdPackageStatus,
   deleteAdPackage,
+  saveNotificationPackage,
+  toggleNotificationPackageStatus,
+  deleteNotificationPackage,
   resetCurrencyOverride
 } from './adsPricingService';
 
@@ -53,7 +57,10 @@ export default function AdsPricingSettingsView({
   const [ratesForm, setRatesForm] = useState(createDefaultAdsPricingSettings().rates);
   const [savingRates, setSavingRates] = useState(false);
 
-  // Package Builder form state
+  // Package Builder channel selector ('more_offers' | 'notification')
+  const [pkgChannel, setPkgChannel] = useState('more_offers');
+
+  // More Offers Package Builder form state
   const [editingPkgId, setEditingPkgId] = useState('pkg_basic');
   const [pkgForm, setPkgForm] = useState({
     id: 'pkg_basic',
@@ -65,6 +72,19 @@ export default function AdsPricingSettingsView({
   });
   const [savingPkg, setSavingPkg] = useState(false);
   const [openMenuPkgId, setOpenMenuPkgId] = useState(null);
+
+  // Notification Package Builder form state
+  const activeNotifPackages = resolvedView.notificationPackages || [];
+  const [editingNotifPkgId, setEditingNotifPkgId] = useState('npkg_basic');
+  const [notifPkgForm, setNotifPkgForm] = useState({
+    id: 'npkg_basic',
+    name: 'Basic',
+    sendingSessions: '2',
+    audienceLimitPerSession: '250',
+    active: true
+  });
+  const [savingNotifPkg, setSavingNotifPkg] = useState(false);
+  const [openNotifMenuId, setOpenNotifMenuId] = useState(null);
 
   const syncFromStore = async (forceRefresh = false, currencyOverrideCode = null) => {
     try {
@@ -87,6 +107,18 @@ export default function AdsPricingSettingsView({
           durationDays: String(target.durationDays),
           impressionsLimit: String(target.impressionsLimit),
           active: target.active !== false
+        });
+      }
+
+      const notifTarget = (view.notificationPackages || []).find(p => p.id === editingNotifPkgId) || view.notificationPackages?.[0];
+      if (notifTarget && editingNotifPkgId !== null) {
+        setEditingNotifPkgId(notifTarget.id);
+        setNotifPkgForm({
+          id: notifTarget.id,
+          name: notifTarget.name,
+          sendingSessions: String(notifTarget.sendingSessions),
+          audienceLimitPerSession: String(notifTarget.audienceLimitPerSession),
+          active: notifTarget.active !== false
         });
       }
     } finally {
@@ -238,6 +270,99 @@ export default function AdsPricingSettingsView({
       setSavingPkg(false);
     }
   };
+
+  const handleSelectNotifPackage = (pkg) => {
+    setOpenNotifMenuId(null);
+    setEditingNotifPkgId(pkg.id);
+    setNotifPkgForm({
+      id: pkg.id,
+      name: pkg.name,
+      sendingSessions: String(pkg.sendingSessions || 1),
+      audienceLimitPerSession: String(pkg.audienceLimitPerSession || 100),
+      active: pkg.active !== false
+    });
+  };
+
+  const handleAddNewNotifPackage = () => {
+    setOpenNotifMenuId(null);
+    setEditingNotifPkgId(null);
+    setNotifPkgForm({
+      id: '',
+      name: '',
+      sendingSessions: '2',
+      audienceLimitPerSession: '250',
+      active: true
+    });
+  };
+
+  const handleResetNotifPackageForm = () => {
+    if (editingNotifPkgId) {
+      const orig = activeNotifPackages.find(p => p.id === editingNotifPkgId);
+      if (orig) {
+        handleSelectNotifPackage(orig);
+        return;
+      }
+    }
+    handleAddNewNotifPackage();
+  };
+
+  const handleSaveNotifPackage = async (e) => {
+    e.preventDefault();
+    if (!notifPkgForm.name.trim()) {
+      onShowToast && onShowToast('Please enter a Notification Package Name.', 'warning');
+      return;
+    }
+    setSavingNotifPkg(true);
+    try {
+      const res = await saveNotificationPackage({
+        id: editingNotifPkgId || undefined,
+        name: notifPkgForm.name.trim(),
+        sendingSessions: Number(notifPkgForm.sendingSessions || 1),
+        audienceLimitPerSession: Number(notifPkgForm.audienceLimitPerSession || 100),
+        active: notifPkgForm.active
+      }, selectedCurrencyCode);
+      if (res?.settings) {
+        setSettings(res.settings);
+        const view = resolvePricingForCurrency(res.settings, selectedCurrencyCode);
+        const latest = editingNotifPkgId
+          ? view.notificationPackages.find(p => p.id === editingNotifPkgId)
+          : view.notificationPackages[view.notificationPackages.length - 1];
+        if (latest) handleSelectNotifPackage(latest);
+      }
+      onShowToast && onShowToast(editingNotifPkgId ? `Notification package (${activeCurrencyMeta.code}) updated!` : 'New notification package created!');
+    } finally {
+      setSavingNotifPkg(false);
+    }
+  };
+
+  const handleToggleNotifPkg = async (pkgId) => {
+    setOpenNotifMenuId(null);
+    const res = await toggleNotificationPackageStatus(pkgId, selectedCurrencyCode);
+    if (res?.settings) setSettings(res.settings);
+    onShowToast && onShowToast('Notification package status updated.');
+  };
+
+  const handleDeleteNotifPkg = async (pkg) => {
+    setOpenNotifMenuId(null);
+    if (activeNotifPackages.length <= 1) {
+      onShowToast && onShowToast('At least one notification package must remain.', 'warning');
+      return;
+    }
+    const res = await deleteNotificationPackage(pkg.id, selectedCurrencyCode);
+    if (res?.settings) {
+      setSettings(res.settings);
+      const view = resolvePricingForCurrency(res.settings, selectedCurrencyCode);
+      if (editingNotifPkgId === pkg.id && view.notificationPackages[0]) {
+        handleSelectNotifPackage(view.notificationPackages[0]);
+      }
+    }
+    onShowToast && onShowToast(`Removed "${pkg.name}".`);
+  };
+
+  const liveNotifCalc = useMemo(() => computeNotificationPackagePricing({
+    sendingSessions: notifPkgForm.sendingSessions,
+    audienceLimitPerSession: notifPkgForm.audienceLimitPerSession
+  }, resolvedView.rates?.notificationRate ?? 0.5), [notifPkgForm.sendingSessions, notifPkgForm.audienceLimitPerSession, resolvedView.rates]);
 
   const handleTogglePkg = async (pkgId) => {
     setOpenMenuPkgId(null);
@@ -406,7 +531,7 @@ export default function AdsPricingSettingsView({
           }`}
         >
           <Layers className="w-4 h-4" />
-          <span>Packages ({activePackages.length})</span>
+          <span>Packages ({pkgChannel === 'notification' ? activeNotifPackages.length : activePackages.length})</span>
         </button>
       </div>
 
@@ -487,20 +612,33 @@ export default function AdsPricingSettingsView({
               </div>
               <div>
                 <h3 className="text-sm sm:text-base font-extrabold text-slate-900">Package Building System</h3>
-                <p className="text-xs text-slate-500">Create and manage standard advertising packages for restaurant campaigns.</p>
+                <p className="text-xs text-slate-500">Create and manage standard advertising packages by marketing channel.</p>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={handleAddNewPackage}
-              className="px-3.5 py-2 rounded-[8px] bg-[#f76b00] hover:bg-[#e05e00] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Add New Package</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                aria-label="Marketing Channel"
+                value={pkgChannel}
+                onChange={e => setPkgChannel(e.target.value)}
+                className="px-3 py-2 rounded-[8px] border border-slate-200 bg-white text-xs font-bold text-slate-800 focus:outline-none focus:border-[#f76b00] cursor-pointer"
+              >
+                <option value="more_offers">More Offers Marketing</option>
+                <option value="notification">Notification Marketing</option>
+              </select>
+
+              <button
+                type="button"
+                onClick={pkgChannel === 'notification' ? handleAddNewNotifPackage : handleAddNewPackage}
+                className="px-3.5 py-2 rounded-[8px] bg-[#f76b00] hover:bg-[#e05e00] text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-2xs"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>Add New Package</span>
+              </button>
+            </div>
           </div>
 
+          {pkgChannel === 'more_offers' ? (
           <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
             {/* Existing Packages List */}
             <div className="lg:col-span-7 space-y-2.5">
@@ -710,6 +848,252 @@ export default function AdsPricingSettingsView({
               </div>
             </form>
           </div>
+          ) : (
+          <div className="p-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Existing Notification Packages List */}
+            <div className="lg:col-span-7 space-y-2.5">
+              <div className="text-xs font-bold text-slate-800 mb-1">
+                Notification Packages ({activeNotifPackages.length})
+              </div>
+
+              {activeNotifPackages.map(pkg => {
+                const isSelected = editingNotifPkgId === pkg.id;
+                return (
+                  <div
+                    key={pkg.id}
+                    onClick={() => handleSelectNotifPackage(pkg)}
+                    className={`relative rounded-[11px] border p-3.5 cursor-pointer transition-all ${
+                      isSelected
+                        ? 'border-[1.5px] border-[#f76b00] bg-[#fffaf5] shadow-2xs'
+                        : 'border-slate-200 hover:border-orange-300 bg-white'
+                    }`}
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="flex items-start gap-3">
+                        <div className="w-9 h-9 rounded-[9px] bg-[#fff0e2] flex items-center justify-center text-[#f76b00] shrink-0 mt-0.5">
+                          <Bell className="w-4 h-4" />
+                        </div>
+                        <div>
+                          <div className="flex items-center gap-2">
+                            <span className="text-xs sm:text-sm font-bold text-slate-900">{pkg.name}</span>
+                            <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-slate-100 text-slate-500">v{pkg.version || 1}</span>
+                          </div>
+                          <div className="text-base sm:text-lg font-black text-[#e65c00] tabular-nums leading-tight mt-0.5">
+                            {activeCurrencyMeta.symbol}{Number(pkg.maxBudget ?? pkg.price ?? 0).toLocaleString('en-US')}
+                            <span className="text-[11px] font-semibold text-slate-500 ml-1.5">Maximum budget</span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5">
+                        <span className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold border ${
+                          pkg.active !== false
+                            ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                            : 'bg-slate-100 text-slate-500 border-slate-200'
+                        }`}>
+                          <span className={`w-1.5 h-1.5 rounded-full ${pkg.active !== false ? 'bg-emerald-500' : 'bg-slate-400'}`} />
+                          {pkg.active !== false ? 'Active' : 'Inactive'}
+                        </span>
+
+                        <div className="relative" onClick={e => e.stopPropagation()}>
+                          <button
+                            type="button"
+                            onClick={() => setOpenNotifMenuId(prev => (prev === pkg.id ? null : pkg.id))}
+                            className="p-1 rounded-md text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                            aria-label="Notification package actions"
+                          >
+                            <MoreVertical className="w-4 h-4" />
+                          </button>
+
+                          {openNotifMenuId === pkg.id && (
+                            <div className="absolute right-0 top-7 z-30 w-36 rounded-lg border border-slate-200 bg-white shadow-lg py-1 text-xs">
+                              <button
+                                type="button"
+                                onClick={() => handleSelectNotifPackage(pkg)}
+                                className="w-full px-3 py-1.5 text-left hover:bg-slate-50 flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"
+                              >
+                                <Pencil className="w-3.5 h-3.5" /> Edit
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleToggleNotifPkg(pkg.id)}
+                                className="w-full px-3 py-1.5 text-left hover:bg-slate-50 flex items-center gap-2 font-semibold text-slate-700 cursor-pointer"
+                              >
+                                <CheckCircle2 className="w-3.5 h-3.5" /> {pkg.active !== false ? 'Deactivate' : 'Activate'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteNotifPkg(pkg)}
+                                className="w-full px-3 py-1.5 text-left hover:bg-rose-50 flex items-center gap-2 font-semibold text-rose-600 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" /> Delete
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="mt-2.5 pt-2 border-t border-slate-100 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-500">
+                      <span className="inline-flex items-center gap-1">
+                        <CalendarDays className="w-3.5 h-3.5 text-[#f76b00]" />
+                        7 days validity
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Bell className="w-3.5 h-3.5 text-[#f76b00]" />
+                        {pkg.sendingSessions} {pkg.sendingSessions === 1 ? 'sending session' : 'sending sessions'} / week
+                      </span>
+                      <span className="inline-flex items-center gap-1">
+                        <Eye className="w-3.5 h-3.5 text-[#f76b00]" />
+                        Up to {Number(pkg.audienceLimitPerSession || 0).toLocaleString('en-US')} / send ({Number(pkg.maxNotifications || 0).toLocaleString('en-US')} max)
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Create / Edit Notification Package Form */}
+            <form
+              onSubmit={handleSaveNotifPackage}
+              className="lg:col-span-5 rounded-[12px] border border-slate-200 bg-slate-50/50 p-4 space-y-3.5"
+            >
+              <div className="text-xs sm:text-sm font-extrabold text-slate-900">
+                {editingNotifPkgId ? 'Edit Notification Package' : 'Create Notification Package'}
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Marketing Channel
+                </label>
+                <input
+                  type="text"
+                  readOnly
+                  value="Notification Marketing"
+                  className="w-full px-3 py-2 rounded-[8px] border border-slate-200 bg-slate-100 text-xs font-bold text-slate-600"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1">
+                  Package Name <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={notifPkgForm.name}
+                  onChange={e => setNotifPkgForm(p => ({ ...p, name: e.target.value }))}
+                  placeholder="e.g. Basic Package"
+                  className="w-full px-3 py-2 rounded-[8px] border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-900 focus:outline-none focus:border-[#f76b00]"
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Validity</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value="7 Days"
+                    className="w-full px-2.5 py-2 rounded-[8px] border border-slate-200 bg-slate-100 text-xs sm:text-sm font-bold text-slate-600"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Sending Sessions / Week <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    value={notifPkgForm.sendingSessions}
+                    onChange={e => setNotifPkgForm(p => ({ ...p, sendingSessions: e.target.value }))}
+                    className="w-full px-2.5 py-2 rounded-[8px] border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-[#f76b00] tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">
+                    Max Customers / Send <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    required
+                    value={notifPkgForm.audienceLimitPerSession}
+                    onChange={e => setNotifPkgForm(p => ({ ...p, audienceLimitPerSession: e.target.value }))}
+                    className="w-full px-2.5 py-2 rounded-[8px] border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-900 focus:outline-none focus:border-[#f76b00] tabular-nums"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 mb-1">Rate per Notification</label>
+                  <input
+                    type="text"
+                    readOnly
+                    value={`${activeCurrencyMeta.symbol}${Number(resolvedView.rates?.notificationRate ?? 0.5).toFixed(2)}`}
+                    className="w-full px-2.5 py-2 rounded-[8px] border border-slate-200 bg-slate-100 text-xs sm:text-sm font-bold text-slate-600 tabular-nums"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-[10px] border border-orange-200/80 bg-[#fff5eb] p-3 grid grid-cols-2 gap-3">
+                <div>
+                  <div className="text-[11px] font-semibold text-slate-600">Maximum Notifications</div>
+                  <div className="text-base font-black text-slate-900 tabular-nums">
+                    {liveNotifCalc.maxNotifications.toLocaleString('en-US')}
+                  </div>
+                </div>
+                <div>
+                  <div className="text-[11px] font-semibold text-slate-600">Package Budget</div>
+                  <div className="text-base font-black text-[#e65c00] tabular-nums">
+                    {activeCurrencyMeta.symbol}{liveNotifCalc.maxBudget.toLocaleString('en-US')}
+                  </div>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 mb-1.5">Package Status</label>
+                <button
+                  type="button"
+                  onClick={() => setNotifPkgForm(p => ({ ...p, active: !p.active }))}
+                  className="inline-flex items-center gap-2.5 cursor-pointer"
+                >
+                  <span className={`w-10 h-5 rounded-full p-0.5 transition-colors flex items-center ${
+                    notifPkgForm.active ? 'bg-[#f76b00] justify-end' : 'bg-slate-300 justify-start'
+                  }`}>
+                    <span className="w-4 h-4 rounded-full bg-white shadow-xs" />
+                  </span>
+                  <span className="text-xs font-bold text-slate-700">
+                    {notifPkgForm.active ? 'Active' : 'Inactive'}
+                  </span>
+                </button>
+              </div>
+
+              <div className="pt-2 flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={handleResetNotifPackageForm}
+                  className="px-3 py-2 rounded-[8px] border border-slate-200 bg-white hover:bg-slate-50 text-xs font-bold text-slate-700 inline-flex items-center gap-1.5 cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Cancel</span>
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingNotifPkg}
+                  className="px-3.5 py-2 rounded-[8px] bg-[#f76b00] hover:bg-[#e05e00] disabled:opacity-55 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingNotifPkg ? 'Saving...' : 'Save Package'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+          )}
         </div>
       </div>
 

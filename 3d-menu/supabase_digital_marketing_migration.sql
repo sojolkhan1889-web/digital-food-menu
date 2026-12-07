@@ -325,3 +325,142 @@ CREATE TABLE IF NOT EXISTS public.notification_preferences (
   promotional_opt_in BOOLEAN NOT NULL DEFAULT TRUE,
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- ============================================================================
+-- PHASE 02 V2: NOTIFICATION MARKETING V2 ADDITIVE SCHEMA (2026-12-07)
+-- ============================================================================
+
+CREATE TABLE IF NOT EXISTS public.notification_settings (
+  id TEXT PRIMARY KEY DEFAULT 'global_default',
+  free_weekly_limit INTEGER NOT NULL DEFAULT 5 CHECK (free_weekly_limit >= 0),
+  paid_weekly_limit INTEGER NOT NULL DEFAULT 5 CHECK (paid_weekly_limit >= 0),
+  daily_paid_slots INTEGER NOT NULL DEFAULT 2 CHECK (daily_paid_slots >= 0),
+  slot_times_json JSONB NOT NULL DEFAULT '["12:00","18:00"]'::jsonb,
+  daily_limit_per_restaurant_per_customer INTEGER NOT NULL DEFAULT 2 CHECK (daily_limit_per_restaurant_per_customer >= 0),
+  platform_daily_customer_limit INTEGER NOT NULL DEFAULT 2 CHECK (platform_daily_customer_limit >= 0),
+  weekly_reset_day TEXT NOT NULL DEFAULT 'Saturday',
+  timezone TEXT NOT NULL DEFAULT 'Asia/Dhaka',
+  reservation_hold_hours INTEGER NOT NULL DEFAULT 24,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.restaurant_notification_limits (
+  restaurant_id TEXT PRIMARY KEY,
+  custom_paid_weekly_limit INTEGER NOT NULL CHECK (custom_paid_weekly_limit >= 0),
+  override_reason TEXT NOT NULL,
+  updated_by TEXT NOT NULL DEFAULT 'Super Admin',
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.marketing_packages (
+  id TEXT PRIMARY KEY,
+  channel TEXT NOT NULL DEFAULT 'notification', -- 'more_offers' | 'notification'
+  name TEXT NOT NULL,
+  validity_days INTEGER NOT NULL DEFAULT 7,
+  sending_sessions INTEGER NOT NULL DEFAULT 1,
+  audience_limit_per_session INTEGER NOT NULL DEFAULT 100,
+  rate_per_notification_minor INTEGER NOT NULL DEFAULT 50,
+  current_version INTEGER NOT NULL DEFAULT 1,
+  is_active BOOLEAN NOT NULL DEFAULT TRUE,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.marketing_package_versions (
+  id TEXT PRIMARY KEY,
+  package_id TEXT NOT NULL REFERENCES public.marketing_packages(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  sending_sessions INTEGER NOT NULL,
+  audience_limit_per_session INTEGER NOT NULL,
+  rate_per_notification_minor INTEGER NOT NULL,
+  max_budget_minor INTEGER NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (package_id, version)
+);
+
+CREATE TABLE IF NOT EXISTS public.notification_weekly_slots (
+  slot_id TEXT PRIMARY KEY, -- e.g. '2026-12-12_12:00'
+  week_start DATE NOT NULL,
+  slot_date DATE NOT NULL,
+  slot_time TEXT NOT NULL,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.notification_slot_reservations (
+  id TEXT PRIMARY KEY,
+  slot_id TEXT NOT NULL,
+  week_start DATE NOT NULL,
+  slot_date DATE NOT NULL,
+  slot_time TEXT NOT NULL,
+  restaurant_id TEXT NOT NULL,
+  request_id TEXT,
+  campaign_id TEXT,
+  session_id TEXT,
+  status TEXT NOT NULL DEFAULT 'Reserved', -- 'Reserved' | 'Booked' | 'Processing' | 'Completed' | 'Released' | 'Expired'
+  expires_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS uq_notif_active_slot_booking
+  ON public.notification_slot_reservations(slot_id)
+  WHERE status IN ('Reserved', 'Booked', 'Processing', 'Completed');
+
+CREATE TABLE IF NOT EXISTS public.notification_send_sessions (
+  session_id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL REFERENCES public.marketing_campaigns(id) ON DELETE CASCADE,
+  restaurant_id TEXT NOT NULL,
+  slot_id TEXT,
+  audience_type TEXT NOT NULL DEFAULT 'native', -- 'native' | 'paid'
+  week_start DATE NOT NULL,
+  scheduled_at TIMESTAMPTZ,
+  sending_window_end TIMESTAMPTZ,
+  audience_limit INTEGER,
+  accepted_count INTEGER NOT NULL DEFAULT 0,
+  failed_count INTEGER NOT NULL DEFAULT 0,
+  skipped_count INTEGER NOT NULL DEFAULT 0,
+  session_status TEXT NOT NULL DEFAULT 'Scheduled', -- 'Reserved' | 'Scheduled' | 'Processing' | 'Completed' | 'Skipped' | 'Failed' | 'Cancelled' | 'Expired'
+  started_at TIMESTAMPTZ,
+  completed_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS public.ads_balance_ledger (
+  id TEXT PRIMARY KEY,
+  restaurant_id TEXT NOT NULL,
+  campaign_id TEXT,
+  entry_type TEXT NOT NULL, -- 'credit_deposit' | 'debit_reserve' | 'debit_spent' | 'credit_unused_return'
+  amount_minor INTEGER NOT NULL,
+  currency TEXT NOT NULL DEFAULT 'BDT',
+  note TEXT,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE TABLE IF NOT EXISTS public.marketing_activity_logs (
+  id TEXT PRIMARY KEY,
+  entity_id TEXT NOT NULL,
+  action TEXT NOT NULL,
+  actor TEXT NOT NULL DEFAULT 'Super Admin',
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+-- Smart Native Notification Queue System (Per-Customer Configurable FIFO Interval)
+ALTER TABLE IF EXISTS public.notification_settings
+  ADD COLUMN IF NOT EXISTS free_daily_limit INTEGER NOT NULL DEFAULT 1;
+
+ALTER TABLE IF EXISTS public.notification_settings
+  ADD COLUMN IF NOT EXISTS native_delivery_interval_minutes INTEGER NOT NULL DEFAULT 30;
+
+CREATE TABLE IF NOT EXISTS public.native_notification_queue (
+  id TEXT PRIMARY KEY,
+  campaign_id TEXT NOT NULL,
+  session_id TEXT,
+  restaurant_id TEXT NOT NULL,
+  customer_id TEXT NOT NULL,
+  token TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'Queued', -- 'Queued' | 'Sent' | 'Cancelled'
+  scheduled_for TIMESTAMPTZ NOT NULL,
+  sent_at TIMESTAMPTZ,
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX IF NOT EXISTS idx_native_notif_queue_customer_due
+  ON public.native_notification_queue (customer_id, status, scheduled_for);

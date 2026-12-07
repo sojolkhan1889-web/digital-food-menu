@@ -44,10 +44,13 @@ import {
 import NotificationMarketingView from './NotificationMarketingView';
 import {
   fetchNotificationMarketingOverview,
-  processDueScheduledNotificationCampaigns
+  processDueScheduledNotificationCampaigns,
+  formatTime12h,
+  formatWeekRangeLabel
 } from './notificationMarketingService';
 import {
   getAllAdRequests,
+  processDueAutoApproveFreeNotificationRequests,
   updateAdRequestByAdmin,
   rejectAdRequest,
   approveAdRequest,
@@ -274,7 +277,17 @@ export default function DigitalMarketingView({
     window.addEventListener('digital_ad_requests_updated', handleCustomUpdate);
     window.addEventListener('ads_pricing_updated', handleCustomUpdate);
 
+    processDueAutoApproveFreeNotificationRequests().then(ran => {
+      if (ran && ran.length > 0) loadOverviewData(true, true);
+    });
+    const autoApproveInterval = setInterval(() => {
+      processDueAutoApproveFreeNotificationRequests().then(ran => {
+        if (ran && ran.length > 0) loadOverviewData(true, true);
+      });
+    }, 5000);
+
     return () => {
+      clearInterval(autoApproveInterval);
       supabase.removeChannel(channel);
       supabase.removeChannel(notifChannel);
       supabase.removeChannel(reqChannel);
@@ -319,12 +332,16 @@ export default function DigitalMarketingView({
 
   const openApproveRequestModal = (req) => {
     setApproveReqItem(req);
+    const isNotifFree = req.channel === 'notification' && (req.audienceType === 'native' || (!req.audienceType && req.audienceTarget !== 'all' && Number(req.estimatedBudget || 0) === 0));
+    const isMultiSessNotif = req.channel === 'notification' && !isNotifFree && Number(req.sendingSessions || req.selectedSlots?.length || 1) > 1;
     setApproveForm({
       dailyLimit: '1000',
-      launchMode: 'immediate',
+      launchMode: (req.channel === 'notification' && (isMultiSessNotif || (req.preferredStartDate && req.preferredStartDate > getDateKeyInTimezone('Asia/Dhaka'))))
+        ? 'start_date'
+        : 'immediate',
       audienceTarget: req.audienceTarget || 'native',
-      campaignFee: String(req.estimatedBudget ?? 0),
-      paymentVerified: true,
+      campaignFee: isNotifFree ? '0' : String(req.estimatedBudget ?? 0),
+      paymentVerified: req.channel === 'more_offers' ? true : (isNotifFree ? false : req.paymentStatus === 'verified_paid'),
       paymentMethod: 'bKash',
       transactionRef: '',
       adminNotes: ''
@@ -335,7 +352,8 @@ export default function DigitalMarketingView({
     if (!approveReqItem) return;
     setReqActionBusy(true);
     try {
-      const feeNum = Number(approveForm.campaignFee || 0);
+      const isNotifFree = approveReqItem.channel === 'notification' && (approveReqItem.audienceType === 'native' || (!approveReqItem.audienceType && approveReqItem.audienceTarget !== 'all' && Number(approveReqItem.estimatedBudget || 0) === 0));
+      const feeNum = isNotifFree ? 0 : Number(approveForm.campaignFee || 0);
       const todayKey = getDateKeyInTimezone('Asia/Dhaka');
       const sDate = approveForm.launchMode === 'immediate' ? todayKey : (approveReqItem.preferredStartDate || todayKey);
       const res = await approveAdRequest({
@@ -348,7 +366,7 @@ export default function DigitalMarketingView({
         scheduledTime: approveReqItem.preferredSendTime || '18:00',
         audienceTarget: approveForm.audienceTarget,
         campaignFee: feeNum,
-        paymentStatus: feeNum <= 0 ? 'free' : (approveForm.paymentVerified ? 'verified_paid' : 'unpaid'),
+        paymentStatus: isNotifFree || feeNum <= 0 ? 'free' : (approveForm.paymentVerified ? 'verified_paid' : 'unpaid'),
         paymentMethod: approveForm.paymentMethod,
         transactionRef: approveForm.transactionRef,
         adminNotes: approveForm.adminNotes
@@ -741,7 +759,9 @@ export default function DigitalMarketingView({
               {
                 label: 'Total Ad Revenue',
                 value: `৳${Number((overview.kpis.totalAdRevenue || 0) + (notifOverview.kpis.totalAdRevenue || 0)).toLocaleString('en-US')}`,
-                sub: 'Verified ad payments (All channels)',
+                sub: notifOverview.kpis.earnedAdRevenue > 0
+                  ? `Collected · Earned notif: ৳${Number(notifOverview.kpis.earnedAdRevenue).toLocaleString('en-US')}`
+                  : 'Verified ad payments (All channels)',
                 Icon: Coins,
                 iconBg: 'bg-emerald-50 text-emerald-600'
               },
@@ -897,10 +917,10 @@ export default function DigitalMarketingView({
                   {recentChannelTab === 'more_offers'
                     ? 'More Offers Marketing · Current campaign delivery'
                     : recentChannelTab === 'notification'
-                    ? 'Notification Marketing · Promotional push campaigns'
-                    : recentChannelTab === 'ads_request'
-                    ? 'Ads Request · Review, edit, approve or reject restaurant requests'
-                    : 'Banner Ads Marketing · Phase 03 (Coming Soon)'}
+                      ? 'Notification Marketing · Promotional push campaigns'
+                      : recentChannelTab === 'ads_request'
+                        ? 'Ads Request · Review, edit, approve or reject restaurant requests'
+                        : 'Banner Ads Marketing · Phase 03 (Coming Soon)'}
                 </p>
               </div>
 
@@ -917,19 +937,17 @@ export default function DigitalMarketingView({
                       key={tab.id}
                       type="button"
                       onClick={() => setRecentChannelTab(tab.id)}
-                      className={`px-3 py-1.5 rounded-[6px] text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${
-                        recentChannelTab === tab.id
+                      className={`px-3 py-1.5 rounded-[6px] text-xs font-bold cursor-pointer transition-colors inline-flex items-center gap-1.5 ${recentChannelTab === tab.id
                           ? tab.id === 'ads_request'
                             ? 'bg-[#f76b00] text-white shadow-2xs'
                             : 'bg-white text-[#e66000] shadow-2xs'
                           : 'text-slate-600 hover:text-slate-900'
-                      }`}
+                        }`}
                     >
                       <span>{tab.label}</span>
                       {tab.id === 'ads_request' && tab.count > 0 && (
-                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${
-                          recentChannelTab === 'ads_request' ? 'bg-white text-[#e66000]' : 'bg-[#f76b00] text-white'
-                        }`}>
+                        <span className={`px-1.5 py-0.5 rounded-full text-[10px] font-extrabold leading-none ${recentChannelTab === 'ads_request' ? 'bg-white text-[#e66000]' : 'bg-[#f76b00] text-white'
+                          }`}>
                           {tab.count}
                         </span>
                       )}
@@ -1200,10 +1218,10 @@ export default function DigitalMarketingView({
                       <tr>
                         <th className="px-4 py-3">Request ID</th>
                         <th className="px-4 py-3">Restaurant / Campaign</th>
-                        <th className="px-4 py-3">Ad Channel</th>
-                        <th className="px-4 py-3">Selected Promotions</th>
-                        <th className="px-4 py-3">Requested Period</th>
-                        <th className="px-4 py-3">Requested Budget</th>
+                        <th className="px-4 py-3">Channel</th>
+                        <th className="px-4 py-3">Audience / Package</th>
+                        <th className="px-4 py-3">Sessions / Period</th>
+                        <th className="px-4 py-3">Maximum Budget</th>
                         <th className="px-4 py-3">Submitted Date</th>
                         <th className="px-4 py-3">Status</th>
                         <th className="px-4 py-3 text-right">Action</th>
@@ -1219,6 +1237,8 @@ export default function DigitalMarketingView({
                       ) : (
                         filteredAdRequests.map(req => {
                           const canReview = req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Cancelled' && req.status !== 'Draft';
+                          const isNotif = req.channel === 'notification';
+                          const isNotifFree = isNotif && (req.audienceType === 'native' || (!req.audienceType && req.audienceTarget !== 'all' && Number(req.estimatedBudget || 0) === 0));
                           return (
                             <tr key={req.id} className={req.status === 'Pending Approval' ? 'bg-amber-50/40 hover:bg-amber-50/70' : 'hover:bg-slate-50/70'}>
                               <td className="px-4 py-3 font-mono font-bold text-slate-800 whitespace-nowrap">{req.id}</td>
@@ -1227,30 +1247,57 @@ export default function DigitalMarketingView({
                                 <div className="text-[11px] text-slate-500 truncate max-w-[200px]">{req.campaignName}</div>
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap font-semibold text-slate-700">
-                                {req.channel === 'more_offers' ? 'More Offers' : 'Notification'}
+                                {isNotif ? 'Notification Ad' : 'More Offers'}
                               </td>
-                              <td className="px-4 py-3 text-slate-700 max-w-[180px] truncate">
-                                {(req.selectedOffers || []).map(o => o.title).join(', ') || '—'}
+                              <td className="px-4 py-3 text-slate-700">
+                                {isNotif ? (
+                                  <div>
+                                    <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${isNotifFree ? 'bg-emerald-50 text-emerald-700' : 'bg-orange-50 text-orange-700'}`}>
+                                      {isNotifFree ? 'Native' : 'Platform-wide'}
+                                    </span>
+                                    <span className="ml-1.5 text-xs font-semibold">
+                                      {isNotifFree ? 'Free' : (req.packageName || 'Package')}
+                                    </span>
+                                  </div>
+                                ) : (
+                                  <span className="truncate max-w-[180px] inline-block">
+                                    {(req.selectedOffers || []).map(o => o.title).join(', ') || '—'}
+                                  </span>
+                                )}
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap text-slate-600">
-                                {formatShortPeriod(req.preferredStartDate, req.preferredEndDate)}
+                                {isNotif ? (
+                                  <div>
+                                    <div className="font-semibold text-slate-800">{req.sendingSessions || 1} {Number(req.sendingSessions || 1) === 1 ? 'session' : 'sessions'}</div>
+                                    <div className="text-[11px] text-slate-500">
+                                      {!isNotifFree && req.scheduledWeekStart
+                                        ? formatWeekRangeLabel(req.scheduledWeekStart)
+                                        : formatShortPeriod(req.preferredStartDate, req.preferredEndDate)}
+                                    </div>
+                                  </div>
+                                ) : (
+                                  formatShortPeriod(req.preferredStartDate, req.preferredEndDate)
+                                )}
                               </td>
                               <td className="px-4 py-3 font-bold text-slate-900 tabular-nums whitespace-nowrap">
-                                {req.currency}{Number(req.estimatedBudget || 0).toLocaleString('en-US')}
+                                {isNotifFree ? (
+                                  <span className="text-emerald-700">৳0</span>
+                                ) : (
+                                  `${req.currency}${Number(req.estimatedBudget || 0).toLocaleString('en-US')}`
+                                )}
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap text-[11px] text-slate-500">
                                 {req.submittedAt ? new Date(req.submittedAt).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : 'Draft'}
                               </td>
                               <td className="px-4 py-3 whitespace-nowrap">
-                                <span className={`inline-block px-2.5 py-0.5 rounded-[5px] border text-[11px] font-bold ${
-                                  req.status === 'Approved'
+                                <span className={`inline-block px-2.5 py-0.5 rounded-[5px] border text-[11px] font-bold ${req.status === 'Approved'
                                     ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                                     : req.status === 'Rejected'
-                                    ? 'bg-rose-50 text-rose-700 border-rose-200'
-                                    : req.status === 'Changes Requested'
-                                    ? 'bg-sky-50 text-sky-700 border-sky-200'
-                                    : 'bg-amber-50 text-amber-800 border-amber-200'
-                                }`}>
+                                      ? 'bg-rose-50 text-rose-700 border-rose-200'
+                                      : req.status === 'Changes Requested'
+                                        ? 'bg-sky-50 text-sky-700 border-sky-200'
+                                        : 'bg-amber-50 text-amber-800 border-amber-200'
+                                  }`}>
                                   {req.status}
                                 </span>
                               </td>
@@ -1344,22 +1391,20 @@ export default function DigitalMarketingView({
             <button
               type="button"
               onClick={() => setSubView('create')}
-              className={`pb-3 text-sm font-bold border-b-2 transition-colors cursor-pointer ${
-                subView === 'create'
+              className={`pb-3 text-sm font-bold border-b-2 transition-colors cursor-pointer ${subView === 'create'
                   ? 'border-[#ff7200] text-[#e75e00]'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+                }`}
             >
               Create Campaign
             </button>
             <button
               type="button"
               onClick={() => setSubView('manage')}
-              className={`pb-3 text-sm font-bold border-b-2 transition-colors cursor-pointer ${
-                subView === 'manage'
+              className={`pb-3 text-sm font-bold border-b-2 transition-colors cursor-pointer ${subView === 'manage'
                   ? 'border-[#ff7200] text-[#e75e00]'
                   : 'border-transparent text-slate-500 hover:text-slate-800'
-              }`}
+                }`}
             >
               Manage Campaigns ({overview.campaigns.length})
             </button>
@@ -1449,11 +1494,10 @@ export default function DigitalMarketingView({
                         return (
                           <label
                             key={offer.id}
-                            className={`p-2.5 rounded-[8px] border flex items-center gap-3 cursor-pointer transition-all ${
-                              checked
+                            className={`p-2.5 rounded-[8px] border flex items-center gap-3 cursor-pointer transition-all ${checked
                                 ? 'border-[#fb8a32] bg-[#fffaf5] shadow-2xs'
                                 : 'border-slate-200 hover:border-orange-300 bg-white'
-                            }`}
+                              }`}
                           >
                             <input
                               type="checkbox"
@@ -1573,11 +1617,10 @@ export default function DigitalMarketingView({
                           key={pkg.id}
                           type="button"
                           onClick={() => handleSelectPackageOption(pkg)}
-                          className={`relative p-3 rounded-[10px] border text-left transition-all cursor-pointer ${
-                            isPicked
+                          className={`relative p-3 rounded-[10px] border text-left transition-all cursor-pointer ${isPicked
                               ? 'border-[1.5px] border-[#f76b00] bg-[#fffaf5] shadow-2xs'
                               : 'border-slate-200 hover:border-orange-300 bg-white'
-                          }`}
+                            }`}
                         >
                           <div className="flex items-start gap-2 pr-5">
                             <Layers className="w-4 h-4 text-[#f76b00] shrink-0 mt-0.5" />
@@ -1588,9 +1631,8 @@ export default function DigitalMarketingView({
                               </div>
                             </div>
                           </div>
-                          <span className={`absolute top-2.5 right-2.5 w-4 h-4 rounded-full border flex items-center justify-center ${
-                            isPicked ? 'border-[#f76b00] bg-[#f76b00]' : 'border-slate-300'
-                          }`}>
+                          <span className={`absolute top-2.5 right-2.5 w-4 h-4 rounded-full border flex items-center justify-center ${isPicked ? 'border-[#f76b00] bg-[#f76b00]' : 'border-slate-300'
+                            }`}>
                             {isPicked && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                           </span>
                           <div className="mt-2.5 pt-2 border-t border-slate-100 space-y-1 text-[11px] text-slate-500">
@@ -1615,11 +1657,10 @@ export default function DigitalMarketingView({
                         handleSelectCustomBudget(customDailyBudget || String(pricingSettings?.rates?.minDailyBudget || 100), customDurationDays);
                       }
                     }}
-                    className={`rounded-[11px] border p-4 space-y-3 transition-all cursor-pointer ${
-                      pricingMode === 'custom'
+                    className={`rounded-[11px] border p-4 space-y-3 transition-all cursor-pointer ${pricingMode === 'custom'
                         ? 'border-[1.5px] border-[#f76b00] bg-[#fffaf5]'
                         : 'border-slate-200 hover:border-orange-300 bg-white'
-                    }`}
+                      }`}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex items-center gap-2.5">
@@ -1631,9 +1672,8 @@ export default function DigitalMarketingView({
                           <div className="text-[11px] text-slate-500">Set the amount to spend each day and how long the campaign will run.</div>
                         </div>
                       </div>
-                      <span className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${
-                        pricingMode === 'custom' ? 'border-[#f76b00] bg-[#f76b00]' : 'border-slate-300'
-                      }`}>
+                      <span className={`w-4 h-4 rounded-full border flex items-center justify-center shrink-0 ${pricingMode === 'custom' ? 'border-[#f76b00] bg-[#f76b00]' : 'border-slate-300'
+                        }`}>
                         {pricingMode === 'custom' && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
                       </span>
                     </div>
@@ -1701,11 +1741,10 @@ export default function DigitalMarketingView({
                   {/* Ad Payment Status Bar */}
                   <div className="flex flex-col sm:flex-row sm:items-center gap-2.5">
                     <span className="text-xs font-bold text-slate-700 shrink-0 sm:w-36">Ad Payment Status</span>
-                    <div className={`flex-1 h-10 px-3 rounded-[7px] border flex items-center justify-between text-xs font-bold ${
-                      paymentStatus === 'verified_paid'
+                    <div className={`flex-1 h-10 px-3 rounded-[7px] border flex items-center justify-between text-xs font-bold ${paymentStatus === 'verified_paid'
                         ? 'bg-emerald-50 border-emerald-200 text-emerald-700'
                         : 'bg-amber-50 border-amber-200 text-amber-700'
-                    }`}>
+                      }`}>
                       <span>{paymentStatus === 'verified_paid' ? '✓ Verified Paid' : 'Unpaid / Not verified'}</span>
                       <span className="text-[11px] font-medium opacity-80">{paymentMethod}</span>
                     </div>
@@ -2449,7 +2488,27 @@ export default function DigitalMarketingView({
             <div className="p-5 space-y-3 text-xs sm:text-sm text-slate-700">
               <div className="flex justify-between"><span>Campaign Name</span><strong className="text-slate-900">{viewReqItem.campaignName}</strong></div>
               <div className="flex justify-between"><span>Requested Period</span><strong>{formatShortPeriod(viewReqItem.preferredStartDate, viewReqItem.preferredEndDate)} ({viewReqItem.durationDays || 1}d)</strong></div>
-              <div className="flex justify-between"><span>Requested Budget</span><strong className="text-[#bf4d00]">{viewReqItem.currency}{Number(viewReqItem.estimatedBudget || 0).toLocaleString('en-US')}</strong></div>
+              <div className="flex justify-between"><span>Maximum Budget</span><strong className="text-[#bf4d00]">{viewReqItem.channel === 'notification' && (viewReqItem.audienceType === 'native' || Number(viewReqItem.estimatedBudget || 0) === 0) ? 'Free (৳0)' : `${viewReqItem.currency}${Number(viewReqItem.estimatedBudget || 0).toLocaleString('en-US')}`}</strong></div>
+              {viewReqItem.channel === 'notification' && (
+                <>
+                  <div className="flex justify-between">
+                    <span>Audience &amp; Package</span>
+                    <strong>{viewReqItem.audienceType === 'paid' ? `Platform-wide · ${viewReqItem.packageName || 'Paid'}` : 'Native Followers (Free)'}</strong>
+                  </div>
+                  {Array.isArray(viewReqItem.selectedSlots) && viewReqItem.selectedSlots.length > 0 && (
+                    <div>
+                      <div className="text-slate-500 mb-1">Reserved Sending Slots ({viewReqItem.selectedSlots.length})</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {viewReqItem.selectedSlots.map((sl, idx) => (
+                          <span key={idx} className="px-2 py-1 rounded bg-orange-50 border border-orange-200 text-orange-800 text-xs font-semibold">
+                            {sl.dateKey} · {formatTime12h(sl.time24)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
               <div>
                 <div className="text-slate-500 mb-1">Selected Offers</div>
                 <div className="flex flex-wrap gap-1.5">
@@ -2552,48 +2611,90 @@ export default function DigitalMarketingView({
                   <input type="number" min="50" value={approveForm.dailyLimit} onChange={e => setApproveForm(p => ({ ...p, dailyLimit: e.target.value }))} className="w-full px-3 py-2 rounded border border-slate-300" />
                 </div>
               ) : (
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">Audience Scope</label>
-                  <select value={approveForm.audienceTarget} onChange={e => setApproveForm(p => ({ ...p, audienceTarget: e.target.value }))} className="w-full px-3 py-2 rounded border border-slate-300">
-                    <option value="native">Native Followers</option>
-                    <option value="all">All Followers (Platform-wide)</option>
-                  </select>
+                <div className="space-y-2.5">
+                  <div className="rounded-lg border border-orange-200 bg-[#fffaf5] p-3 space-y-1.5">
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">Audience Type</span>
+                      <strong>{approveReqItem.audienceType === 'paid' ? 'All Followers (Platform-wide)' : 'My Followers (Native Free)'}</strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-slate-600">Package &amp; Sessions</span>
+                      <strong>
+                        {approveReqItem.audienceType === 'paid'
+                          ? `${approveReqItem.packageName || 'Package'} · ${approveReqItem.sendingSessions || 1} sessions`
+                          : 'Free Native (1 session)'}
+                      </strong>
+                    </div>
+                    {approveReqItem.scheduledWeekStart && (
+                      <div className="flex justify-between">
+                        <span className="text-slate-600">Scheduled Week</span>
+                        <strong>{formatWeekRangeLabel(approveReqItem.scheduledWeekStart)}</strong>
+                      </div>
+                    )}
+                    {Array.isArray(approveReqItem.selectedSlots) && approveReqItem.selectedSlots.length > 0 && (
+                      <div className="pt-1">
+                        <div className="text-slate-600 mb-1">Reserved Sending Slots</div>
+                        <div className="flex flex-wrap gap-1">
+                          {approveReqItem.selectedSlots.map((sl, i) => (
+                            <span key={i} className="px-2 py-0.5 rounded bg-white border border-orange-200 text-[11px] font-bold text-[#bd540b]">
+                              {sl.dateKey} · {formatTime12h(sl.time24)}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </div>
                 </div>
               )}
 
               <div className="space-y-1.5">
                 <div className="font-bold text-slate-700">Campaign Launch</div>
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input type="radio" checked={approveForm.launchMode === 'immediate'} onChange={() => setApproveForm(p => ({ ...p, launchMode: 'immediate' }))} />
-                  <span>Run immediately after approval</span>
-                </label>
+                {!(approveReqItem.channel === 'notification' && approveReqItem.audienceType === 'paid' && Number(approveReqItem.sendingSessions || 1) > 1) && (
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input type="radio" checked={approveForm.launchMode === 'immediate'} onChange={() => setApproveForm(p => ({ ...p, launchMode: 'immediate' }))} />
+                    <span>Run immediately after approval</span>
+                  </label>
+                )}
                 <label className="flex items-center gap-2 cursor-pointer">
                   <input type="radio" checked={approveForm.launchMode === 'start_date'} onChange={() => setApproveForm(p => ({ ...p, launchMode: 'start_date' }))} />
-                  <span>Run on agreed start date ({approveReqItem.preferredStartDate})</span>
+                  <span>
+                    {approveReqItem.channel === 'notification' && approveReqItem.audienceType === 'paid'
+                      ? 'Run on booked weekly slots'
+                      : `Run on agreed start date (${approveReqItem.preferredStartDate})`}
+                  </span>
                 </label>
               </div>
 
               <div className="rounded-lg border border-slate-200 p-3.5 space-y-3">
-                <div className="flex items-center justify-between">
-                  <span className="font-bold text-slate-700">Final Campaign Fee ({approveReqItem.currency})</span>
-                  <input type="number" min="0" value={approveForm.campaignFee} onChange={e => setApproveForm(p => ({ ...p, campaignFee: e.target.value }))} className="w-28 px-2.5 py-1.5 rounded border border-slate-300 text-right font-extrabold text-slate-900" />
-                </div>
-                {Number(approveForm.campaignFee || 0) > 0 && (
+                {approveReqItem.channel === 'notification' && (approveReqItem.audienceType === 'native' || (!approveReqItem.audienceType && approveReqItem.audienceTarget !== 'all' && Number(approveReqItem.estimatedBudget || 0) === 0)) ? (
+                  <div className="flex items-center justify-between text-emerald-700 font-bold">
+                    <span>Free Native Campaign</span>
+                    <span>৳0 · No payment required</span>
+                  </div>
+                ) : (
                   <>
-                    <label className="flex items-center gap-2 font-bold text-emerald-700 cursor-pointer">
-                      <input type="checkbox" checked={approveForm.paymentVerified} onChange={e => setApproveForm(p => ({ ...p, paymentVerified: e.target.checked }))} />
-                      <span>Campaign payment received and verified</span>
-                    </label>
-                    {approveForm.paymentVerified && (
-                      <div className="grid grid-cols-2 gap-2">
-                        <input type="text" value={approveForm.paymentMethod} onChange={e => setApproveForm(p => ({ ...p, paymentMethod: e.target.value }))} placeholder="Method (e.g. bKash)" className="px-2.5 py-1.5 rounded border border-slate-300" />
-                        <input type="text" value={approveForm.transactionRef} onChange={e => setApproveForm(p => ({ ...p, transactionRef: e.target.value }))} placeholder="Transaction ID (Optional)" className="px-2.5 py-1.5 rounded border border-slate-300" />
-                      </div>
-                    )}
-                    {!approveForm.paymentVerified && (
-                      <div className="text-[11px] text-amber-700">
-                        Payment verification is required before adding to Total Ad Revenue or launching paid campaigns.
-                      </div>
+                    <div className="flex items-center justify-between">
+                      <span className="font-bold text-slate-700">Final Campaign Fee ({approveReqItem.currency})</span>
+                      <input type="number" min="0" value={approveForm.campaignFee} onChange={e => setApproveForm(p => ({ ...p, campaignFee: e.target.value }))} className="w-28 px-2.5 py-1.5 rounded border border-slate-300 text-right font-extrabold text-slate-900" />
+                    </div>
+                    {Number(approveForm.campaignFee || 0) > 0 && (
+                      <>
+                        <label className="flex items-center gap-2 font-bold text-emerald-700 cursor-pointer">
+                          <input type="checkbox" checked={approveForm.paymentVerified} onChange={e => setApproveForm(p => ({ ...p, paymentVerified: e.target.checked }))} />
+                          <span>Campaign payment received and verified</span>
+                        </label>
+                        {approveForm.paymentVerified && (
+                          <div className="grid grid-cols-2 gap-2">
+                            <input type="text" value={approveForm.paymentMethod} onChange={e => setApproveForm(p => ({ ...p, paymentMethod: e.target.value }))} placeholder="Method (e.g. bKash)" className="px-2.5 py-1.5 rounded border border-slate-300" />
+                            <input type="text" value={approveForm.transactionRef} onChange={e => setApproveForm(p => ({ ...p, transactionRef: e.target.value }))} placeholder="Transaction ID (Optional)" className="px-2.5 py-1.5 rounded border border-slate-300" />
+                          </div>
+                        )}
+                        {!approveForm.paymentVerified && (
+                          <div className="text-[11px] text-amber-700">
+                            Payment verification is required before adding to Total Ad Revenue or launching paid campaigns.
+                          </div>
+                        )}
+                      </>
                     )}
                   </>
                 )}
