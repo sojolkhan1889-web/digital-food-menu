@@ -2277,6 +2277,7 @@ export default function App() {
 
   const [selectedSpice, setSelectedSpice] = useState(0);
   const [selectedAddons, setSelectedAddons] = useState([]);
+  const [selectedAddonsByPortion, setSelectedAddonsByPortion] = useState({});
   const [customQuantity, setCustomQuantity] = useState(1);
   const [specialInstructions, setSpecialInstructions] = useState('');
 
@@ -2570,6 +2571,7 @@ export default function App() {
       setVisibleQtyItems({});
       setSelectedSpice(0);
       setSelectedAddons([]);
+      setSelectedAddonsByPortion({});
       setCustomQuantity(1);
       setSpecialInstructions('');
     }
@@ -2671,8 +2673,21 @@ export default function App() {
   };
 
   // Multi-Portion Selection & Quantity Handlers (Auto-hides Qty after 5s)
+  const removePortionAddons = (portionIdx) => {
+    setSelectedAddonsByPortion(prev => {
+      if (!(portionIdx in prev)) return prev;
+      const next = { ...prev };
+      delete next[portionIdx];
+      return next;
+    });
+  };
+
   const togglePortion = (portionIdx) => {
     const id = `portion-${portionIdx}`;
+    const alreadyExists = selectedPortions.some(p => p.idx === portionIdx);
+    if (alreadyExists && visibleQtyItems[id]) {
+      removePortionAddons(portionIdx);
+    }
     setSelectedPortions(prev => {
       const exists = prev.some(p => p.idx === portionIdx);
       if (exists) {
@@ -2691,6 +2706,10 @@ export default function App() {
   const updatePortionQuantity = (portionIdx, delta) => {
     const id = `portion-${portionIdx}`;
     showQtyControl(id);
+    const currentItem = selectedPortions.find(p => p.idx === portionIdx);
+    if (currentItem && currentItem.quantity + delta <= 0) {
+      removePortionAddons(portionIdx);
+    }
     setSelectedPortions(prev => {
       const existing = prev.find(p => p.idx === portionIdx);
       if (!existing) {
@@ -2718,13 +2737,26 @@ export default function App() {
       delete next[id];
       return next;
     });
+    removePortionAddons(portionIdx);
     setSelectedPortions(prev => prev.filter(p => p.idx !== portionIdx));
+  };
+
+  const applyAddonUpdater = (updater) => {
+    const next = updater(selectedAddons);
+    setSelectedAddons(next);
+    if (activeAddonConfig.isPortionWise) {
+      setSelectedAddonsByPortion(prev => ({
+        ...prev,
+        [activeAddonPortionIdx]: next
+      }));
+    }
   };
 
   // Toggle Customization Addon (Auto-hides Qty after 5s)
   const toggleAddon = (addon) => {
+    if (activeAddonConfig.selectionType === 'included') return;
     const id = `addon-${addon.id}`;
-    setSelectedAddons(prev => {
+    applyAddonUpdater(prev => {
       const exists = prev.some(a => a.id === addon.id);
       if (exists) {
         if (!visibleQtyItems[id]) {
@@ -2733,6 +2765,15 @@ export default function App() {
         }
         return prev.filter(a => a.id !== addon.id);
       }
+      if (activeAddonConfig.selectionType === 'single') {
+        showQtyControl(id);
+        return [{ ...addon, quantity: 1 }];
+      }
+      const maxAllowed = Number(activeAddonConfig.maxSelections || 999);
+      if (maxAllowed > 0 && prev.length >= maxAllowed) {
+        setAddToListToast(`Maximum ${maxAllowed} extra ${maxAllowed === 1 ? 'option' : 'options'} allowed`);
+        return prev;
+      }
       showQtyControl(id);
       return [...prev, { ...addon, quantity: 1 }];
     });
@@ -2740,13 +2781,14 @@ export default function App() {
 
   // Modify Individual Addon Quantity
   const updateAddonQuantity = (addonId, delta) => {
+    if (activeAddonConfig.selectionType === 'included') return;
     const id = `addon-${addonId}`;
     showQtyControl(id);
-    setSelectedAddons(prev => {
+    applyAddonUpdater(prev => {
       const existing = prev.find(a => a.id === addonId);
       if (!existing) {
         if (delta > 0) {
-          const addonObj = activeFood?.customizable?.addons?.find(a => a.id === addonId);
+          const addonObj = activeAddonConfig.addons.find(a => a.id === addonId);
           if (addonObj) return [...prev, { ...addonObj, quantity: 1 }];
         }
         return prev;
@@ -2760,6 +2802,7 @@ export default function App() {
   };
 
   const unselectAddon = (addonId) => {
+    if (activeAddonConfig.selectionType === 'included') return;
     const id = `addon-${addonId}`;
     if (qtyTimersRef.current[id]) {
       clearTimeout(qtyTimersRef.current[id]);
@@ -2770,10 +2813,88 @@ export default function App() {
       delete next[id];
       return next;
     });
-    setSelectedAddons(prev => prev.filter(a => a.id !== addonId));
+    applyAddonUpdater(prev => prev.filter(a => a.id !== addonId));
   };
 
   // Real-time Portion & Addon Calculation
+  const activeAddonPortionIdx = selectedPortions.length > 0
+    ? selectedPortions[selectedPortions.length - 1].idx
+    : selectedPortion;
+
+  const activeAddonConfig = useMemo(() => {
+    const cust = activeFood?.customizable;
+    if (!cust) {
+      return { isPortionWise: false, groupName: '', selectionType: 'multiple', maxSelections: 999, addons: [] };
+    }
+    const portionsArr = Array.isArray(cust.portions) ? cust.portions : [];
+    const isPortionWise = cust.portionWiseAddons !== undefined
+      ? Boolean(cust.portionWiseAddons)
+      : portionsArr.some(p => Array.isArray(p?.addonsConfig?.addons) && p.addonsConfig.addons.length > 0);
+    if (isPortionWise && portionsArr.length > 0) {
+      const targetPortion = portionsArr[activeAddonPortionIdx] || portionsArr[0];
+      const cfg = targetPortion?.addonsConfig || {};
+      return {
+        isPortionWise: true,
+        groupName: cfg.choiceGroupName || '',
+        selectionType: cfg.selectionType || 'multiple',
+        maxSelections: Number(cfg.maxSelections || 999),
+        addons: Array.isArray(cfg.addons) ? cfg.addons : []
+      };
+    }
+    return {
+      isPortionWise: false,
+      groupName: cust.choiceGroupName || '',
+      selectionType: cust.selectionType || 'multiple',
+      maxSelections: Number(cust.maxSelections || 999),
+      addons: Array.isArray(cust.addons) ? cust.addons : []
+    };
+  }, [activeFood, activeAddonPortionIdx]);
+
+  const getPortionAddonsForIdx = (portionIdx) => {
+    const pObj = activeFood?.customizable?.portions?.[portionIdx];
+    const cfg = pObj?.addonsConfig || {};
+    const list = Array.isArray(cfg.addons) ? cfg.addons : [];
+    if (cfg.selectionType === 'included') {
+      return list.map(a => ({ ...a, quantity: 1 }));
+    }
+    const validIds = new Set(list.map(a => a.id));
+    const saved = Array.isArray(selectedAddonsByPortion[portionIdx])
+      ? selectedAddonsByPortion[portionIdx]
+      : [];
+    return saved.filter(a => validIds.has(a.id));
+  };
+
+  useEffect(() => {
+    const list = activeAddonConfig.addons || [];
+    if (activeAddonConfig.isPortionWise) {
+      if (activeAddonConfig.selectionType === 'included') {
+        const includedList = list.map(a => ({ ...a, quantity: 1 }));
+        setSelectedAddons(includedList);
+        setSelectedAddonsByPortion(prev => ({
+          ...prev,
+          [activeAddonPortionIdx]: includedList
+        }));
+        return;
+      }
+      const validIds = new Set(list.map(a => a.id));
+      const savedForPortion = Array.isArray(selectedAddonsByPortion[activeAddonPortionIdx])
+        ? selectedAddonsByPortion[activeAddonPortionIdx]
+        : [];
+      setSelectedAddons(savedForPortion.filter(a => validIds.has(a.id)));
+      return;
+    }
+
+    if (activeAddonConfig.selectionType === 'included') {
+      setSelectedAddons(list.map(a => ({ ...a, quantity: 1 })));
+      return;
+    }
+    const validIds = new Set(list.map(a => a.id));
+    setSelectedAddons(prev => {
+      const filtered = prev.filter(a => validIds.has(a.id));
+      return filtered.length === prev.length ? prev : filtered;
+    });
+  }, [activeAddonConfig.isPortionWise, activeAddonConfig.addons, activeAddonConfig.selectionType, activeAddonPortionIdx]);
+
   const hasAvailablePortions = Boolean(
     (adminConfig?.breakdown?.enablePortions ?? true) &&
     activeFood?.customizable?.portions &&
@@ -2781,8 +2902,7 @@ export default function App() {
   );
   const hasAvailableAddons = Boolean(
     (adminConfig?.breakdown?.enableAddons ?? true) &&
-    activeFood?.customizable?.addons &&
-    activeFood.customizable.addons.length > 0
+    activeAddonConfig.addons.length > 0
   );
   const hasCustomOptions = hasAvailablePortions || hasAvailableAddons;
 
@@ -2949,7 +3069,13 @@ export default function App() {
       }, 0)
     : (basePrice * customQuantity);
 
-  const addonsTotal = selectedAddons.reduce((sum, a) => sum + ((Number(a.price) || 0) * (a.quantity || 1)), 0);
+  const addonsTotal = (activeAddonConfig.isPortionWise && hasCustomPortions && !currentFeaturedOffer)
+    ? selectedPortions.reduce(
+        (sum, sp) =>
+          sum + getPortionAddonsForIdx(sp.idx).reduce((aSum, a) => aSum + ((Number(a.price) || 0) * (a.quantity || 1)), 0),
+        0
+      )
+    : selectedAddons.reduce((sum, a) => sum + ((Number(a.price) || 0) * (a.quantity || 1)), 0);
   const currentItemTotalPrice = portionsTotal + addonsTotal;
   const currentItemUnitPrice = currentItemTotalPrice;
 
@@ -3049,6 +3175,15 @@ export default function App() {
             const pSelling = pObj?.price !== undefined
               ? Number(pObj.price)
               : ((Number(activeFood?.price) || 0) + (Number(pObj?.extra) || 0));
+            const pCfg = pObj?.addonsConfig || {};
+            const pAddons = activeAddonConfig.isPortionWise
+              ? getPortionAddonsForIdx(sp.idx).map(a => ({
+                  ...a,
+                  name_native: a.name_native || a.nameNative,
+                  name_bn: a.name_bn || a.name_native || a.nameNative,
+                  quantity: a.quantity || 1
+                }))
+              : [];
             return {
               idx: sp.idx,
               name: pObj?.name || 'Standard Portion',
@@ -3056,7 +3191,12 @@ export default function App() {
               name_bn: pObj?.name_bn || pObj?.name_native || pObj?.nameNative,
               quantity: sp.quantity || 1,
               unitPrice: pSelling,
-              totalPrice: pSelling * (sp.quantity || 1)
+              totalPrice: pSelling * (sp.quantity || 1),
+              ...(activeAddonConfig.isPortionWise ? {
+                addonGroupName: pCfg.choiceGroupName || '',
+                addonSelectionType: pCfg.selectionType || 'multiple',
+                addons: pAddons
+              } : {})
             };
           })
         : [{
@@ -3067,6 +3207,14 @@ export default function App() {
           }];
 
     const portionSummaryText = portionsToAdd.map(p => `${p.name} (x${p.quantity})`).join(', ');
+    const normalizedCartAddons = (activeAddonConfig.isPortionWise && hasCustomPortions && !currentFeaturedOffer)
+      ? portionsToAdd.flatMap(p => (p.addons || []).map(a => ({ ...a, portionName: p.name })))
+      : selectedAddons.map(a => ({
+          ...a,
+          name_native: a.name_native || a.nameNative,
+          name_bn: a.name_bn || a.name_native || a.nameNative,
+          quantity: a.quantity || 1
+        }));
 
     const newItem = {
       cartId: `${activeFood.id}-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
@@ -3085,12 +3233,10 @@ export default function App() {
       category: activeFood.category,
       portion: portionSummaryText,
       portions: portionsToAdd,
-      addons: selectedAddons.map(a => ({
-        ...a,
-        name_native: a.name_native || a.nameNative,
-        name_bn: a.name_bn || a.name_native || a.nameNative,
-        quantity: a.quantity || 1
-      })),
+      portionWiseAddons: Boolean(activeAddonConfig.isPortionWise && hasCustomPortions && !currentFeaturedOffer),
+      addonGroupName: (activeAddonConfig.isPortionWise && hasCustomPortions && !currentFeaturedOffer) ? '' : (activeAddonConfig.groupName || ''),
+      addonSelectionType: (activeAddonConfig.isPortionWise && hasCustomPortions && !currentFeaturedOffer) ? '' : (activeAddonConfig.selectionType || 'multiple'),
+      addons: normalizedCartAddons,
       unitPrice: currentItemTotalPrice,
       quantity: 1,
       totalPrice: currentItemTotalPrice,
@@ -3120,12 +3266,10 @@ export default function App() {
             category: activeFood.category,
             portion: portionSummaryText,
             portions: portionsToAdd,
-            addons: selectedAddons.map(a => ({
-              ...a,
-              name_native: a.name_native || a.nameNative,
-              name_bn: a.name_bn || a.name_native || a.nameNative,
-              quantity: a.quantity || 1
-            })),
+            portionWiseAddons: Boolean(activeAddonConfig.isPortionWise && hasCustomPortions && !currentFeaturedOffer),
+            addonGroupName: (activeAddonConfig.isPortionWise && hasCustomPortions && !currentFeaturedOffer) ? '' : (activeAddonConfig.groupName || ''),
+            addonSelectionType: (activeAddonConfig.isPortionWise && hasCustomPortions && !currentFeaturedOffer) ? '' : (activeAddonConfig.selectionType || 'multiple'),
+            addons: normalizedCartAddons,
             unitPrice: currentItemTotalPrice,
             quantity: item.quantity || 1,
             totalPrice: currentItemTotalPrice,
@@ -3149,6 +3293,7 @@ export default function App() {
     // Reset local customization state for next food item
     setSelectedPortions([]);
     setSelectedAddons([]);
+    setSelectedAddonsByPortion({});
     setCustomQuantity(1);
     setVisibleQtyItems({});
 
@@ -3296,8 +3441,45 @@ export default function App() {
           setSelectedPortions([]);
         }
 
-        const foodAddons = activeFood.customizable?.addons || [];
-        if (foodAddons.length > 0 && Array.isArray(existingItem.addons)) {
+        const foodAddons = [
+          ...(activeFood.customizable?.addons || []),
+          ...(activeFood.customizable?.portions || []).flatMap(p => p?.addonsConfig?.addons || [])
+        ];
+        const hasSavedPerPortion = Array.isArray(existingItem.portions) &&
+          existingItem.portions.some(ep => Array.isArray(ep.addons) && ep.addons.length > 0);
+        if (hasSavedPerPortion && foodPortions.length > 0) {
+          const restoredByPortion = {};
+          existingItem.portions.forEach(ep => {
+            let matchIdx = -1;
+            if (typeof ep.idx === 'number' && foodPortions[ep.idx] && foodPortions[ep.idx].name === ep.name) {
+              matchIdx = ep.idx;
+            } else {
+              matchIdx = foodPortions.findIndex(fp => fp.name === ep.name);
+            }
+            if (matchIdx !== -1 && Array.isArray(ep.addons)) {
+              const pAddonList = foodPortions[matchIdx]?.addonsConfig?.addons || [];
+              const restoredForPortion = [];
+              ep.addons.forEach(ea => {
+                const matchAddon = pAddonList.find(fa =>
+                  (fa.id !== undefined && ea.id !== undefined && String(fa.id) === String(ea.id)) ||
+                  fa.name === ea.name
+                );
+                if (matchAddon && !restoredForPortion.some(ra => ra.id === matchAddon.id)) {
+                  restoredForPortion.push({ ...matchAddon, quantity: ea.quantity || 1 });
+                }
+              });
+              restoredByPortion[matchIdx] = restoredForPortion;
+            }
+          });
+          setSelectedAddonsByPortion(restoredByPortion);
+          const targetIdx = existingItem.portions.length > 0
+            ? (typeof existingItem.portions[existingItem.portions.length - 1].idx === 'number'
+                ? existingItem.portions[existingItem.portions.length - 1].idx
+                : foodPortions.findIndex(fp => fp.name === existingItem.portions[existingItem.portions.length - 1].name))
+            : 0;
+          setSelectedAddons(restoredByPortion[targetIdx] || []);
+        } else if (foodAddons.length > 0 && Array.isArray(existingItem.addons)) {
+          setSelectedAddonsByPortion({});
           const restoredAddons = [];
           existingItem.addons.forEach(ea => {
             const matchAddon = foodAddons.find(fa =>
@@ -3310,6 +3492,7 @@ export default function App() {
           });
           setSelectedAddons(restoredAddons);
         } else {
+          setSelectedAddonsByPortion({});
           setSelectedAddons([]);
         }
 
@@ -3332,11 +3515,21 @@ export default function App() {
             const pSelling = pObj?.price !== undefined
               ? Number(pObj.price)
               : ((Number(activeFood?.price) || 0) + (Number(pObj?.extra) || 0));
+            const pCfg = pObj?.addonsConfig || {};
+            const pAddons = activeAddonConfig.isPortionWise
+              ? getPortionAddonsForIdx(sp.idx).map(a => ({ ...a, quantity: a.quantity || 1 }))
+              : [];
             return {
+              idx: sp.idx,
               name: pObj?.name || 'Standard',
               quantity: sp.quantity || 1,
               unitPrice: pSelling,
-              totalPrice: pSelling * (sp.quantity || 1)
+              totalPrice: pSelling * (sp.quantity || 1),
+              ...(activeAddonConfig.isPortionWise ? {
+                addonGroupName: pCfg.choiceGroupName || '',
+                addonSelectionType: pCfg.selectionType || 'multiple',
+                addons: pAddons
+              } : {})
             };
           })
         : [{
@@ -3347,6 +3540,9 @@ export default function App() {
           }];
 
       const portionSummaryText = portionsToAdd.map(p => `${p.name} (x${p.quantity})`).join(', ');
+      const normalizedPendingAddons = (activeAddonConfig.isPortionWise && hasCustomPortions)
+        ? portionsToAdd.flatMap(p => (p.addons || []).map(a => ({ ...a, portionName: p.name })))
+        : selectedAddons.map(a => ({ ...a, quantity: a.quantity || 1 }));
 
       pendingUnconfirmedItemRef.current = {
         cartId: `${activeFood.id}-${Date.now()}`,
@@ -3358,7 +3554,10 @@ export default function App() {
         category: activeFood.category,
         portion: portionSummaryText,
         portions: portionsToAdd,
-        addons: selectedAddons.map(a => ({ ...a, quantity: a.quantity || 1 })),
+        portionWiseAddons: Boolean(activeAddonConfig.isPortionWise && hasCustomPortions),
+        addonGroupName: (activeAddonConfig.isPortionWise && hasCustomPortions) ? '' : (activeAddonConfig.groupName || ''),
+        addonSelectionType: (activeAddonConfig.isPortionWise && hasCustomPortions) ? '' : (activeAddonConfig.selectionType || 'multiple'),
+        addons: normalizedPendingAddons,
         unitPrice: currentItemTotalPrice,
         quantity: 1,
         totalPrice: currentItemTotalPrice,
@@ -3684,6 +3883,7 @@ export default function App() {
     setSelectedPortions([{ idx: 0, quantity: 1 }]);
     setCustomQuantity(1);
     setSelectedAddons([]);
+    setSelectedAddonsByPortion({});
     setSpecialInstructions('');
   };
 
@@ -4925,27 +5125,30 @@ export default function App() {
               {hasAvailableAddons && (
                 <div>
                   <h3 className="text-[11px] font-extrabold tracking-widest uppercase text-[#F59E0B] mb-2.5">
-                    {t('addons', customerLanguage)}
+                    {(activeAddonConfig.groupName && customerLanguage !== 'bn') ? activeAddonConfig.groupName : t('addons', customerLanguage)}
                   </h3>
                   <div className="space-y-2.5">
-                    {activeFood.customizable.addons.map((addon) => {
+                    {activeAddonConfig.addons.map((addon) => {
+                      const isIncludedMode = activeAddonConfig.selectionType === 'included';
                       const selectedAddonItem = selectedAddons.find(a => a.id === addon.id);
-                      const isSelected = Boolean(selectedAddonItem);
-                      const addonQty = selectedAddonItem?.quantity || 1;
-                      const isQtyVisible = Boolean(visibleQtyItems[`addon-${addon.id}`]);
+                      const isSelected = isIncludedMode || Boolean(selectedAddonItem);
+                      const addonQty = isIncludedMode ? 1 : (selectedAddonItem?.quantity || 1);
+                      const isQtyVisible = !isIncludedMode && Boolean(visibleQtyItems[`addon-${addon.id}`]);
 
                       return (
                         <div
                           key={addon.id}
                           onClick={() => toggleAddon(addon)}
-                          className={`w-full py-4 sm:py-4.5 px-4 sm:px-5 min-h-[58px] sm:min-h-[64px] rounded-2xl flex items-center justify-between cursor-pointer transition-all ${isSelected ? 'glass-row-selected' : 'glass-row'
+                          className={`w-full py-4 sm:py-4.5 px-4 sm:px-5 min-h-[58px] sm:min-h-[64px] rounded-2xl flex items-center justify-between transition-all ${
+                            isIncludedMode ? 'cursor-default' : 'cursor-pointer'
+                          } ${isSelected ? 'glass-row-selected' : 'glass-row'
                             }`}
                         >
                           {/* Checkbox style box & Title with increased font size */}
                           <div className="flex items-center gap-3.5 min-w-0 pr-2">
                             <div
                               onClick={(e) => {
-                                if (isSelected) {
+                                if (!isIncludedMode && isSelected) {
                                   e.stopPropagation();
                                   unselectAddon(addon.id);
                                 }
@@ -4995,7 +5198,9 @@ export default function App() {
 
                             {/* Price Tag with larger digit */}
                             <span className={`text-base sm:text-lg font-black tabular-nums ${isSelected ? 'text-[#F59E0B]' : 'text-slate-300'}`}>
-                              +{currency}{formatPrice(addon.price * (isSelected ? addonQty : 1))}
+                              {isIncludedMode && Number(addon.price || 0) === 0
+                                ? (customerLanguage === 'bn' ? 'অন্তর্ভুক্ত' : 'Included')
+                                : `+${currency}${formatPrice(addon.price * (isSelected ? addonQty : 1))}`}
                             </span>
                           </div>
                         </div>
@@ -5238,7 +5443,6 @@ export default function App() {
                   <div className="space-y-3">
                     {selectedList.map((item) => {
                       const normalizedAddons = Array.isArray(item.addons) ? item.addons : [];
-                      const hasAddons = normalizedAddons.length > 0;
                       const addonsSum = normalizedAddons.reduce(
                         (sum, a) => sum + (Number(a.price) || 0) * (a.quantity || 1),
                         0
@@ -5254,47 +5458,57 @@ export default function App() {
                               }
                             ];
 
-                      const sublistSections = [
-                        {
-                          key: 'portion',
-                          label: customerLanguage === 'bn' ? 'পরিমাণ' : 'PORTION',
-                          isFirst: true,
-                          isFinal: !hasAddons,
-                          rows: normalizedPortions.map((p, idx) => {
-                            const qty = p.quantity || 1;
-                            const price =
-                              p.totalPrice !== undefined
-                                ? Number(p.totalPrice)
-                                : Number(p.unitPrice || 0) * qty;
-                            return {
-                              rowKey: `p-${idx}`,
-                              name: translatePortionName(p, customerLanguage),
-                              qty,
-                              priceText: `${currency}${formatPrice(price)}`
-                            };
-                          })
-                        },
-                        ...(hasAddons
-                          ? [
-                              {
-                                key: 'addons',
-                                label: customerLanguage === 'bn' ? 'অতিরিক্ত অ্যাড-অন' : 'EXTRA ADD-ONS',
-                                isFirst: false,
-                                isFinal: true,
-                                rows: normalizedAddons.map((addon, idx) => {
-                                  const qty = addon.quantity || 1;
-                                  const price = (Number(addon.price) || 0) * qty;
-                                  return {
-                                    rowKey: addon.id || `a-${idx}`,
-                                    name: translateAddonName(addon, customerLanguage),
-                                    qty,
-                                    priceText: `+${currency}${formatPrice(price)}`
-                                  };
-                                })
-                              }
-                            ]
-                          : [])
-                      ];
+                      const hasPerPortionAddons =
+                        Boolean(item.portionWiseAddons) ||
+                        normalizedPortions.some(p => Array.isArray(p.addons) && p.addons.length > 0);
+                      const hasGlobalAddons = !hasPerPortionAddons && normalizedAddons.length > 0;
+
+                      const sublistSections = !hasPerPortionAddons
+                        ? [
+                            {
+                              key: 'portion',
+                              label: customerLanguage === 'bn' ? 'পরিমাণ' : 'PORTION',
+                              isFirst: true,
+                              isFinal: !hasGlobalAddons,
+                              rows: normalizedPortions.map((p, idx) => {
+                                const qty = p.quantity || 1;
+                                const price =
+                                  p.totalPrice !== undefined
+                                    ? Number(p.totalPrice)
+                                    : Number(p.unitPrice || 0) * qty;
+                                return {
+                                  rowKey: `p-${idx}`,
+                                  name: translatePortionName(p, customerLanguage),
+                                  qty,
+                                  priceText: `${currency}${formatPrice(price)}`
+                                };
+                              })
+                            },
+                            ...(hasGlobalAddons
+                              ? [
+                                  {
+                                    key: 'addons',
+                                    label: item.addonGroupName || (customerLanguage === 'bn' ? 'অতিরিক্ত অ্যাড-অন' : 'EXTRA ADD-ONS'),
+                                    isFirst: false,
+                                    isFinal: true,
+                                    rows: normalizedAddons.map((addon, idx) => {
+                                      const qty = addon.quantity || 1;
+                                      const price = (Number(addon.price) || 0) * qty;
+                                      const isFreeIncluded = item.addonSelectionType === 'included' && price === 0;
+                                      return {
+                                        rowKey: addon.id || `a-${idx}`,
+                                        name: translateAddonName(addon, customerLanguage),
+                                        qty,
+                                        priceText: isFreeIncluded
+                                          ? (customerLanguage === 'bn' ? 'অন্তর্ভুক্ত' : 'Included')
+                                          : `+${currency}${formatPrice(price)}`
+                                      };
+                                    })
+                                  }
+                                ]
+                              : [])
+                          ]
+                        : [];
 
                       return (
                         <div
@@ -5330,60 +5544,177 @@ export default function App() {
 
                           {/* Middle Sublist: Portion & Extra Add-ons Timeline */}
                           <div className="mt-3.5 ml-2 sm:ml-2.5">
-                            {sublistSections.map((section) => (
-                              <React.Fragment key={section.key}>
+                            {hasPerPortionAddons ? (
+                              <>
                                 <div className="flex items-stretch gap-2.5">
                                   <div className="w-5 relative shrink-0" aria-hidden="true">
-                                    <span
-                                      className={`absolute left-1/2 -translate-x-1/2 ${
-                                        section.isFirst ? 'top-0.5' : 'top-0'
-                                      } bottom-0 border-l-[1.5px] border-dashed border-[#F59E0B]/45`}
-                                    />
+                                    <span className="absolute left-1/2 -translate-x-1/2 top-0.5 bottom-0 border-l-[1.5px] border-dashed border-[#F59E0B]/45" />
                                   </div>
                                   <span
-                                    className={`text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 leading-none ${
-                                      section.isFirst ? 'pb-1.5' : 'pt-2.5 pb-1.5'
-                                    } ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}
+                                    className={`text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 leading-none pb-1.5 ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}
                                   >
-                                    {section.label}
+                                    {customerLanguage === 'bn' ? 'পরিমাণ' : 'PORTION'}
                                   </span>
                                 </div>
 
-                                {section.rows.map((row, rIdx) => {
-                                  const isLastOverallDot =
-                                    section.isFinal && rIdx === section.rows.length - 1;
+                                {normalizedPortions.map((p, pIdx) => {
+                                  const qty = p.quantity || 1;
+                                  const price =
+                                    p.totalPrice !== undefined
+                                      ? Number(p.totalPrice)
+                                      : Number(p.unitPrice || 0) * qty;
+                                  const pAddons = Array.isArray(p.addons) ? p.addons : [];
+                                  const isLastPortion = pIdx === normalizedPortions.length - 1;
+                                  const portionIsFinalRow = isLastPortion && pAddons.length === 0;
+                                  const groupLabel = p.addonGroupName || (customerLanguage === 'bn' ? 'অতিরিক্ত অ্যাড-অন' : 'EXTRA ADD-ONS');
 
                                   return (
-                                    <div key={row.rowKey} className="flex items-stretch gap-2.5">
-                                      <div
-                                        className="w-5 relative shrink-0 flex items-center justify-center"
-                                        aria-hidden="true"
-                                      >
-                                        <span
-                                          className={`absolute left-1/2 -translate-x-1/2 top-0 ${
-                                            isLastOverallDot ? 'h-1/2' : 'bottom-0'
-                                          } border-l-[1.5px] border-dashed border-[#F59E0B]/45`}
-                                        />
-                                        <span className="relative z-10 w-2.5 h-2.5 rounded-full bg-[#F59E0B] shadow-[0_0_8px_rgba(245,158,11,0.45)] shrink-0" />
+                                    <React.Fragment key={`pw-p-${pIdx}`}>
+                                      <div className="flex items-stretch gap-2.5">
+                                        <div
+                                          className="w-5 relative shrink-0 flex items-center justify-center"
+                                          aria-hidden="true"
+                                        >
+                                          <span
+                                            className={`absolute left-1/2 -translate-x-1/2 top-0 ${
+                                              portionIsFinalRow ? 'h-1/2' : 'bottom-0'
+                                            } border-l-[1.5px] border-dashed border-[#F59E0B]/45`}
+                                          />
+                                          <span className="relative z-10 w-2.5 h-2.5 rounded-full bg-[#F59E0B] shadow-[0_0_8px_rgba(245,158,11,0.45)] shrink-0" />
+                                        </div>
+                                        <div className="flex-1 min-w-0 flex items-baseline justify-between gap-3 py-0.5">
+                                          <span className={`text-[13.5px] sm:text-[14.5px] font-semibold text-white/95 leading-snug whitespace-normal break-words ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}>
+                                            {translatePortionName(p, customerLanguage)}
+                                            {qty > 1 ? (
+                                              <span className="text-[#F59E0B] font-bold text-xs ml-1.5">
+                                                ×{customerLanguage === 'bn' ? toBengaliDigits(qty) : qty}
+                                              </span>
+                                            ) : null}
+                                          </span>
+                                          <span className="text-[13.5px] sm:text-[14.5px] font-bold text-white tabular-nums shrink-0">
+                                            {currency}{formatPrice(price)}
+                                          </span>
+                                        </div>
                                       </div>
-                                      <div className="flex-1 min-w-0 flex items-baseline justify-between gap-3 py-0.5">
-                                        <span className={`text-[13.5px] sm:text-[14.5px] font-semibold text-white/95 leading-snug whitespace-normal break-words ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}>
-                                          {row.name}
-                                          {row.qty > 1 ? (
-                                            <span className="text-[#F59E0B] font-bold text-xs ml-1.5">
-                                              ×{customerLanguage === 'bn' ? toBengaliDigits(row.qty) : row.qty}
+
+                                      {pAddons.length > 0 && (
+                                        <>
+                                          <div className="flex items-stretch gap-2.5">
+                                            <div className="w-5 relative shrink-0" aria-hidden="true">
+                                              <span className="absolute left-1/2 -translate-x-1/2 top-0 bottom-0 border-l-[1.5px] border-dashed border-[#F59E0B]/45" />
+                                            </div>
+                                            <span
+                                              className={`pl-3 pt-1.5 pb-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[#F59E0B]/85 leading-none ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}
+                                            >
+                                              {groupLabel}
                                             </span>
-                                          ) : null}
-                                        </span>
-                                        <span className="text-[13.5px] sm:text-[14.5px] font-bold text-white tabular-nums shrink-0">
-                                          {row.priceText}
-                                        </span>
-                                      </div>
-                                    </div>
+                                          </div>
+
+                                          {pAddons.map((addon, aIdx) => {
+                                            const aQty = addon.quantity || 1;
+                                            const aPrice = (Number(addon.price) || 0) * aQty;
+                                            const isLastOverallDot = isLastPortion && aIdx === pAddons.length - 1;
+                                            const isFreeIncluded = p.addonSelectionType === 'included' && aPrice === 0;
+
+                                            return (
+                                              <div
+                                                key={`pw-p-${pIdx}-a-${addon.id || aIdx}`}
+                                                className="flex items-stretch gap-2.5"
+                                              >
+                                                <div
+                                                  className="w-5 relative shrink-0 flex items-center justify-center"
+                                                  aria-hidden="true"
+                                                >
+                                                  <span
+                                                    className={`absolute left-1/2 -translate-x-1/2 top-0 ${
+                                                      isLastOverallDot ? 'h-1/2' : 'bottom-0'
+                                                    } border-l-[1.5px] border-dashed border-[#F59E0B]/45`}
+                                                  />
+                                                  <span className="absolute left-1/2 top-1/2 w-2.5 border-t-[1.5px] border-dashed border-[#F59E0B]/45" />
+                                                </div>
+                                                <div className="flex-1 min-w-0 flex items-baseline justify-between gap-3 py-0.5 pl-3">
+                                                  <span className={`inline-flex items-center gap-2 text-[12.5px] sm:text-[13.5px] font-medium text-slate-200 leading-snug whitespace-normal break-words ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}>
+                                                    <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B]/85 shrink-0" />
+                                                    <span>
+                                                      {translateAddonName(addon, customerLanguage)}
+                                                      {aQty > 1 ? (
+                                                        <span className="text-[#F59E0B] font-bold text-xs ml-1.5">
+                                                          ×{customerLanguage === 'bn' ? toBengaliDigits(aQty) : aQty}
+                                                        </span>
+                                                      ) : null}
+                                                    </span>
+                                                  </span>
+                                                  <span className={`text-[12.5px] sm:text-[13.5px] font-semibold tabular-nums shrink-0 ${isFreeIncluded ? 'text-emerald-400' : 'text-white/90'}`}>
+                                                    {isFreeIncluded
+                                                      ? (customerLanguage === 'bn' ? 'অন্তর্ভুক্ত' : 'Included')
+                                                      : `+${currency}${formatPrice(aPrice)}`}
+                                                  </span>
+                                                </div>
+                                              </div>
+                                            );
+                                          })}
+                                        </>
+                                      )}
+                                    </React.Fragment>
                                   );
                                 })}
-                              </React.Fragment>
-                            ))}
+                              </>
+                            ) : (
+                              sublistSections.map((section) => (
+                                <React.Fragment key={section.key}>
+                                  <div className="flex items-stretch gap-2.5">
+                                    <div className="w-5 relative shrink-0" aria-hidden="true">
+                                      <span
+                                        className={`absolute left-1/2 -translate-x-1/2 ${
+                                          section.isFirst ? 'top-0.5' : 'top-0'
+                                        } bottom-0 border-l-[1.5px] border-dashed border-[#F59E0B]/45`}
+                                      />
+                                    </div>
+                                    <span
+                                      className={`text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 leading-none ${
+                                        section.isFirst ? 'pb-1.5' : 'pt-2.5 pb-1.5'
+                                      } ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}
+                                    >
+                                      {section.label}
+                                    </span>
+                                  </div>
+
+                                  {section.rows.map((row, rIdx) => {
+                                    const isLastOverallDot =
+                                      section.isFinal && rIdx === section.rows.length - 1;
+
+                                    return (
+                                      <div key={row.rowKey} className="flex items-stretch gap-2.5">
+                                        <div
+                                          className="w-5 relative shrink-0 flex items-center justify-center"
+                                          aria-hidden="true"
+                                        >
+                                          <span
+                                            className={`absolute left-1/2 -translate-x-1/2 top-0 ${
+                                              isLastOverallDot ? 'h-1/2' : 'bottom-0'
+                                            } border-l-[1.5px] border-dashed border-[#F59E0B]/45`}
+                                          />
+                                          <span className="relative z-10 w-2.5 h-2.5 rounded-full bg-[#F59E0B] shadow-[0_0_8px_rgba(245,158,11,0.45)] shrink-0" />
+                                        </div>
+                                        <div className="flex-1 min-w-0 flex items-baseline justify-between gap-3 py-0.5">
+                                          <span className={`text-[13.5px] sm:text-[14.5px] font-semibold text-white/95 leading-snug whitespace-normal break-words ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}>
+                                            {row.name}
+                                            {row.qty > 1 ? (
+                                              <span className="text-[#F59E0B] font-bold text-xs ml-1.5">
+                                                ×{customerLanguage === 'bn' ? toBengaliDigits(row.qty) : row.qty}
+                                              </span>
+                                            ) : null}
+                                          </span>
+                                          <span className="text-[13.5px] sm:text-[14.5px] font-bold text-white tabular-nums shrink-0">
+                                            {row.priceText}
+                                          </span>
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                </React.Fragment>
+                              ))
+                            )}
                           </div>
 
                           {/* Bottom Divider + Quantity Pill & Item Total */}
@@ -6321,19 +6652,22 @@ export default function App() {
               )}
 
               {/* Add-ons */}
-              {adminConfig.features.enableAddons && activeFood.customizable?.addons && (
+              {adminConfig.features.enableAddons && activeAddonConfig.addons.length > 0 && (
                 <div>
                   <label className="text-[11px] font-bold uppercase tracking-wider text-orange-400 block mb-1.5">
-                    {adminConfig.labels.addonsTitle}
+                    {activeAddonConfig.groupName || adminConfig.labels.addonsTitle}
                   </label>
                   <div className="space-y-1.5">
-                    {activeFood.customizable.addons.map((addon) => {
-                      const isSelected = selectedAddons.some(a => a.id === addon.id);
+                    {activeAddonConfig.addons.map((addon) => {
+                      const isIncludedMode = activeAddonConfig.selectionType === 'included';
+                      const isSelected = isIncludedMode || selectedAddons.some(a => a.id === addon.id);
                       return (
                         <div
                           key={addon.id}
                           onClick={() => toggleAddon(addon)}
-                          className={`p-2.5 rounded-xl border flex items-center justify-between transition-all cursor-pointer ${isSelected
+                          className={`p-2.5 rounded-xl border flex items-center justify-between transition-all ${
+                            isIncludedMode ? 'cursor-default' : 'cursor-pointer'
+                          } ${isSelected
                               ? 'bg-orange-500/20 border-orange-400 text-white font-semibold'
                               : 'bg-white/5 border-white/10 text-slate-300 hover:bg-white/10'
                             }`}
@@ -6345,7 +6679,9 @@ export default function App() {
                             </div>
                             <span className="text-xs">{addon.name}</span>
                           </div>
-                          <span className="text-xs font-bold text-orange-400">+{currency}{formatPrice(addon.price)}</span>
+                          <span className="text-xs font-bold text-orange-400">
+                            {isIncludedMode && Number(addon.price || 0) === 0 ? 'Included' : `+${currency}${formatPrice(addon.price)}`}
+                          </span>
                         </div>
                       );
                     })}

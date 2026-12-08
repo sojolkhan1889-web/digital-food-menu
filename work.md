@@ -1603,3 +1603,30 @@ This file records all architectural specifications, resolved issues, feature imp
 - **2. Settings & Queue Timeline UI (`NotificationAdsSettingsView.jsx`, `NotificationMarketingView.jsx`):**
   - Added **Customer Notification Interval (Minutes)** (`30` default) under `Native Followers Marketing` in `NotificationAdsSettingsView.jsx`.
   - Added the **Native Notification Delivery Queue** timeline panel in `NotificationMarketingView.jsx` (`Manage Campaigns` tab) displaying Sent/Queued waves with `Asia/Dhaka` times, `{interval} min interval` connectors, queued badge count, and a `Check Due Queue` action.
+
+### Update: Restaurant Digital Ads Mobile App Layout (Dec 08, 2026)
+- **Mobile App UI (`3d-menu/src/admin/components/RestaurantDigitalAdsView.jsx`):**
+  - Added an app-style mobile layout (`md:hidden`, `< 768px`) matching the `PhoneMenu · Digital Ads` HTML template while preserving the existing desktop layout (`md:block`) untouched and sharing all live Supabase data, Dark/Light mode, and modals.
+  - Added fixed 4-tab bottom navigation (`Overview`, `Campaigns`, `Results`, `Requests`) with safe-area padding, pending request count badge, 2-column KPI grid with sparklines, horizontal Ad Channels rows, 4-column metric strip campaign cards with `View all N campaigns` expansion, Performance Snapshot period filters + request cards, and responsive modal containers (`max-h-[92dvh]`).
+
+### Update: Platform Fee Settlement Mobile App Layout (Dec 08, 2026)
+- **Mobile App UI (`3d-menu/src/admin/components/RestaurantSettlementView.jsx`):**
+  - Added a mobile-app layout (`md:hidden`, `< 768px`) matching the `Digital Ads` mobile design system and the 3-tab bottom navigation (`Overview`, `Settlements`, `Payments`), while preserving the desktop layout (`md:block`) untouched.
+  - Added fixed 3-tab bottom navigation (`Overview` with Home icon, `Settlements` with Wallet icon + payable count badge, `Payments` with Clock icon + pending verification badge), 2-column KPI grid, contextual verification/pending/overdue banners with quick `Settle Due` / `View submission` CTAs, search + pill filters, 4-column financial strip Settlement cards, Payment History cards, and mobile-polished details modals (`max-h-[92dvh]`).
+
+### Update: Portion-Wise Add-Ons System (Dec 09, 2026)
+- **1. Menu Builder Step 3 (`3d-menu/src/admin/AddFoodWizard.jsx`):**
+  - Added **Choose Portions** dropdown right below the `Enable extra choices` toggle whenever Multiple Sizes are enabled, including **`None (Apply to all portions)`** and each defined portion size.
+  - Selecting a specific portion lets the restaurant configure an independent **Group Name**, **Customers can choose** (`One option` / `Multiple options`), **Maximum selections**, and **Extra items** stored in `customizable.portions[idx].addonsConfig` (with `customizable.portionWiseAddons = true`); selecting `None` uses the shared `customizable.addons` across all portions.
+  - Updated Step 4 Customer Preview and Review Summary to preview and list portion-specific add-ons dynamically when switching portions.
+- **2. Customer Customization Modal (`3d-menu/src/App.jsx`):**
+  - Added `activeAddonConfig` resolver that dynamically switches displayed Add-Ons (plus group heading, `single` vs `multiple`, and `maxSelections` limits) based on the active selected portion size (`Half`, `Full`, etc.), automatically clears stale add-ons from another portion when switching sizes, and restores cart edits cleanly.
+
+### Update: Portion-Wise Extra Items in Your Order List Modal (Dec 09, 2026)
+- **Per-Portion Add-Ons Tracking & Order List UI (`3d-menu/src/App.jsx`):**
+  - Added `selectedAddonsByPortion` state + `getPortionAddonsForIdx` and `applyAddonUpdater` helpers so selecting multiple portion sizes (e.g., `Full` + `KACCHI PLATAR 1:5`) preserves each portion's selected or auto-included (`selectionType === 'included'`) extra items and calculates `addonsTotal` accurately across all selected portions.
+  - Updated `handleAddToListFromDetail`, `handleCloseDetailSheetWithoutAdd`, and `handleOpenDetailSheet` to attach and restore `addonGroupName`, `addonSelectionType`, and `addons` per portion object in `item.portions` while preserving flattened `item.addons` and `item.portionWiseAddons` for order submission compatibility.
+  - Updated the `YOUR ORDER LIST` modal timeline so each portion under `PORTION` renders its own Group Name and Extra items directly underneath that portion row (with `Included` / `অন্তর্ভুক্ত` label for free included extras), while keeping the single global `EXTRA ADD-ONS` section for non-portion-wise (`None` mode) items.
+- **Preserve Per-Portion Extra Items Across `None` Mode Saves (`AddFoodWizard.jsx`, `App.jsx`):**
+  - Updated `AddFoodWizard.jsx` save logic so each portion's `addonsConfig` (`extraOptions`) is always preserved even when saving under `None (Apply to all portions)` or with extras toggled off, rather than wiping per-portion extras.
+  - Updated both `AddFoodWizard.jsx` and `App.jsx` (`activeAddonConfig`) to respect explicit `customizable.portionWiseAddons !== undefined` booleans so `None` mode displays global extras on the frontend while keeping all individual portion extra items intact in storage until explicitly deleted.

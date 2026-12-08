@@ -17,7 +17,8 @@ import {
   Receipt,
   FileText,
   Info,
-  RotateCcw
+  RotateCcw,
+  Home
 } from 'lucide-react';
 import { formatDhakaDate, formatDhakaDateTime } from '../super/revenueSettlementService';
 
@@ -110,6 +111,9 @@ export default function RestaurantSettlementView({
   onRefresh
 }) {
   const [activeSubTab, setActiveSubTab] = useState('settlements'); // 'settlements' | 'payments'
+  const [mobileView, setMobileView] = useState('overview'); // 'overview' | 'settlements' | 'payments'
+  const [mobileCyclesExpanded, setMobileCyclesExpanded] = useState(false);
+  const [mobilePaymentsExpanded, setMobilePaymentsExpanded] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [periodFilter, setPeriodFilter] = useState('all');
@@ -277,8 +281,660 @@ export default function RestaurantSettlementView({
 
   const subtleText = isDark ? 'text-slate-400' : 'text-slate-500';
 
+  const mobileCardBg = isDark
+    ? 'bg-[#192537] border-[#334155] text-[#edf2fa]'
+    : 'bg-white border-[#e4e8ed] text-[#101829] shadow-[0_2px_4px_rgba(23,36,59,0.025)]';
+  const mobileSubBg = isDark ? 'bg-[#111b2a] border-[#334155]' : 'bg-[#f8fafc] border-[#e4e8ed]';
+  const mobileMuted = isDark ? 'text-[#a8b5c8]' : 'text-[#637082]';
+
+  const handleMobileTabSwitch = (nextView) => {
+    setMobileView(nextView);
+    if (nextView === 'settlements' || nextView === 'payments') {
+      setActiveSubTab(nextView);
+      setStatusFilter('all');
+      setSearchQuery('');
+      setPage(1);
+    }
+    if (typeof window !== 'undefined') {
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    }
+  };
+
+  const payableCycleCount =
+    pendingCycles.filter(c => c.submittableRemaining > 0).length +
+    overdueCycles.filter(c => c.submittableRemaining > 0).length;
+
+  const pendingVerificationCount = txns.filter(t => t.status === 'pending_verification').length;
+
+  const mobileKpis = [
+    {
+      label: 'Total Accrued Fee',
+      value: formatCurrency(totalAccruedFee),
+      sub: 'All-time platform fees',
+      icon: Coins,
+      iconColor: 'text-[#ed8a19]',
+      valueColor: '',
+      subTone: 'slate'
+    },
+    {
+      label: 'Current Cycle Fee',
+      value: formatCurrency(currentCycleFee),
+      sub: currentCycle?.periodLabel ? `${currentCycle.periodLabel}` : 'Active 7-day cycle',
+      icon: Calendar,
+      iconColor: 'text-sky-500',
+      valueColor: 'text-sky-600 dark:text-sky-400',
+      subTone: 'slate'
+    },
+    {
+      label: 'Total Payable Due',
+      value: formatCurrency(totalPayableDue),
+      sub: 'Pending + overdue',
+      icon: Wallet,
+      iconColor: 'text-rose-500',
+      valueColor: totalPayableDue > 0 ? 'text-rose-600 dark:text-rose-400' : '',
+      subTone: totalPayableDue > 0 ? 'red' : 'slate'
+    },
+    {
+      label: 'Pending Settlement',
+      value: formatCurrency(pendingTotal),
+      sub: `${pendingCycles.length} pending`,
+      icon: Clock,
+      iconColor: 'text-amber-500',
+      valueColor: 'text-amber-600 dark:text-amber-400',
+      subTone: pendingCycles.length > 0 ? 'amber' : 'slate'
+    },
+    {
+      label: 'Overdue Settlement',
+      value: formatCurrency(overdueTotal),
+      sub: `${overdueCycles.length} overdue`,
+      icon: AlertTriangle,
+      iconColor: 'text-red-500',
+      valueColor: overdueTotal > 0 ? 'text-red-600 dark:text-red-400' : '',
+      subTone: overdueCycles.length > 0 ? 'red' : 'slate'
+    },
+    {
+      label: 'Total Settled',
+      value: formatCurrency(totalSettledAmount),
+      sub: 'Verified payments',
+      icon: CheckCircle2,
+      iconColor: 'text-[#00845c] dark:text-[#61dfb0]',
+      valueColor: 'text-[#00845c] dark:text-[#61dfb0]',
+      subTone: 'green'
+    }
+  ];
+
+  const mobileVisibleCycles = mobileCyclesExpanded ? filteredCycles : filteredCycles.slice(0, 6);
+  const mobileVisibleTxns = mobilePaymentsExpanded ? filteredTxns : filteredTxns.slice(0, 6);
+
   return (
     <div className="space-y-5">
+      {/* =================================================================== */}
+      {/* MOBILE APP LAYOUT (< 768px) — Matches Digital Ads Mobile Experience */}
+      {/* =================================================================== */}
+      <div className="md:hidden pb-[88px]">
+        {/* Mobile Tab 1: Overview */}
+        {mobileView === 'overview' && (
+          <div className="animate-[fadeIn_0.16s_ease-out]">
+            <div className="grid grid-cols-2 gap-2 mb-[10px]">
+              <button
+                type="button"
+                onClick={handleRefreshClick}
+                className={`min-h-[40px] px-3 rounded-[9px] border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${mobileCardBg}`}
+              >
+                <RefreshCw className={`w-3.5 h-3.5 ${isRefreshing ? 'animate-spin text-orange-500' : ''}`} />
+                <span>Refresh</span>
+              </button>
+              <button
+                type="button"
+                onClick={handleExportStatement}
+                className={`min-h-[40px] px-3 rounded-[9px] border text-xs font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${mobileCardBg}`}
+              >
+                <Download className="w-3.5 h-3.5" />
+                <span>Export CSV</span>
+              </button>
+            </div>
+
+            {totalPayableDue > 0 && (
+              <button
+                type="button"
+                onClick={() => onOpenSettleModal && onOpenSettleModal(primaryCycle?.id || '')}
+                className="w-full min-h-[44px] rounded-[9px] bg-gradient-to-r from-[#ff7b0a] to-[#ff6500] text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 mb-[11px] cursor-pointer active:scale-[0.99] transition-transform shadow-xs"
+              >
+                <Wallet className="w-4 h-4" />
+                <span>Settle Due · {formatCurrency(totalPayableDue)}</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            )}
+
+            {/* Mobile Contextual Banners */}
+            {pendingVerificationTotal > 0 && (
+              <div className="rounded-[11px] p-[13px] mb-[10px] bg-gradient-to-r from-[#1D63D0] via-[#1351B4] to-[#0B3C91] text-white shadow-xs">
+                <div className="flex items-start gap-2.5">
+                  <div className="p-1.5 rounded-[8px] bg-white/15 shrink-0">
+                    <CheckCircle2 className="w-4 h-4 text-white" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h3 className="text-[14px] font-bold leading-snug">Thank you for submitting your payment!</h3>
+                    <p className="text-[11px] text-blue-100 mt-0.5">We are verifying your transaction · Awaiting verification</p>
+                  </div>
+                </div>
+                <div className="flex items-center justify-between border-t border-white/20 mt-2.5 pt-2">
+                  <div>
+                    <small className="block text-[10px] text-blue-100">Submitted amount</small>
+                    <strong className="text-[19px] font-bold font-mono">{formatCurrency(pendingVerificationTotal)}</strong>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleMobileTabSwitch('payments')}
+                    className="px-3 min-h-[36px] rounded-[8px] bg-white text-[#0F172A] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                  >
+                    <span>View submission</span>
+                    <ArrowRight className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {pendingCycles
+              .filter(c => c.submittableRemaining > 0)
+              .map(cycle => (
+                <div
+                  key={`m_pending_${cycle.id}`}
+                  className="rounded-[11px] p-[13px] mb-[10px] bg-gradient-to-r from-[#FACC15] via-[#FBBF24] to-[#F59E0B] text-[#0F172A] shadow-xs"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-1.5 rounded-[8px] bg-black/10 shrink-0">
+                      <Clock className="w-4 h-4 text-[#0F172A]" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-[14px] font-bold leading-snug">Platform fee payment pending</h3>
+                      <p className="text-[11px] text-[#0F172A]/85 mt-0.5">
+                        {cycle.periodLabel ? `${cycle.periodLabel} · ` : ''}Due {formatDhakaDate(cycle.paymentDueDate)} ·{' '}
+                        <span className="px-1.5 py-[1px] rounded bg-black/10 text-[10px] font-bold">
+                          {cycle.graceDaysRemaining}d remaining
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-black/15 mt-2.5 pt-2">
+                    <div>
+                      <small className="block text-[10px] text-[#0F172A]/80">Outstanding amount</small>
+                      <strong className="text-[19px] font-bold font-mono">{formatCurrency(cycle.submittableRemaining)}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettleModal && onOpenSettleModal(cycle.id)}
+                      className="px-3 min-h-[36px] rounded-[8px] bg-[#0B1324] text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Settle Due</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+            {overdueCycles
+              .filter(c => c.submittableRemaining > 0)
+              .map(cycle => (
+                <div
+                  key={`m_overdue_${cycle.id}`}
+                  className="rounded-[11px] p-[13px] mb-[10px] bg-gradient-to-r from-[#d9262d] to-[#b61920] text-white shadow-xs"
+                >
+                  <div className="flex items-start gap-2.5">
+                    <div className="p-1.5 rounded-[8px] bg-white/15 shrink-0">
+                      <AlertTriangle className="w-4 h-4 text-white" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <h3 className="text-[14px] font-bold leading-snug">Platform fee payment overdue</h3>
+                      <p className="text-[11px] text-red-100 mt-0.5">
+                        {cycle.periodLabel ? `${cycle.periodLabel} · ` : ''}Due {formatDhakaDate(cycle.paymentDueDate)} ·{' '}
+                        <span className="px-1.5 py-[1px] rounded bg-white/20 text-[10px] font-bold">
+                          {cycle.daysOverdue}d overdue
+                        </span>
+                      </p>
+                    </div>
+                  </div>
+                  <div className="flex items-center justify-between border-t border-white/20 mt-2.5 pt-2">
+                    <div>
+                      <small className="block text-[10px] text-red-100">Outstanding amount</small>
+                      <strong className="text-[19px] font-bold font-mono">{formatCurrency(cycle.submittableRemaining)}</strong>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onOpenSettleModal && onOpenSettleModal(cycle.id)}
+                      className="px-3 min-h-[36px] rounded-[8px] bg-white text-[#111827] text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
+                    >
+                      <span>Settle Due</span>
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+
+            {/* 2-Column Mobile KPI Grid */}
+            <div className="grid grid-cols-2 gap-[9px] mt-1">
+              {mobileKpis.map(card => {
+                const KIcon = card.icon;
+                const pillCls =
+                  card.subTone === 'green'
+                    ? (isDark ? 'bg-[#173d32] text-[#61dfb0]' : 'bg-[#e5f9ef] text-[#00845c]')
+                    : card.subTone === 'red'
+                    ? 'bg-[#ffe6ed] text-[#bd2450]'
+                    : card.subTone === 'amber'
+                    ? (isDark ? 'bg-amber-950/60 text-amber-300' : 'bg-amber-50 text-amber-700')
+                    : (isDark ? 'bg-[#111b2a] text-[#a8b5c8]' : 'bg-[#f8fafc] text-[#637082]');
+
+                return (
+                  <div key={`ms_${card.label}`} className={`p-[10px] rounded-[10px] border min-w-0 ${mobileCardBg}`}>
+                    <div className="flex items-center gap-[6px] text-[11px] font-bold min-h-[26px]">
+                      <KIcon className={`w-[16px] h-[16px] shrink-0 ${card.iconColor}`} />
+                      <span className="leading-tight truncate">{card.label}</span>
+                    </div>
+                    <div className="my-1">
+                      <strong className={`text-[20px] font-extrabold leading-[1.2] tabular-nums ${card.valueColor}`}>
+                        {card.value}
+                      </strong>
+                    </div>
+                    <small className={`inline-block text-[10px] px-1.5 py-[2px] rounded-[4px] truncate max-w-full ${pillCls}`}>
+                      {card.sub}
+                    </small>
+                  </div>
+                );
+              })}
+            </div>
+
+            {currentCycle && (
+              <div className={`flex items-start gap-2.5 p-3 rounded-[10px] border mt-[11px] text-xs ${
+                isDark ? 'bg-[#30291f] border-[#4a3c28] text-[#edf2fa]' : 'bg-[#fff8f1] border-[#f5e7d9] text-[#101829]'
+              }`}>
+                <Info className="w-4 h-4 text-[#ee780c] shrink-0 mt-0.5" />
+                <div>
+                  <div className="font-bold">Active Cycle: {currentCycle.periodLabel}</div>
+                  <p className={`text-[11px] mt-0.5 ${mobileMuted}`}>
+                    7-day cycle fees (৳5/order) become payable after close. Due date:{' '}
+                    <strong>{formatDhakaDate(currentCycle.paymentDueDate)}</strong>.
+                  </p>
+                </div>
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => handleMobileTabSwitch('settlements')}
+              className={`w-full mt-3 min-h-[40px] rounded-[9px] border border-[#ff710b] text-[#e65909] font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                isDark ? 'bg-[#192537]' : 'bg-white'
+              }`}
+            >
+              <span>View Settlement History ({allCycles.length})</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Tab 2: Settlements */}
+        {mobileView === 'settlements' && (
+          <div className="animate-[fadeIn_0.16s_ease-out]">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <h2 className="text-[17px] font-bold tracking-[-0.4px]">Settlement History</h2>
+              <small className={`text-[11px] ${mobileMuted}`}>{filteredCycles.length} cycles</small>
+            </div>
+
+            <div className="relative mb-2.5">
+              <Search className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${mobileMuted}`} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+                placeholder="Search settlement ID or period..."
+                className={`w-full pl-9 pr-3 min-h-[40px] rounded-[9px] border text-xs outline-none focus:border-[#ff710b] ${
+                  isDark ? 'bg-[#192537] border-[#334155] text-white placeholder:text-slate-500' : 'bg-white border-[#e4e8ed] text-[#101829] placeholder:text-slate-400'
+                }`}
+              />
+            </div>
+
+            <div className="flex gap-[6px] mb-2 overflow-x-auto scrollbar-none">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'overdue', label: 'Overdue' },
+                { id: 'pending', label: 'Pending' },
+                { id: 'in_progress', label: 'In Progress' },
+                { id: 'settled', label: 'Settled' },
+                { id: 'payment_submitted', label: 'Submitted' },
+                { id: 'payment_rejected', label: 'Rejected' }
+              ].map(f => {
+                const isActive = statusFilter === f.id;
+                return (
+                  <button
+                    key={`msf_${f.id}`}
+                    type="button"
+                    onClick={() => { setStatusFilter(f.id); setPage(1); }}
+                    className={`whitespace-nowrap min-h-[34px] px-3 rounded-[9px] border text-[11px] cursor-pointer ${
+                      isActive ? 'bg-[#ff710b] text-white border-[#ff710b] font-bold' : `${mobileCardBg} font-normal`
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 mb-3">
+              {[
+                { id: 'all', label: 'All Periods' },
+                { id: 'current', label: 'Current Cycle' },
+                { id: 'past', label: 'Past Cycles' }
+              ].map(pf => {
+                const active = periodFilter === pf.id;
+                return (
+                  <button
+                    key={`mpf_${pf.id}`}
+                    type="button"
+                    onClick={() => { setPeriodFilter(pf.id); setPage(1); }}
+                    className={`min-h-[34px] rounded-[8px] border text-[11px] font-semibold cursor-pointer ${
+                      active
+                        ? (isDark ? 'bg-orange-950/50 border-[#ff710b] text-orange-300' : 'bg-[#fff8f1] border-[#ff710b] text-[#e65909]')
+                        : mobileCardBg
+                    }`}
+                  >
+                    {pf.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {mobileVisibleCycles.length === 0 ? (
+              <div className={`text-center py-[30px] px-[15px] rounded-[10px] border ${mobileCardBg}`}>
+                <h3 className="text-[14px] font-bold mb-1">No matching settlements</h3>
+                <p className={`text-xs ${mobileMuted}`}>Adjust your search or status filter above.</p>
+              </div>
+            ) : (
+              <div className="space-y-[9px]">
+                {mobileVisibleCycles.map(cycle => {
+                  const badge = getStatusBadgeConfig(cycle);
+                  return (
+                    <article key={`mc_${cycle.id}`} className={`p-3 rounded-[11px] border ${mobileCardBg}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-[13px] font-bold leading-snug truncate">{cycle.periodLabel}</h3>
+                          <p className={`text-[10px] font-mono mt-0.5 ${mobileMuted}`}>{cycle.id}</p>
+                        </div>
+                        <span className={`inline-flex flex-col items-end px-2 py-0.5 rounded-[6px] border text-[10px] font-bold shrink-0 ${badge.bg}`}>
+                          <span>{badge.label}</span>
+                          {badge.sub && <span className="text-[9px] opacity-85">{badge.sub}</span>}
+                        </span>
+                      </div>
+
+                      <div className={`grid grid-cols-4 rounded-[7px] my-2.5 py-[6px] text-center border ${mobileSubBg}`}>
+                        <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
+                          <small className={`block text-[9px] ${mobileMuted}`}>Bills</small>
+                          <b className="block text-[13px] mt-0.5 tabular-nums">{cycle.totalOrders}</b>
+                        </div>
+                        <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
+                          <small className={`block text-[9px] ${mobileMuted}`}>Accrued</small>
+                          <b className="block text-[13px] mt-0.5 tabular-nums">{formatCurrency(cycle.accruedFee)}</b>
+                        </div>
+                        <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
+                          <small className={`block text-[9px] ${mobileMuted}`}>Paid</small>
+                          <b className="block text-[13px] mt-0.5 text-emerald-600 dark:text-emerald-400 tabular-nums">{formatCurrency(cycle.paidAmount)}</b>
+                        </div>
+                        <div>
+                          <small className={`block text-[9px] ${mobileMuted}`}>Due</small>
+                          <b className={`block text-[13px] mt-0.5 tabular-nums ${cycle.remainingDue > 0 ? 'text-rose-600 dark:text-rose-400' : ''}`}>
+                            {formatCurrency(cycle.remainingDue)}
+                          </b>
+                        </div>
+                      </div>
+
+                      <div className={`flex items-center justify-between text-[10px] mb-2.5 ${mobileMuted}`}>
+                        <span>Due: {formatDhakaDate(cycle.paymentDueDate)}</span>
+                        <span>Settled: {cycle.settledAt ? formatDhakaDate(cycle.settledAt) : '—'}</span>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setDetailsCycle(cycle)}
+                          className={`flex-1 min-h-[36px] px-2.5 rounded-[9px] border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                            isDark ? 'border-slate-600 text-slate-200' : 'border-[#bdc7d0] text-[#101829] bg-white'
+                          }`}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>{cycle.displayStatus === 'payment_submitted' ? 'View Status' : 'View Details'}</span>
+                        </button>
+
+                        {cycle.displayStatus === 'payment_rejected' ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSettleModal && onOpenSettleModal(cycle.id)}
+                            className="flex-1 min-h-[36px] px-2.5 rounded-[9px] bg-rose-600 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <RotateCcw className="w-3.5 h-3.5" />
+                            <span>Resubmit</span>
+                          </button>
+                        ) : (cycle.status === 'pending' || cycle.status === 'overdue') && cycle.submittableRemaining > 0 && cycle.displayStatus !== 'payment_submitted' ? (
+                          <button
+                            type="button"
+                            onClick={() => onOpenSettleModal && onOpenSettleModal(cycle.id)}
+                            className="flex-1 min-h-[36px] px-2.5 rounded-[9px] bg-gradient-to-r from-[#ff7b0a] to-[#ff6500] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                          >
+                            <Wallet className="w-3.5 h-3.5" />
+                            <span>Settle Due</span>
+                          </button>
+                        ) : cycle.status === 'settled' ? (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadReceipt(cycle, 'cycle')}
+                            className={`flex-1 min-h-[36px] px-2.5 rounded-[9px] border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                              isDark ? 'border-emerald-800 bg-emerald-950/40 text-emerald-300' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Receipt</span>
+                          </button>
+                        ) : null}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {filteredCycles.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setMobileCyclesExpanded(p => !p)}
+                className={`w-full mt-2.5 min-h-[39px] rounded-[9px] border border-[#ff710b] text-[#e65909] font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  isDark ? 'bg-[#192537]' : 'bg-white'
+                }`}
+              >
+                <span>{mobileCyclesExpanded ? 'Show fewer settlements' : `View all ${filteredCycles.length} settlements`}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Mobile Tab 3: Payments */}
+        {mobileView === 'payments' && (
+          <div className="animate-[fadeIn_0.16s_ease-out]">
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <h2 className="text-[17px] font-bold tracking-[-0.4px]">Payment History</h2>
+              <small className={`text-[11px] ${mobileMuted}`}>{filteredTxns.length} payments</small>
+            </div>
+
+            <div className="relative mb-2.5">
+              <Search className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${mobileMuted}`} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
+                placeholder="Search payment ID, TrxID, or period..."
+                className={`w-full pl-9 pr-3 min-h-[40px] rounded-[9px] border text-xs outline-none focus:border-[#ff710b] ${
+                  isDark ? 'bg-[#192537] border-[#334155] text-white placeholder:text-slate-500' : 'bg-white border-[#e4e8ed] text-[#101829] placeholder:text-slate-400'
+                }`}
+              />
+            </div>
+
+            <div className="flex gap-[6px] mb-3 overflow-x-auto scrollbar-none">
+              {[
+                { id: 'all', label: 'All' },
+                { id: 'pending_verification', label: 'Pending' },
+                { id: 'verified', label: 'Verified' },
+                { id: 'rejected', label: 'Rejected' }
+              ].map(f => {
+                const isActive = statusFilter === f.id;
+                return (
+                  <button
+                    key={`mpf_tab_${f.id}`}
+                    type="button"
+                    onClick={() => { setStatusFilter(f.id); setPage(1); }}
+                    className={`flex-1 whitespace-nowrap min-h-[34px] px-2.5 rounded-[9px] border text-[11px] cursor-pointer ${
+                      isActive ? 'bg-[#ff710b] text-white border-[#ff710b] font-bold' : `${mobileCardBg} font-normal`
+                    }`}
+                  >
+                    {f.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {mobileVisibleTxns.length === 0 ? (
+              <div className={`text-center py-[30px] px-[15px] rounded-[10px] border ${mobileCardBg}`}>
+                <h3 className="text-[14px] font-bold mb-1">No payment records</h3>
+                <p className={`text-xs ${mobileMuted}`}>Submitted fee settlement proofs will appear here.</p>
+              </div>
+            ) : (
+              <div className="space-y-[9px]">
+                {mobileVisibleTxns.map(txn => {
+                  const pBadge = getPaymentStatusBadge(txn.status);
+                  return (
+                    <article key={`mtxn_${txn.id}`} className={`p-3 rounded-[11px] border ${mobileCardBg}`}>
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <h3 className="text-[13px] font-bold leading-snug truncate">{txn.settlementPeriod}</h3>
+                          <p className={`text-[10px] font-mono mt-0.5 ${mobileMuted}`}>{txn.paymentId}</p>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <strong className="block text-[15px] font-extrabold tabular-nums">{formatCurrency(txn.amount)}</strong>
+                          <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-[5px] border text-[10px] font-bold ${pBadge.cls}`}>
+                            {pBadge.label}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className={`mt-2.5 pt-2 border-t text-[11px] space-y-1 ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
+                        <div className="flex justify-between gap-2">
+                          <span className={mobileMuted}>Date &amp; Time</span>
+                          <span className="font-medium">{formatDhakaDateTime(txn.paymentDate)}</span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className={mobileMuted}>Method</span>
+                          <span className="font-medium">{txn.paymentMethod || 'bKash Merchant QR'}</span>
+                        </div>
+                        <div className="flex justify-between gap-2">
+                          <span className={mobileMuted}>Transaction ID</span>
+                          <span className="font-mono font-bold">{txn.transactionRef || '—'}</span>
+                        </div>
+                      </div>
+
+                      {txn.rejectionReason && (
+                        <div className="mt-2 p-2 rounded-[8px] bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800 text-rose-700 dark:text-rose-300 text-[11px]">
+                          <strong>Rejected:</strong> {txn.rejectionReason}
+                        </div>
+                      )}
+
+                      <div className="flex items-center gap-2 mt-2.5">
+                        <button
+                          type="button"
+                          onClick={() => setDetailsPayment(txn)}
+                          className={`flex-1 min-h-[36px] px-2.5 rounded-[9px] border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                            isDark ? 'border-slate-600 text-slate-200' : 'border-[#bdc7d0] text-[#101829] bg-white'
+                          }`}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>View Details</span>
+                        </button>
+                        {txn.status === 'verified' && (
+                          <button
+                            type="button"
+                            onClick={() => handleDownloadReceipt(txn, 'payment')}
+                            className={`flex-1 min-h-[36px] px-2.5 rounded-[9px] border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                              isDark ? 'border-emerald-800 bg-emerald-950/40 text-emerald-300' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            }`}
+                          >
+                            <Download className="w-3.5 h-3.5" />
+                            <span>Receipt</span>
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            )}
+
+            {filteredTxns.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setMobilePaymentsExpanded(p => !p)}
+                className={`w-full mt-2.5 min-h-[39px] rounded-[9px] border border-[#ff710b] text-[#e65909] font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer ${
+                  isDark ? 'bg-[#192537]' : 'bg-white'
+                }`}
+              >
+                <span>{mobilePaymentsExpanded ? 'Show fewer payments' : `View all ${filteredTxns.length} payments`}</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Fixed 3-Tab Bottom Navigation Bar (Mobile App Only) matching attached reference */}
+      <nav
+        aria-label="Platform Fee Settlement sections"
+        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-3 border-t px-[5px] pt-[5px] pb-[max(5px,env(safe-area-inset-bottom))] shadow-[0_-3px_10px_rgba(32,48,64,0.06)] ${
+          isDark ? 'bg-[#192537] border-[#334155]' : 'bg-white border-[#e4e8ed]'
+        }`}
+      >
+        {[
+          { id: 'overview', label: 'Overview', icon: Home, badge: 0 },
+          { id: 'settlements', label: 'Settlements', icon: Wallet, badge: payableCycleCount },
+          { id: 'payments', label: 'Payments', icon: Clock, badge: pendingVerificationCount }
+        ].map(tab => {
+          const TabIcon = tab.icon;
+          const isActive = mobileView === tab.id;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              aria-current={isActive ? 'page' : 'false'}
+              onClick={() => handleMobileTabSwitch(tab.id)}
+              className={`relative flex flex-col items-center justify-center gap-[3px] min-h-[48px] p-1 text-[10px] cursor-pointer transition-colors ${
+                isActive
+                  ? 'text-[#ff5b00] font-bold'
+                  : (isDark ? 'text-[#a8b5c8] font-normal' : 'text-[#637082] font-normal')
+              }`}
+            >
+              <div className="relative">
+                <TabIcon className="w-[21px] h-[21px]" />
+                {tab.badge > 0 && (
+                  <span className={`absolute -top-1 -right-2 px-1 rounded-full text-white text-[9px] font-bold leading-[14px] ${
+                    tab.id === 'payments' ? 'bg-blue-600' : 'bg-[#ed253b]'
+                  }`}>
+                    {tab.badge}
+                  </span>
+                )}
+              </div>
+              <span>{tab.label}</span>
+            </button>
+          );
+        })}
+      </nav>
+
+      {/* =================================================================== */}
+      {/* DESKTOP LAYOUT (>= 768px) — Existing UI Preserved Intact            */}
+      {/* =================================================================== */}
+      <div className="hidden md:block space-y-5">
       {/* Header Toolbar */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
@@ -928,13 +1584,14 @@ export default function RestaurantSettlementView({
           </span>
         </div>
       )}
+      </div>
 
       {/* Settlement Details Modal */}
       {detailsCycle && (
-        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setDetailsCycle(null)}>
+        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4" onClick={() => setDetailsCycle(null)}>
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-xl rounded-2xl border shadow-2xl overflow-hidden ${surfaceCard}`}
+            className={`w-full max-w-xl max-h-[92dvh] flex flex-col rounded-[16px] sm:rounded-2xl border shadow-2xl overflow-hidden ${surfaceCard}`}
           >
             <div className={`px-5 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
               <div className="flex items-center gap-2.5">
@@ -1060,10 +1717,10 @@ export default function RestaurantSettlementView({
 
       {/* Payment Details Modal */}
       {detailsPayment && (
-        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4" onClick={() => setDetailsPayment(null)}>
+        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4" onClick={() => setDetailsPayment(null)}>
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden ${surfaceCard}`}
+            className={`w-full max-w-lg max-h-[92dvh] flex flex-col rounded-[16px] sm:rounded-2xl border shadow-2xl overflow-hidden ${surfaceCard}`}
           >
             <div className={`px-5 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
               <div className="flex items-center gap-2.5">

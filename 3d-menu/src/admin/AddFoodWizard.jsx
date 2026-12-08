@@ -103,6 +103,7 @@ export default function AddFoodWizard({
 
   // Step 3: Extra Choices / Addons State
   const [hasExtraChoices, setHasExtraChoices] = useState(false);
+  const [selectedExtrasPortion, setSelectedExtrasPortion] = useState('none'); // 'none' | string portion index ('0', '1', ...)
   const [choiceGroupName, setChoiceGroupName] = useState('Extra Add-ons');
   const [selectionType, setSelectionType] = useState('multiple'); // 'multiple' | 'single' | 'required'
   const [maxSelections, setMaxSelections] = useState(2);
@@ -111,6 +112,13 @@ export default function AddFoodWizard({
     { name: 'Extra Meat', nameNative: '', price: '120' }
   ]);
   const [draggedOptionIdx, setDraggedOptionIdx] = useState(null);
+
+  const createDefaultPortionAddonsConfig = (portionName = '') => ({
+    choiceGroupName: portionName ? `${portionName} Add-ons` : 'Extra Add-ons',
+    selectionType: 'multiple',
+    maxSelections: 3,
+    extraOptions: []
+  });
 
   // Step 4: Preview State
   const [previewLang, setPreviewLang] = useState('en'); // 'en' | 'bn'
@@ -162,15 +170,29 @@ export default function AddFoodWizard({
             const pct = Math.round(((regularP - sellingP) / regularP) * 100);
             val = String(pct);
           }
-          return {
-            name: p.name || '',
-            nameNative: p.name_native || p.name_bn || p.nameNative || '',
-            regularPrice: String(regularP || sellingP || ''),
-            price: String(sellingP || ''),
-            discountMode: mode,
-            discountValue: val
-          };
-        }));
+            return {
+              name: p.name || '',
+              nameNative: p.name_native || p.name_bn || p.nameNative || '',
+              regularPrice: String(regularP || sellingP || ''),
+              price: String(sellingP || ''),
+              discountMode: mode,
+              discountValue: val,
+              addonsConfig: p.addonsConfig
+                ? {
+                    choiceGroupName: p.addonsConfig.choiceGroupName || (p.name ? `${p.name} Add-ons` : 'Extra Add-ons'),
+                    selectionType: p.addonsConfig.selectionType || 'multiple',
+                    maxSelections: Number(p.addonsConfig.maxSelections || 3),
+                    extraOptions: Array.isArray(p.addonsConfig.addons)
+                      ? p.addonsConfig.addons.map(a => ({
+                          name: a.name || '',
+                          nameNative: a.name_native || a.name_bn || a.nameNative || '',
+                          price: String(a.price || 0)
+                        }))
+                      : []
+                  }
+                : undefined
+            };
+          }));
         setDefaultSizeIndex(0);
         setSinglePrice('');
         setSingleOldPrice('');
@@ -215,9 +237,22 @@ export default function AddFoodWizard({
         setDefaultSizeIndex(0);
       }
 
-      const hasAddons = editingFood.customizable?.addons && editingFood.customizable.addons.length > 0;
-      setHasExtraChoices(Boolean(hasAddons));
-      if (hasAddons) {
+      const hasGlobalAddons = editingFood.customizable?.addons && editingFood.customizable.addons.length > 0;
+      const firstPortionAddonIdx = hasPortions
+        ? editingFood.customizable.portions.findIndex(p => Array.isArray(p?.addonsConfig?.addons) && p.addonsConfig.addons.length > 0)
+        : -1;
+      const hasPortionWiseAddons = editingFood.customizable?.portionWiseAddons !== undefined
+        ? Boolean(editingFood.customizable.portionWiseAddons)
+        : firstPortionAddonIdx >= 0;
+
+      setHasExtraChoices(Boolean(hasGlobalAddons || hasPortionWiseAddons));
+      if (hasPortionWiseAddons && Boolean(editingFood.customizable?.portions?.length > 1)) {
+        setSelectedExtrasPortion(firstPortionAddonIdx >= 0 ? String(firstPortionAddonIdx) : '0');
+      } else {
+        setSelectedExtrasPortion('none');
+      }
+
+      if (hasGlobalAddons) {
         setExtraOptions(editingFood.customizable.addons.map(a => ({
           name: a.name || '',
           nameNative: a.name_native || a.name_bn || a.nameNative || '',
@@ -259,6 +294,7 @@ export default function AddFoodWizard({
       ]);
       setDefaultSizeIndex(0);
       setHasExtraChoices(false);
+      setSelectedExtrasPortion('none');
       setChoiceGroupName('Extra Add-ons');
       setSelectionType('multiple');
       setMaxSelections(2);
@@ -508,6 +544,8 @@ export default function AddFoodWizard({
     }));
   };
 
+  const hasDifferentSizesCheck = (pts) => Boolean(Array.isArray(pts) && pts.length > 1);
+
   const removePortion = (idx) => {
     if (portions.length <= 1) return;
     setPortions(prev => prev.filter((_, i) => i !== idx));
@@ -516,21 +554,83 @@ export default function AddFoodWizard({
     } else if (defaultSizeIndex > idx) {
       setDefaultSizeIndex(prev => prev - 1);
     }
+    if (selectedExtrasPortion !== 'none') {
+      const selIdx = Number(selectedExtrasPortion);
+      if (selIdx === idx) setSelectedExtrasPortion('0');
+      else if (selIdx > idx) setSelectedExtrasPortion(String(selIdx - 1));
+    }
   };
 
-  // Extra Choices Management
+  // Active Step 3 Extras Target: Global ('none' or single price) vs Individual Portion
+  const isPortionExtrasTarget = hasDifferentSizes && selectedExtrasPortion !== 'none' && portions[Number(selectedExtrasPortion)];
+  const activeExtrasPortionIdx = isPortionExtrasTarget ? Number(selectedExtrasPortion) : -1;
+  const activeExtrasConfig = isPortionExtrasTarget
+    ? (portions[activeExtrasPortionIdx]?.addonsConfig || createDefaultPortionAddonsConfig(portions[activeExtrasPortionIdx]?.name))
+    : { choiceGroupName, selectionType, maxSelections, extraOptions };
+
+  const updateActiveExtrasField = (field, value) => {
+    if (isPortionExtrasTarget) {
+      const pIdx = activeExtrasPortionIdx;
+      setPortions(prev => prev.map((p, i) => {
+        if (i !== pIdx) return p;
+        const curr = p.addonsConfig || createDefaultPortionAddonsConfig(p.name);
+        return { ...p, addonsConfig: { ...curr, [field]: value } };
+      }));
+      return;
+    }
+    if (field === 'choiceGroupName') setChoiceGroupName(value);
+    else if (field === 'selectionType') setSelectionType(value);
+    else if (field === 'maxSelections') setMaxSelections(value);
+    else if (field === 'extraOptions') setExtraOptions(value);
+  };
+
+  // Extra Choices Management (works for either 'None' Global or Selected Portion)
   const addExtraOption = () => {
-    setExtraOptions(prev => [...prev, { name: '', nameNative: '', price: '' }]);
+    if (isPortionExtrasTarget) {
+      const pIdx = activeExtrasPortionIdx;
+      setPortions(prev => prev.map((p, i) => {
+        if (i !== pIdx) return p;
+        const curr = p.addonsConfig || createDefaultPortionAddonsConfig(p.name);
+        return {
+          ...p,
+          addonsConfig: { ...curr, extraOptions: [...(curr.extraOptions || []), { name: '', nameNative: '', price: '' }] }
+        };
+      }));
+    } else {
+      setExtraOptions(prev => [...prev, { name: '', nameNative: '', price: '' }]);
+    }
   };
   const updateExtraOption = (idx, field, val) => {
-    setExtraOptions(prev => {
-      const next = [...prev];
-      next[idx][field] = val;
-      return next;
-    });
+    if (isPortionExtrasTarget) {
+      const pIdx = activeExtrasPortionIdx;
+      setPortions(prev => prev.map((p, i) => {
+        if (i !== pIdx) return p;
+        const curr = p.addonsConfig || createDefaultPortionAddonsConfig(p.name);
+        const nextOpts = (curr.extraOptions || []).map((o, oi) => (oi === idx ? { ...o, [field]: val } : o));
+        return { ...p, addonsConfig: { ...curr, extraOptions: nextOpts } };
+      }));
+    } else {
+      setExtraOptions(prev => {
+        const next = [...prev];
+        next[idx] = { ...next[idx], [field]: val };
+        return next;
+      });
+    }
   };
   const removeExtraOption = (idx) => {
-    setExtraOptions(prev => prev.filter((_, i) => i !== idx));
+    if (isPortionExtrasTarget) {
+      const pIdx = activeExtrasPortionIdx;
+      setPortions(prev => prev.map((p, i) => {
+        if (i !== pIdx) return p;
+        const curr = p.addonsConfig || createDefaultPortionAddonsConfig(p.name);
+        return {
+          ...p,
+          addonsConfig: { ...curr, extraOptions: (curr.extraOptions || []).filter((_, oi) => oi !== idx) }
+        };
+      }));
+    } else {
+      setExtraOptions(prev => prev.filter((_, i) => i !== idx));
+    }
   };
 
   const handleExtraDragStart = (e, index) => {
@@ -542,12 +642,25 @@ export default function AddFoodWizard({
   const handleExtraDragOver = (e, index) => {
     e.preventDefault();
     if (draggedOptionIdx === null || draggedOptionIdx === index) return;
-    setExtraOptions(prev => {
-      const next = [...prev];
-      const [dragged] = next.splice(draggedOptionIdx, 1);
-      next.splice(index, 0, dragged);
-      return next;
-    });
+    if (isPortionExtrasTarget) {
+      const pIdx = activeExtrasPortionIdx;
+      const fromIdx = draggedOptionIdx;
+      setPortions(prev => prev.map((p, i) => {
+        if (i !== pIdx) return p;
+        const curr = p.addonsConfig || createDefaultPortionAddonsConfig(p.name);
+        const nextOpts = [...(curr.extraOptions || [])];
+        const [dragged] = nextOpts.splice(fromIdx, 1);
+        nextOpts.splice(index, 0, dragged);
+        return { ...p, addonsConfig: { ...curr, extraOptions: nextOpts } };
+      }));
+    } else {
+      setExtraOptions(prev => {
+        const next = [...prev];
+        const [dragged] = next.splice(draggedOptionIdx, 1);
+        next.splice(index, 0, dragged);
+        return next;
+      });
+    }
     setDraggedOptionIdx(index);
   };
 
@@ -605,10 +718,19 @@ export default function AddFoodWizard({
       customizableData.discountValue = finalDiscountVal;
       customizableData.defaultSizeIndex = defaultSizeIndex;
 
+      const isPortionWiseSave = Boolean(
+        hasExtraChoices &&
+        hasDifferentSizes &&
+        selectedExtrasPortion !== 'none' &&
+        portions.some(p => (p.addonsConfig?.extraOptions || []).some(opt => opt.name.trim() !== ''))
+      );
+
       if (hasDifferentSizes) {
         customizableData.portions = portions.map((p, idx) => {
           const sellingP = Number(p.price || 0);
           const regularP = Number(p.regularPrice || p.price || 0);
+          // Preserve per-portion extra items even when saving under "None (Apply to all portions)"
+          const validPortionOpts = (p.addonsConfig?.extraOptions || []).filter(opt => opt.name.trim() !== '');
           return {
             name: p.name.trim(),
             name_native: p.nameNative?.trim() || undefined,
@@ -618,12 +740,33 @@ export default function AddFoodWizard({
             discountMode: p.discountMode || (regularP > sellingP ? 'percent' : 'none'),
             discountValue: p.discountValue || '',
             isDefault: idx === defaultSizeIndex,
-            extra: Math.max(0, sellingP - basePriceNum)
+            extra: Math.max(0, sellingP - basePriceNum),
+            addonsConfig: validPortionOpts.length > 0
+              ? {
+                  choiceGroupName: (p.addonsConfig?.choiceGroupName || `${p.name || 'Portion'} Add-ons`).trim(),
+                  selectionType: p.addonsConfig?.selectionType || 'multiple',
+                  maxSelections: Number(p.addonsConfig?.maxSelections || 3),
+                  addons: validPortionOpts.map((opt, i) => ({
+                    id: `addon_p${idx}_${Date.now()}_${i}`,
+                    name: opt.name.trim(),
+                    name_native: opt.nameNative?.trim() || undefined,
+                    name_bn: opt.nameNative?.trim() || undefined,
+                    price: Number(opt.price || 0)
+                  }))
+                }
+              : undefined
           };
         });
+      } else {
+        delete customizableData.portions;
       }
 
-      if (hasExtraChoices && extraOptions.length > 0) {
+      if (isPortionWiseSave) {
+        customizableData.portionWiseAddons = true;
+        delete customizableData.addons;
+        delete customizableData.choiceGroupName;
+      } else if (hasExtraChoices && extraOptions.some(opt => opt.name.trim() !== '')) {
+        customizableData.portionWiseAddons = false;
         customizableData.choiceGroupName = choiceGroupName.trim();
         customizableData.selectionType = selectionType;
         customizableData.maxSelections = maxSelections;
@@ -636,6 +779,10 @@ export default function AddFoodWizard({
             name_bn: opt.nameNative?.trim() || undefined,
             price: Number(opt.price || 0)
           }));
+      } else {
+        customizableData.portionWiseAddons = false;
+        delete customizableData.addons;
+        delete customizableData.choiceGroupName;
       }
 
       const newFood = {
@@ -1620,13 +1767,87 @@ export default function AddFoodWizard({
                   </p>
                 </div>
               ) : (
-                /* If ON: Selection Settings and Table */
+                /* If ON: Choose Portions + Selection Settings + Extra Items */
                 <div className="space-y-5">
+                  {/* Choose Portions Dropdown (Shown when item has Multiple sizes) */}
+                  {hasDifferentSizes && portions.length > 0 && (
+                    <div className={`p-4 rounded-xl border space-y-2.5 ${
+                      isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-slate-50/70 border-slate-200'
+                    }`}>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <label
+                            htmlFor="choose-portions-extras"
+                            className={`text-sm font-bold block ${isDark ? 'text-white' : 'text-slate-900'}`}
+                          >
+                            Choose Portions
+                          </label>
+                          <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                            Select "None" to apply one extras list to all portions, or pick a portion size to customize its own add-ons.
+                          </span>
+                        </div>
+                        <div className="relative sm:min-w-[240px]">
+                          <select
+                            id="choose-portions-extras"
+                            value={selectedExtrasPortion}
+                            onChange={(e) => setSelectedExtrasPortion(e.target.value)}
+                            className={`w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-lg border text-xs sm:text-sm font-bold cursor-pointer focus:outline-none focus:border-orange-500 ${
+                              isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                            }`}
+                          >
+                            <option value="none">None (Apply to all portions)</option>
+                            {portions.map((p, pIdx) => {
+                              const pOpts = (p.addonsConfig?.extraOptions || []).filter(o => o.name.trim() !== '');
+                              return (
+                                <option key={pIdx} value={String(pIdx)}>
+                                  {p.name || `Portion ${pIdx + 1}`}{pOpts.length > 0 ? ` (${pOpts.length} items)` : ''}
+                                </option>
+                              );
+                            })}
+                          </select>
+                          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+
+                      {selectedExtrasPortion !== 'none' && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                          {portions.map((p, pIdx) => {
+                            const count = (p.addonsConfig?.extraOptions || []).filter(o => o.name.trim() !== '').length;
+                            const isCurrent = String(pIdx) === selectedExtrasPortion;
+                            return (
+                              <button
+                                key={pIdx}
+                                type="button"
+                                onClick={() => setSelectedExtrasPortion(String(pIdx))}
+                                className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer transition-colors ${
+                                  isCurrent
+                                    ? 'bg-orange-600 text-white border-orange-600'
+                                    : count > 0
+                                    ? (isDark ? 'bg-emerald-950/50 text-emerald-300 border-emerald-800' : 'bg-emerald-50 text-emerald-700 border-emerald-200')
+                                    : (isDark ? 'bg-slate-900 text-slate-400 border-slate-700' : 'bg-white text-slate-600 border-slate-200')
+                                }`}
+                              >
+                                {p.name || `Portion ${pIdx + 1}`}: {count} {count === 1 ? 'item' : 'items'}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  )}
+
                   {/* Selection Settings Section */}
                   <div className="space-y-4">
-                    <h4 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      Selection settings
-                    </h4>
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                        Selection settings
+                      </h4>
+                      {isPortionExtrasTarget && (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-orange-500/10 text-orange-600 border border-orange-500/20">
+                          Editing: {portions[activeExtrasPortionIdx]?.name || `Portion ${activeExtrasPortionIdx + 1}`}
+                        </span>
+                      )}
+                    </div>
 
                     {/* Group Name */}
                     <div>
@@ -1636,25 +1857,25 @@ export default function AddFoodWizard({
                       <input
                         type="text"
                         placeholder="Extra Add-ons"
-                        value={choiceGroupName}
-                        onChange={(e) => setChoiceGroupName(e.target.value)}
+                        value={activeExtrasConfig.choiceGroupName}
+                        onChange={(e) => updateActiveExtrasField('choiceGroupName', e.target.value)}
                         className={`w-full px-3.5 py-2.5 rounded-lg border text-sm font-medium focus:outline-none focus:border-orange-500 ${
                           isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                         }`}
                       />
                     </div>
 
-                    {/* Customers can choose (One option vs Multiple options) */}
+                    {/* Customers can choose (One option vs Multiple options vs Options Include) */}
                     <div>
                       <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                         Customers can choose
                       </label>
-                      <div className="inline-flex p-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                      <div className="inline-flex flex-wrap p-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 gap-1">
                         <button
                           type="button"
-                          onClick={() => setSelectionType('single')}
-                          className={`px-6 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                            selectionType === 'single'
+                          onClick={() => updateActiveExtrasField('selectionType', 'single')}
+                          className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            activeExtrasConfig.selectionType === 'single'
                               ? 'bg-orange-600 text-white shadow-sm'
                               : 'text-slate-700 dark:text-slate-300 hover:text-slate-900'
                           }`}
@@ -1663,47 +1884,66 @@ export default function AddFoodWizard({
                         </button>
                         <button
                           type="button"
-                          onClick={() => setSelectionType('multiple')}
-                          className={`px-6 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                            selectionType === 'multiple'
+                          onClick={() => updateActiveExtrasField('selectionType', 'multiple')}
+                          className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            activeExtrasConfig.selectionType === 'multiple'
                               ? 'bg-orange-600 text-white shadow-sm'
                               : 'text-slate-700 dark:text-slate-300 hover:text-slate-900'
                           }`}
                         >
                           Multiple options
                         </button>
-                      </div>
-                    </div>
-
-                    {/* Maximum Selections */}
-                    <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
-                      <div>
-                        <span className={`text-xs font-bold block ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                          Maximum selections
-                        </span>
-                        <span className={`text-xs font-normal ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
-                          Up to {maxSelections} available options
-                        </span>
-                      </div>
-
-                      <div className="relative">
-                        <select
-                          value={maxSelections}
-                          onChange={(e) => setMaxSelections(Number(e.target.value))}
-                          className={`appearance-none pl-3 pr-8 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
-                            isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-800'
+                        <button
+                          type="button"
+                          onClick={() => updateActiveExtrasField('selectionType', 'included')}
+                          className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            activeExtrasConfig.selectionType === 'included'
+                              ? 'bg-orange-600 text-white shadow-sm'
+                              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900'
                           }`}
                         >
-                          <option value={1}>1</option>
-                          <option value={2}>2</option>
-                          <option value={3}>3</option>
-                          <option value={4}>4</option>
-                          <option value={5}>5</option>
-                          <option value={999}>Unlimited</option>
-                        </select>
-                        <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          Options Include
+                        </button>
                       </div>
                     </div>
+
+                    {/* Maximum Selections (Hidden when Options Include is active) */}
+                    {activeExtrasConfig.selectionType === 'included' ? (
+                      <div className={`p-3.5 rounded-xl border text-xs font-medium ${
+                        isDark ? 'bg-orange-950/20 border-orange-900/50 text-orange-300' : 'bg-orange-50/80 border-orange-200 text-orange-800'
+                      }`}>
+                        All extra items below will appear pre-selected and locked as included items on the customer menu.
+                      </div>
+                    ) : (
+                      <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                        <div>
+                          <span className={`text-xs font-bold block ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            Maximum selections
+                          </span>
+                          <span className={`text-xs font-normal ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                            Up to {activeExtrasConfig.maxSelections === 999 ? 'Unlimited' : activeExtrasConfig.maxSelections} available options
+                          </span>
+                        </div>
+
+                        <div className="relative">
+                          <select
+                            value={activeExtrasConfig.maxSelections}
+                            onChange={(e) => updateActiveExtrasField('maxSelections', Number(e.target.value))}
+                            className={`appearance-none pl-3 pr-8 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                              isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-800'
+                            }`}
+                          >
+                            <option value={1}>1</option>
+                            <option value={2}>2</option>
+                            <option value={3}>3</option>
+                            <option value={4}>4</option>
+                            <option value={5}>5</option>
+                            <option value={999}>Unlimited</option>
+                          </select>
+                          <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        </div>
+                      </div>
+                    )}
                   </div>
 
                   {/* Extra Items List */}
@@ -1713,11 +1953,11 @@ export default function AddFoodWizard({
                         Extra items
                       </h4>
                       <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs px-2.5 py-0.5 rounded-full font-semibold border border-slate-200 dark:border-slate-700">
-                        {extraOptions.length} items
+                        {(activeExtrasConfig.extraOptions || []).length} items
                       </span>
                     </div>
 
-                    {/* High-Contrast Table Header (Fixing circled low-contrast labels in Image 2) */}
+                    {/* High-Contrast Table Header */}
                     <div className={`hidden sm:grid grid-cols-12 gap-3 px-3 py-1.5 text-xs font-semibold ${
                       isDark ? 'text-slate-300' : 'text-slate-700'
                     }`}>
@@ -1732,7 +1972,13 @@ export default function AddFoodWizard({
 
                     {/* Rows */}
                     <div className="space-y-2">
-                      {extraOptions.map((opt, idx) => (
+                      {(activeExtrasConfig.extraOptions || []).length === 0 ? (
+                        <div className={`p-4 rounded-xl border text-center text-xs ${
+                          isDark ? 'border-slate-800 text-slate-400 bg-[#0B0F19]/40' : 'border-slate-200 text-slate-500 bg-slate-50'
+                        }`}>
+                          No extra items added for {isPortionExtrasTarget ? (portions[activeExtrasPortionIdx]?.name || 'this portion') : 'this item'} yet. Click <strong>+ Add extra item</strong> below to add one.
+                        </div>
+                      ) : (activeExtrasConfig.extraOptions || []).map((opt, idx) => (
                         <div
                           key={idx}
                           draggable
@@ -1826,16 +2072,32 @@ export default function AddFoodWizard({
               ? Number(portions[previewSelectedPortion]?.price || 0)
               : Number(singlePrice || 0);
 
-            const previewAddonsTotal = previewSelectedAddons.reduce((sum, idx) => {
-              return sum + Number(extraOptions[idx]?.price || 0);
-            }, 0);
+            const isPreviewPortionWise = Boolean(
+              hasExtraChoices &&
+              hasDifferentSizes &&
+              selectedExtrasPortion !== 'none' &&
+              portions.some(p => (p.addonsConfig?.extraOptions || []).some(o => o.name.trim() !== ''))
+            );
+            const previewExtrasCfg = isPreviewPortionWise
+              ? (portions[previewSelectedPortion]?.addonsConfig || createDefaultPortionAddonsConfig(portions[previewSelectedPortion]?.name))
+              : { choiceGroupName, selectionType, maxSelections, extraOptions };
+            const previewExtrasList = (previewExtrasCfg.extraOptions || []).filter(o => o.name.trim() !== '');
+
+            const isPreviewIncluded = previewExtrasCfg.selectionType === 'included';
+            const previewAddonsTotal = isPreviewIncluded
+              ? previewExtrasList.reduce((sum, opt) => sum + Number(opt?.price || 0), 0)
+              : previewSelectedAddons.reduce((sum, idx) => sum + Number(previewExtrasList[idx]?.price || 0), 0);
 
             const previewTotalPrice = previewBasePrice + previewAddonsTotal;
 
             const togglePreviewAddon = (idx) => {
-              setPreviewSelectedAddons(prev =>
-                prev.includes(idx) ? prev.filter(i => i !== idx) : [...prev, idx]
-              );
+              if (isPreviewIncluded) return;
+              setPreviewSelectedAddons(prev => {
+                if (prev.includes(idx)) return prev.filter(i => i !== idx);
+                if (previewExtrasCfg.selectionType === 'single') return [idx];
+                if (previewExtrasCfg.maxSelections > 0 && prev.length >= Number(previewExtrasCfg.maxSelections)) return prev;
+                return [...prev, idx];
+              });
             };
 
             const isBn = previewLang === 'bn';
@@ -1976,7 +2238,10 @@ export default function AddFoodWizard({
                               return (
                                 <div
                                   key={i}
-                                  onClick={() => setPreviewSelectedPortion(i)}
+                                  onClick={() => {
+                                    setPreviewSelectedPortion(i);
+                                    setPreviewSelectedAddons([]);
+                                  }}
                                   className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
                                     isSelected
                                       ? 'bg-orange-950/30 border-orange-500/70 font-semibold'
@@ -2011,14 +2276,14 @@ export default function AddFoodWizard({
                       )}
 
                       {/* Extras Interactive Selector - Fully Localized in Bengali */}
-                      {hasExtraChoices && extraOptions.length > 0 && (
+                      {hasExtraChoices && previewExtrasList.length > 0 && (
                         <div className="space-y-2 pt-2.5 border-t border-slate-800/80">
                           <span className={`text-xs font-bold uppercase tracking-wider text-orange-400 block ${isBn ? 'font-noto-bengali' : ''}`}>
-                            {isBn ? 'অতিরিক্ত আইটেম (অ্যাড-অন)' : 'EXTRAS'}
+                            {isBn ? 'অতিরিক্ত আইটেম (অ্যাড-অন)' : (previewExtrasCfg.choiceGroupName || 'EXTRAS')}
                           </span>
                           <div className="space-y-1.5">
-                            {extraOptions.map((opt, i) => {
-                              const isChecked = previewSelectedAddons.includes(i);
+                            {previewExtrasList.map((opt, i) => {
+                              const isChecked = isPreviewIncluded || previewSelectedAddons.includes(i);
                               const optName = isBn
                                 ? (opt.nameNative?.trim() || translateAddonName(opt.name, 'bn'))
                                 : (opt.name || `Extra ${i+1}`);
@@ -2028,7 +2293,9 @@ export default function AddFoodWizard({
                                 <div
                                   key={i}
                                   onClick={() => togglePreviewAddon(i)}
-                                  className={`p-2.5 rounded-lg border flex items-center justify-between text-xs cursor-pointer transition-colors ${
+                                  className={`p-2.5 rounded-lg border flex items-center justify-between text-xs transition-colors ${
+                                    isPreviewIncluded ? 'cursor-default' : 'cursor-pointer'
+                                  } ${
                                     isChecked
                                       ? 'bg-orange-950/30 border-orange-500/70 font-semibold'
                                       : 'bg-slate-900/60 border-slate-800 text-slate-300 hover:border-slate-700'
@@ -2043,8 +2310,16 @@ export default function AddFoodWizard({
                                     <span className={isBn ? 'font-noto-bengali font-medium' : ''}>{optName}</span>
                                   </div>
                                   <span className={`text-slate-200 font-bold flex items-center ${isBn ? 'font-noto-bengali' : ''}`}>
-                                    +<span className="font-noto-bengali font-bold mr-0.5">{currency}</span>
-                                    {formattedPrice}
+                                    {isPreviewIncluded && Number(opt.price || 0) === 0 ? (
+                                      <span className="text-[11px] text-emerald-400 font-bold">
+                                        {isBn ? 'অন্তর্ভুক্ত' : 'Included'}
+                                      </span>
+                                    ) : (
+                                      <>
+                                        +<span className="font-noto-bengali font-bold mr-0.5">{currency}</span>
+                                        {formattedPrice}
+                                      </>
+                                    )}
                                   </span>
                                 </div>
                               );
@@ -2233,6 +2508,33 @@ export default function AddFoodWizard({
                           <span className={`font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                             No extras configured for this item.
                           </span>
+                        ) : isPreviewPortionWise ? (
+                          <div className="space-y-3">
+                            {portions.map((p, pIdx) => {
+                              const pCfg = p.addonsConfig || {};
+                              const pOpts = (pCfg.extraOptions || []).filter(o => o.name.trim() !== '');
+                              return (
+                                <div key={pIdx} className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1.5">
+                                  <div className="flex items-center justify-between">
+                                    <span className="font-bold text-orange-600">{p.name || `Portion ${pIdx + 1}`}</span>
+                                    <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                      {pCfg.choiceGroupName || 'Extra Add-ons'} · {pCfg.selectionType === 'included' ? 'Options Include' : pCfg.selectionType === 'single' ? 'One' : `Max ${pCfg.maxSelections || 3}`}
+                                    </span>
+                                  </div>
+                                  {pOpts.length === 0 ? (
+                                    <div className={`text-[11px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>No extras for this portion</div>
+                                  ) : (
+                                    pOpts.map((opt, oi) => (
+                                      <div key={oi} className="flex items-center justify-between text-xs">
+                                        <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{opt.name}</span>
+                                        <span className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>+{currency}{opt.price || 0}</span>
+                                      </div>
+                                    ))
+                                  )}
+                                </div>
+                              );
+                            })}
+                          </div>
                         ) : (
                           <>
                             <div className="grid grid-cols-12 gap-2">
@@ -2248,7 +2550,7 @@ export default function AddFoodWizard({
                                 Selection
                               </span>
                               <span className={`col-span-8 font-normal ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                                {selectionType === 'multiple' ? 'Choose multiple • Optional' : 'Choose one'}
+                                {selectionType === 'included' ? 'Options Include • All locked' : selectionType === 'multiple' ? 'Choose multiple • Optional' : 'Choose one'}
                               </span>
                             </div>
                             <div className="grid grid-cols-12 gap-2">
