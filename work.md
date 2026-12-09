@@ -1630,3 +1630,14 @@ This file records all architectural specifications, resolved issues, feature imp
 - **Preserve Per-Portion Extra Items Across `None` Mode Saves (`AddFoodWizard.jsx`, `App.jsx`):**
   - Updated `AddFoodWizard.jsx` save logic so each portion's `addonsConfig` (`extraOptions`) is always preserved even when saving under `None (Apply to all portions)` or with extras toggled off, rather than wiping per-portion extras.
   - Updated both `AddFoodWizard.jsx` and `App.jsx` (`activeAddonConfig`) to respect explicit `customizable.portionWiseAddons !== undefined` booleans so `None` mode displays global extras on the frontend while keeping all individual portion extra items intact in storage until explicitly deleted.
+
+### Update: Physical Mobile Device Color, Badge, GPU Glitch & Readability Fixes (Dec 09, 2026)
+- **Tailwind v4 Class-Based Dark Mode Fix (`3d-menu/src/index.css`):**
+  - Added `@custom-variant dark (&:where(.dark, .dark *));` right after `@import "tailwindcss";` so `dark:*` utility classes only activate when `RestaurantPanel`/`TableQRManagement` toggles the `.dark` class on `<html>`, eliminating OS-level Dark Mode color/badge leakage on physical mobile devices when viewing the panel in Light Mode (`Overdue`, `In Progress`, `Settled`, `Payment Submitted`, `Pending Verification`, KPI values, `BANGLA QR`, `More Offers Ad`, `Ready to Submit`, `Offer`, and step badges).
+- **Platform Fee Settlement & bKash QR Mobile Fixes (`RestaurantSettlementView.jsx`, `RestaurantDueSettlementModal.jsx`):**
+  - Bumped mobile typography 1 step across Overview KPI cards (`12.5px` headers, `21px` figures, `11.5px` subtitles), Settlement History & Payment History headers, search inputs, filter pills, 4-column metric strips, bottom nav labels, and the Payment Details modal (`13.5px–14.5px`).
+  - Made `BANGLA QR` text crisp and high-contrast (`text-xs`, explicit `text-slate-800` / `text-slate-200`).
+  - Scoped modal overlay `backdrop-blur` to `md:` to prevent Android mobile GPU rendering glitches.
+- **Digital Ads Request New Ad & Summary Modal Fixes (`RestaurantDigitalAdsView.jsx`):**
+  - Replaced semi-transparent dark card surfaces (`bg-slate-900/40`, `bg-orange-950/25`, `opacity-80`) and mobile `backdrop-blur` with opaque dark surfaces and GPU-isolated scroll container (`isolate [transform:translateZ(0)]`) to eliminate dark-mode Android Chrome rendering corruption under `More Offers Ad`.
+  - Removed the right-side instruction text from `Select Promotion Item` and locked the title to one line (`whitespace-nowrap`) at its original size, while bumping font sizes by 1 step across Step 1, Step 2 cards (`Offer` badge & dish info), Step 3, `Request Summary`, and `How it works`.

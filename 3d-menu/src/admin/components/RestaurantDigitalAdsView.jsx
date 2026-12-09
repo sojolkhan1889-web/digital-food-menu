@@ -1920,10 +1920,10 @@ export default function RestaurantDigitalAdsView({
       {/* MODAL 1: REQUEST NEW AD MODAL (EXACT DESIGN MATCH TO IMAGE 2)       */}
       {/* =================================================================== */}
       {isRequestModalOpen && (
-        <div className="fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 bg-black/60 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 bg-black/70 md:bg-black/60 md:backdrop-blur-[2px]">
           <div
             ref={modalScrollRef}
-            className={`w-[96vw] max-w-[1380px] max-h-[92dvh] sm:max-h-[97vh] overflow-y-auto rounded-[18px] sm:rounded-[22px] border shadow-2xl ${
+            className={`isolate [transform:translateZ(0)] [backface-visibility:hidden] w-[96vw] max-w-[1380px] max-h-[92dvh] sm:max-h-[97vh] overflow-y-auto rounded-[18px] sm:rounded-[22px] border shadow-2xl ${
             isDark ? 'bg-[#111827] border-slate-700 text-slate-100' : 'bg-white border-slate-200/90 text-slate-900'
           }`}>
             {/* Header with soft warm peach wave */}
@@ -1997,10 +1997,12 @@ export default function RestaurantDigitalAdsView({
                       {/* Step 1: Choose Ad Channel */}
                       <div className={`pb-5 border-b space-y-3 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
                         <div className="flex items-center gap-2.5">
-                          <span className="w-6 h-6 rounded-[8px] bg-[#FFEBD9] dark:bg-orange-950/60 text-[#EA580C] dark:text-orange-400 text-xs font-extrabold grid place-items-center">
+                          <span className={`w-6 h-6 rounded-[8px] text-xs font-extrabold grid place-items-center ${
+                            isDark ? 'bg-orange-500/20 text-orange-400' : 'bg-[#FFEBD9] text-[#EA580C]'
+                          }`}>
                             1
                           </span>
-                          <span className="text-sm sm:text-[15px] font-extrabold">Choose Ad Channel</span>
+                          <span className="text-[15.5px] sm:text-[16px] font-extrabold">Choose Ad Channel</span>
                         </div>
 
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -2013,25 +2015,25 @@ export default function RestaurantDigitalAdsView({
                               setReqDurationDays(7);
                               setReqDailyBudget(String(Math.max(minDailyBudget, convertBdtAmount(500, currency))));
                             }}
-                            className={`relative p-3.5 rounded-[14px] border text-left transition-all cursor-pointer flex items-center gap-3 ${
+                            className={`relative p-3.5 rounded-[14px] border text-left transition-colors cursor-pointer flex items-center gap-3 ${
                               reqChannel === 'more_offers'
                                 ? isDark
-                                  ? 'border-[#F97316] bg-orange-950/25 shadow-xs'
+                                  ? 'border-[#F97316] bg-[#211711] shadow-xs'
                                   : 'border-[1.5px] border-[#F97316] bg-[#FFF9F3] shadow-[0_2px_10px_rgba(249,115,22,0.08)]'
                                 : isDark
-                                  ? 'border-slate-700/90 bg-slate-900/40 hover:border-slate-600'
+                                  ? 'border-slate-700 bg-[#161f30] hover:border-slate-600'
                                   : 'border-slate-200/90 bg-white hover:border-slate-300'
                             }`}
                           >
                             <Layers className="w-6 h-6 text-[#F97316] shrink-0" />
                             <div className="min-w-0 flex-1 pr-5">
-                              <div className="text-xs sm:text-[13px] font-extrabold leading-snug whitespace-nowrap">More Offers Ad</div>
-                              <div className={`text-[11px] mt-0.5 leading-snug whitespace-nowrap ${mutedText}`}>Show your offer in More Offers.</div>
+                              <div className="text-[13.5px] sm:text-[14px] font-extrabold leading-snug whitespace-nowrap">More Offers Ad</div>
+                              <div className={`text-[12.5px] mt-0.5 leading-snug whitespace-nowrap ${mutedText}`}>Show your offer in More Offers.</div>
                             </div>
                             <span className={`absolute top-2.5 right-2.5 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
                               reqChannel === 'more_offers'
                                 ? 'bg-[#F97316] text-white shadow-2xs'
-                                : 'border border-slate-300 dark:border-slate-600'
+                                : isDark ? 'border border-slate-600' : 'border border-slate-300'
                             }`}>
                               {reqChannel === 'more_offers' && <Check className="w-3 h-3 stroke-[3]" />}
                             </span>
@@ -2050,25 +2052,25 @@ export default function RestaurantDigitalAdsView({
                               }
                               refreshNotificationRequestContext(notifWeekStart, true);
                             }}
-                            className={`relative p-3.5 rounded-[14px] border text-left transition-all cursor-pointer flex items-center gap-3 ${
+                            className={`relative p-3.5 rounded-[14px] border text-left transition-colors cursor-pointer flex items-center gap-3 ${
                               reqChannel === 'notification'
                                 ? isDark
-                                  ? 'border-[#F97316] bg-orange-950/25 shadow-xs'
+                                  ? 'border-[#F97316] bg-[#211711] shadow-xs'
                                   : 'border-[1.5px] border-[#F97316] bg-[#FFF9F3] shadow-[0_2px_10px_rgba(249,115,22,0.08)]'
                                 : isDark
-                                  ? 'border-slate-700/90 bg-slate-900/40 hover:border-slate-600'
+                                  ? 'border-slate-700 bg-[#161f30] hover:border-slate-600'
                                   : 'border-slate-200/90 bg-white hover:border-slate-300'
                             }`}
                           >
                             <Bell className="w-6 h-6 text-[#F97316] shrink-0" />
                             <div className="min-w-0 flex-1 pr-5">
-                              <div className="text-xs sm:text-[13px] font-extrabold leading-snug whitespace-nowrap">Notification Ad</div>
-                              <div className={`text-[11px] mt-0.5 leading-snug whitespace-nowrap ${mutedText}`}>Send your offer to followers.</div>
+                              <div className="text-[13.5px] sm:text-[14px] font-extrabold leading-snug whitespace-nowrap">Notification Ad</div>
+                              <div className={`text-[12.5px] mt-0.5 leading-snug whitespace-nowrap ${mutedText}`}>Send your offer to followers.</div>
                             </div>
                             <span className={`absolute top-2.5 right-2.5 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
                               reqChannel === 'notification'
                                 ? 'bg-[#F97316] text-white shadow-2xs'
-                                : 'border border-slate-300 dark:border-slate-600'
+                                : isDark ? 'border border-slate-600' : 'border border-slate-300'
                             }`}>
                               {reqChannel === 'notification' && <Check className="w-3 h-3 stroke-[3]" />}
                             </span>
@@ -2078,17 +2080,17 @@ export default function RestaurantDigitalAdsView({
                           <button
                             type="button"
                             onClick={() => setReqError('Banner Ads channel is coming soon — please select More Offers Ad or Notification Ad.')}
-                            className={`relative p-3.5 rounded-[14px] border text-left transition-all flex items-center gap-3 opacity-80 cursor-not-allowed ${
-                              isDark ? 'border-slate-800 bg-slate-900/40' : 'border-slate-200/90 bg-white'
+                            className={`relative p-3.5 rounded-[14px] border text-left transition-colors flex items-center gap-3 cursor-not-allowed ${
+                              isDark ? 'border-slate-800 bg-[#141c2b] text-slate-400' : 'border-slate-200/90 bg-slate-50/70 text-slate-500'
                             }`}
                             title="Banner Ads — Coming Soon"
                           >
-                            <ImageIcon className="w-6 h-6 text-[#F97316] shrink-0" />
+                            <ImageIcon className="w-6 h-6 text-[#F97316]/75 shrink-0" />
                             <div className="min-w-0 flex-1 pr-5">
-                              <div className="text-xs sm:text-[13px] font-extrabold leading-snug whitespace-nowrap">Banner Ad</div>
-                              <div className={`text-[11px] mt-0.5 leading-snug whitespace-nowrap ${mutedText}`}>Banner across PhoneMenu.</div>
+                              <div className="text-[13.5px] sm:text-[14px] font-extrabold leading-snug whitespace-nowrap">Banner Ad</div>
+                              <div className={`text-[12.5px] mt-0.5 leading-snug whitespace-nowrap ${mutedText}`}>Banner across PhoneMenu.</div>
                             </div>
-                            <span className="absolute top-2.5 right-2.5 w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600" />
+                            <span className={`absolute top-2.5 right-2.5 w-4 h-4 rounded-full border ${isDark ? 'border-slate-600' : 'border-slate-300'}`} />
                           </button>
                         </div>
                       </div>
@@ -2096,15 +2098,14 @@ export default function RestaurantDigitalAdsView({
                       {/* Step 2: Select Promotion Item */}
                       <div className={`pb-5 border-b space-y-3 ${isDark ? 'border-slate-800' : 'border-slate-100'}`}>
                         <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <span className="w-6 h-6 rounded-[8px] bg-[#FFEBD9] dark:bg-orange-950/60 text-[#EA580C] dark:text-orange-400 text-xs font-extrabold grid place-items-center">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <span className={`w-6 h-6 rounded-[8px] text-xs font-extrabold grid place-items-center shrink-0 ${
+                              isDark ? 'bg-orange-500/20 text-orange-400' : 'bg-[#FFEBD9] text-[#EA580C]'
+                            }`}>
                               2
                             </span>
-                            <span className="text-base sm:text-[17px] font-extrabold">Select Promotion Item</span>
+                            <span className="text-base sm:text-[17px] font-extrabold whitespace-nowrap">Select Promotion Item</span>
                           </div>
-                          {reqChannel === 'more_offers' && activePublishedSliders.length > 1 && (
-                            <span className={`text-xs font-medium ${mutedText}`}>Tap to select one or multiple offers</span>
-                          )}
                         </div>
 
                         {activePublishedSliders.length === 0 ? (
@@ -2120,13 +2121,13 @@ export default function RestaurantDigitalAdsView({
                                   key={slide.id}
                                   type="button"
                                   onClick={() => toggleSliderSelection(slide.id)}
-                                  className={`relative p-3 rounded-[14px] border flex items-center gap-3 text-left transition-all cursor-pointer ${
+                                  className={`relative p-3 rounded-[14px] border flex items-center gap-3 text-left transition-colors cursor-pointer ${
                                     isPicked
                                       ? isDark
-                                        ? 'border-[#F97316] bg-orange-950/25 shadow-xs'
+                                        ? 'border-[#F97316] bg-[#211711] shadow-xs'
                                         : 'border-[1.5px] border-[#F97316] bg-[#FFF9F3] shadow-[0_2px_10px_rgba(249,115,22,0.08)]'
                                       : isDark
-                                        ? 'border-slate-700/90 bg-slate-900/40 hover:border-slate-600'
+                                        ? 'border-slate-700 bg-[#161f30] hover:border-slate-600'
                                         : 'border-slate-200/90 bg-white hover:border-slate-300'
                                   }`}
                                 >
@@ -2136,12 +2137,14 @@ export default function RestaurantDigitalAdsView({
                                     className="w-15 h-15 rounded-[10px] object-cover bg-slate-900 shrink-0"
                                   />
                                   <div className="min-w-0 flex-1 pr-5">
-                                    <div className="text-xs font-extrabold leading-snug line-clamp-2">{slide.title}</div>
+                                    <div className="text-[13.5px] font-extrabold leading-snug line-clamp-2">{slide.title}</div>
                                     <div className="flex items-center gap-2 mt-1.5 whitespace-nowrap">
-                                      <span className="text-sm font-black text-[#EA580C] tabular-nums">
+                                      <span className="text-[15px] font-black text-[#EA580C] tabular-nums">
                                         {currency}{Number(slide.price || 0).toLocaleString('en-US')}
                                       </span>
-                                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+                                      <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${
+                                        isDark ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                                      }`}>
                                         Offer
                                       </span>
                                     </div>
@@ -2149,7 +2152,7 @@ export default function RestaurantDigitalAdsView({
                                   <span className={`absolute top-2.5 right-2.5 w-5 h-5 rounded-full flex items-center justify-center transition-colors ${
                                     isPicked
                                       ? 'bg-[#F97316] text-white shadow-2xs'
-                                      : 'border border-slate-300 dark:border-slate-600'
+                                      : isDark ? 'border border-slate-600' : 'border border-slate-300'
                                   }`}>
                                     {isPicked && <Check className="w-3 h-3 stroke-[3]" />}
                                   </span>
@@ -2163,10 +2166,12 @@ export default function RestaurantDigitalAdsView({
                       {/* Step 3: Request Details */}
                       <div className="space-y-4">
                         <div className="flex items-center gap-2.5">
-                          <span className="w-6 h-6 rounded-[8px] bg-[#FFEBD9] dark:bg-orange-950/60 text-[#EA580C] dark:text-orange-400 text-xs font-extrabold grid place-items-center">
+                          <span className={`w-6 h-6 rounded-[8px] text-xs font-extrabold grid place-items-center ${
+                            isDark ? 'bg-orange-500/20 text-orange-400' : 'bg-[#FFEBD9] text-[#EA580C]'
+                          }`}>
                             3
                           </span>
-                          <span className="text-sm sm:text-[15px] font-extrabold">Request Details</span>
+                          <span className="text-[15.5px] sm:text-[16px] font-extrabold">Request Details</span>
                         </div>
 
                         {/* Campaign Name */}
@@ -2824,20 +2829,24 @@ export default function RestaurantDigitalAdsView({
                         <div className={`px-4 py-3.5 flex items-center gap-2.5 border-b ${
                           isDark ? 'bg-orange-950/30 border-slate-800' : 'bg-[#FFF6EE] border-orange-100/80'
                         }`}>
-                          <div className="w-7 h-7 rounded-lg bg-[#FFE8D4] dark:bg-orange-950/70 flex items-center justify-center text-[#EA580C]">
+                          <div className={`w-7 h-7 rounded-lg flex items-center justify-center ${
+                            isDark ? 'bg-orange-500/20 text-orange-400' : 'bg-[#FFE8D4] text-[#EA580C]'
+                          }`}>
                             <ClipboardList className="w-4 h-4" />
                           </div>
-                          <h4 className="text-base font-extrabold">Request Summary</h4>
+                          <h4 className="text-[17px] font-extrabold">Request Summary</h4>
                         </div>
 
-                        <div className={`px-4 divide-y text-sm ${isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
+                        <div className={`px-4 divide-y text-[15px] ${isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
                           {/* Selected Channel */}
                           <div className="py-3 flex items-center justify-between gap-2">
                             <span className={`inline-flex items-center gap-2 ${mutedText}`}>
                               <Layers className="w-4 h-4 text-[#F97316]" />
                               Selected Channel
                             </span>
-                            <span className="px-2.5 py-0.5 rounded-full bg-[#FFF2E5] dark:bg-orange-950/60 text-[#EA580C] dark:text-orange-300 font-bold text-xs">
+                            <span className={`px-2.5 py-0.5 rounded-full font-bold text-[13px] ${
+                              isDark ? 'bg-orange-500/20 text-orange-300 border border-orange-500/30' : 'bg-[#FFF2E5] text-[#EA580C] border border-orange-200/70'
+                            }`}>
                               {reqChannel === 'more_offers' ? 'More Offers Ad' : 'Notification Ad'}
                             </span>
                           </div>
@@ -2849,7 +2858,7 @@ export default function RestaurantDigitalAdsView({
                               Selected Promotion
                             </span>
                             {selectedOfferObjects.length === 0 ? (
-                              <span className={`font-semibold text-xs ${mutedText}`}>None selected</span>
+                              <span className={`font-semibold text-[13px] ${mutedText}`}>None selected</span>
                             ) : (
                               <div className="flex items-center gap-2 min-w-0">
                                 {selectedOfferObjects[0]?.image && (
@@ -2859,7 +2868,7 @@ export default function RestaurantDigitalAdsView({
                                     className="w-8 h-8 rounded-lg object-cover bg-slate-900 shrink-0"
                                   />
                                 )}
-                                <span className="font-extrabold text-right text-xs sm:text-[13px] leading-tight line-clamp-2 max-w-[140px]">
+                                <span className="font-extrabold text-right text-[13.5px] sm:text-[14px] leading-tight line-clamp-2 max-w-[155px]">
                                   {selectedOfferObjects.length === 1
                                     ? selectedOfferObjects[0].title
                                     : `${selectedOfferObjects[0].title} +${selectedOfferObjects.length - 1}`}
@@ -2898,7 +2907,7 @@ export default function RestaurantDigitalAdsView({
                                   <div className="text-base font-black tabular-nums">
                                     {currency}{estimatedBudget.toLocaleString('en-US')}
                                   </div>
-                                  <div className={`text-xs mt-0.5 ${mutedText}`}>
+                                  <div className={`text-[13px] mt-0.5 ${mutedText}`}>
                                     {reqPricingMode === 'package' && selectedPackage
                                       ? `${selectedPackage.name} · Up to ${Number(selectedPackage.impressionsLimit || 0).toLocaleString('en-US')} impr.`
                                       : `(${currency}${Number(reqDailyBudget || 0)} per day × ${reqDurationDays} days)`}
@@ -2997,17 +3006,23 @@ export default function RestaurantDigitalAdsView({
                               Status
                             </span>
                             {isBelowMinDailyBudget ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 text-xs font-bold">
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[13px] font-bold ${
+                                isDark ? 'bg-rose-500/15 text-rose-300 border-rose-500/30' : 'bg-rose-50 text-rose-700 border-rose-200/80'
+                              }`}>
                                 <span className="w-2 h-2 rounded-full bg-rose-500" />
                                 Below Min. Budget
                               </span>
                             ) : selectedOfferObjects.length > 0 && reqCampaignName.trim() && isNotifReady ? (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 text-xs font-bold">
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[13px] font-bold ${
+                                isDark ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/30' : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                              }`}>
                                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
                                 Ready to Submit
                               </span>
                             ) : (
-                              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-700 text-xs font-bold">
+                              <span className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full border text-[13px] font-bold ${
+                                isDark ? 'bg-amber-500/15 text-amber-300 border-amber-500/30' : 'bg-amber-50 text-amber-700 border-amber-200/80'
+                              }`}>
                                 Incomplete
                               </span>
                             )}
@@ -3030,7 +3045,7 @@ export default function RestaurantDigitalAdsView({
                             ['2', 'PhoneMenu review', 'Our team will quickly review and approve it.'],
                             ['3', 'Campaign goes live', 'Once approved, your ad will go live on PhoneMenu.']
                           ].map(([num, title, desc], idx) => (
-                            <div key={num} className="flex items-start gap-3 text-sm relative">
+                            <div key={num} className="flex items-start gap-3 text-[15px] relative">
                               {idx < 2 && (
                                 <span
                                   className="absolute left-[11px] top-6 bottom-[-16px] border-l border-dashed border-orange-300 dark:border-orange-800"
@@ -3042,7 +3057,7 @@ export default function RestaurantDigitalAdsView({
                               </span>
                               <div>
                                 <div className="font-extrabold">{title}</div>
-                                <div className={`text-xs leading-snug mt-0.5 ${mutedText}`}>{desc}</div>
+                                <div className={`text-[13.5px] leading-snug mt-0.5 ${mutedText}`}>{desc}</div>
                               </div>
                             </div>
                           ))}
@@ -3106,7 +3121,7 @@ export default function RestaurantDigitalAdsView({
       {/* MODAL 2: AD PERFORMANCE DETAILS MODAL (NON-TECHNICAL OWNER VIEW)     */}
       {/* =================================================================== */}
       {detailsCampaign && (
-        <div className="fixed inset-0 z-[75] flex items-center justify-center p-2.5 sm:p-4 bg-black/65 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-2.5 sm:p-4 bg-black/70 md:bg-black/65 md:backdrop-blur-[2px]">
           <div className={`w-full max-w-[720px] max-h-[92dvh] sm:max-h-[92vh] overflow-y-auto rounded-[16px] sm:rounded-2xl border shadow-2xl ${cardSurface}`}>
             <div className={`px-4 sm:px-6 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
               <div className="flex items-center gap-3">
@@ -3371,7 +3386,7 @@ export default function RestaurantDigitalAdsView({
       {/* MODAL 3: REQUEST DETAILS / ADMIN FEEDBACK / CHANGES CONSENT          */}
       {/* =================================================================== */}
       {detailsRequest && (
-        <div className="fixed inset-0 z-[75] flex items-center justify-center p-2.5 sm:p-4 bg-black/65 backdrop-blur-[2px]">
+        <div className="fixed inset-0 z-[75] flex items-center justify-center p-2.5 sm:p-4 bg-black/70 md:bg-black/65 md:backdrop-blur-[2px]">
           <div className={`w-full max-w-[540px] max-h-[92dvh] overflow-y-auto rounded-[16px] sm:rounded-2xl border shadow-2xl ${cardSurface}`}>
             <div className={`px-4 sm:px-5 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
               <div>

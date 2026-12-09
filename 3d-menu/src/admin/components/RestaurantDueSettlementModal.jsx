@@ -219,7 +219,7 @@ export default function RestaurantDueSettlementModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/65 backdrop-blur-[2px]">
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-3 sm:p-4 bg-black/70 md:bg-black/65 md:backdrop-blur-[2px]">
       <div
         className={`w-full max-w-[900px] max-h-[92vh] overflow-y-auto rounded-[12px] border shadow-2xl transition-colors ${
           isDark
@@ -409,7 +409,7 @@ export default function RestaurantDueSettlementModal({
                           <path d="M12 2L4 9l8 4 8-4-8-7zm0 11l-8 4 8 5 8-5-8-4z" />
                         </svg>
                       </div>
-                      <div className="text-[11px] font-extrabold tracking-widest text-slate-600 dark:text-slate-300 mt-0.5">
+                      <div className={`text-xs font-extrabold tracking-widest mt-0.5 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         BANGLA <span className="text-[#E2136E]">QR</span>
                       </div>
                     </div>

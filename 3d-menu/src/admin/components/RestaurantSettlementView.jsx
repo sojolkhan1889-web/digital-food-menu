@@ -525,17 +525,17 @@ export default function RestaurantSettlementView({
                     : (isDark ? 'bg-[#111b2a] text-[#a8b5c8]' : 'bg-[#f8fafc] text-[#637082]');
 
                 return (
-                  <div key={`ms_${card.label}`} className={`p-[10px] rounded-[10px] border min-w-0 ${mobileCardBg}`}>
-                    <div className="flex items-center gap-[6px] text-[11px] font-bold min-h-[26px]">
-                      <KIcon className={`w-[16px] h-[16px] shrink-0 ${card.iconColor}`} />
+                  <div key={`ms_${card.label}`} className={`p-[11px] rounded-[10px] border min-w-0 ${mobileCardBg}`}>
+                    <div className="flex items-center gap-[6px] text-[12.5px] font-bold min-h-[26px]">
+                      <KIcon className={`w-[17px] h-[17px] shrink-0 ${card.iconColor}`} />
                       <span className="leading-tight truncate">{card.label}</span>
                     </div>
                     <div className="my-1">
-                      <strong className={`text-[20px] font-extrabold leading-[1.2] tabular-nums ${card.valueColor}`}>
+                      <strong className={`text-[21px] font-extrabold leading-[1.2] tabular-nums ${card.valueColor}`}>
                         {card.value}
                       </strong>
                     </div>
-                    <small className={`inline-block text-[10px] px-1.5 py-[2px] rounded-[4px] truncate max-w-full ${pillCls}`}>
+                    <small className={`inline-block text-[11.5px] font-medium px-2 py-[2.5px] rounded-[5px] truncate max-w-full ${pillCls}`}>
                       {card.sub}
                     </small>
                   </div>
@@ -575,8 +575,8 @@ export default function RestaurantSettlementView({
         {mobileView === 'settlements' && (
           <div className="animate-[fadeIn_0.16s_ease-out]">
             <div className="flex items-center justify-between gap-2 mb-2.5">
-              <h2 className="text-[17px] font-bold tracking-[-0.4px]">Settlement History</h2>
-              <small className={`text-[11px] ${mobileMuted}`}>{filteredCycles.length} cycles</small>
+              <h2 className="text-[18px] font-bold tracking-[-0.4px]">Settlement History</h2>
+              <small className={`text-[12.5px] font-medium ${mobileMuted}`}>{filteredCycles.length} cycles</small>
             </div>
 
             <div className="relative mb-2.5">
@@ -586,7 +586,7 @@ export default function RestaurantSettlementView({
                 value={searchQuery}
                 onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
                 placeholder="Search settlement ID or period..."
-                className={`w-full pl-9 pr-3 min-h-[40px] rounded-[9px] border text-xs outline-none focus:border-[#ff710b] ${
+                className={`w-full pl-9 pr-3 min-h-[42px] rounded-[9px] border text-[13.5px] outline-none focus:border-[#ff710b] ${
                   isDark ? 'bg-[#192537] border-[#334155] text-white placeholder:text-slate-500' : 'bg-white border-[#e4e8ed] text-[#101829] placeholder:text-slate-400'
                 }`}
               />
@@ -608,8 +608,8 @@ export default function RestaurantSettlementView({
                     key={`msf_${f.id}`}
                     type="button"
                     onClick={() => { setStatusFilter(f.id); setPage(1); }}
-                    className={`whitespace-nowrap min-h-[34px] px-3 rounded-[9px] border text-[11px] cursor-pointer ${
-                      isActive ? 'bg-[#ff710b] text-white border-[#ff710b] font-bold' : `${mobileCardBg} font-normal`
+                    className={`whitespace-nowrap min-h-[36px] px-3.5 rounded-[9px] border text-[12.5px] cursor-pointer ${
+                      isActive ? 'bg-[#ff710b] text-white border-[#ff710b] font-bold' : `${mobileCardBg} font-medium`
                     }`}
                   >
                     {f.label}
@@ -630,7 +630,7 @@ export default function RestaurantSettlementView({
                     key={`mpf_${pf.id}`}
                     type="button"
                     onClick={() => { setPeriodFilter(pf.id); setPage(1); }}
-                    className={`min-h-[34px] rounded-[8px] border text-[11px] font-semibold cursor-pointer ${
+                    className={`min-h-[36px] rounded-[8px] border text-[12.5px] font-semibold cursor-pointer ${
                       active
                         ? (isDark ? 'bg-orange-950/50 border-[#ff710b] text-orange-300' : 'bg-[#fff8f1] border-[#ff710b] text-[#e65909]')
                         : mobileCardBg
@@ -644,48 +644,48 @@ export default function RestaurantSettlementView({
 
             {mobileVisibleCycles.length === 0 ? (
               <div className={`text-center py-[30px] px-[15px] rounded-[10px] border ${mobileCardBg}`}>
-                <h3 className="text-[14px] font-bold mb-1">No matching settlements</h3>
-                <p className={`text-xs ${mobileMuted}`}>Adjust your search or status filter above.</p>
+                <h3 className="text-[15px] font-bold mb-1">No matching settlements</h3>
+                <p className={`text-[13px] ${mobileMuted}`}>Adjust your search or status filter above.</p>
               </div>
             ) : (
               <div className="space-y-[9px]">
                 {mobileVisibleCycles.map(cycle => {
                   const badge = getStatusBadgeConfig(cycle);
                   return (
-                    <article key={`mc_${cycle.id}`} className={`p-3 rounded-[11px] border ${mobileCardBg}`}>
+                    <article key={`mc_${cycle.id}`} className={`p-3.5 rounded-[11px] border ${mobileCardBg}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="text-[13px] font-bold leading-snug truncate">{cycle.periodLabel}</h3>
-                          <p className={`text-[10px] font-mono mt-0.5 ${mobileMuted}`}>{cycle.id}</p>
+                          <h3 className="text-[14.5px] font-bold leading-snug truncate">{cycle.periodLabel}</h3>
+                          <p className={`text-[11.5px] font-mono mt-0.5 ${mobileMuted}`}>{cycle.id}</p>
                         </div>
-                        <span className={`inline-flex flex-col items-end px-2 py-0.5 rounded-[6px] border text-[10px] font-bold shrink-0 ${badge.bg}`}>
+                        <span className={`inline-flex flex-col items-end px-2.5 py-1 rounded-[7px] border text-[11px] font-bold shrink-0 ${badge.bg}`}>
                           <span>{badge.label}</span>
-                          {badge.sub && <span className="text-[9px] opacity-85">{badge.sub}</span>}
+                          {badge.sub && <span className="text-[10px] font-semibold opacity-90">{badge.sub}</span>}
                         </span>
                       </div>
 
-                      <div className={`grid grid-cols-4 rounded-[7px] my-2.5 py-[6px] text-center border ${mobileSubBg}`}>
+                      <div className={`grid grid-cols-4 rounded-[8px] my-2.5 py-[7px] text-center border ${mobileSubBg}`}>
                         <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
-                          <small className={`block text-[9px] ${mobileMuted}`}>Bills</small>
-                          <b className="block text-[13px] mt-0.5 tabular-nums">{cycle.totalOrders}</b>
+                          <small className={`block text-[11px] font-medium ${mobileMuted}`}>Bills</small>
+                          <b className="block text-[14.5px] font-bold mt-0.5 tabular-nums">{cycle.totalOrders}</b>
                         </div>
                         <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
-                          <small className={`block text-[9px] ${mobileMuted}`}>Accrued</small>
-                          <b className="block text-[13px] mt-0.5 tabular-nums">{formatCurrency(cycle.accruedFee)}</b>
+                          <small className={`block text-[11px] font-medium ${mobileMuted}`}>Accrued</small>
+                          <b className="block text-[14.5px] font-bold mt-0.5 tabular-nums">{formatCurrency(cycle.accruedFee)}</b>
                         </div>
                         <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
-                          <small className={`block text-[9px] ${mobileMuted}`}>Paid</small>
-                          <b className="block text-[13px] mt-0.5 text-emerald-600 dark:text-emerald-400 tabular-nums">{formatCurrency(cycle.paidAmount)}</b>
+                          <small className={`block text-[11px] font-medium ${mobileMuted}`}>Paid</small>
+                          <b className="block text-[14.5px] font-bold mt-0.5 text-emerald-600 dark:text-emerald-400 tabular-nums">{formatCurrency(cycle.paidAmount)}</b>
                         </div>
                         <div>
-                          <small className={`block text-[9px] ${mobileMuted}`}>Due</small>
-                          <b className={`block text-[13px] mt-0.5 tabular-nums ${cycle.remainingDue > 0 ? 'text-rose-600 dark:text-rose-400' : ''}`}>
+                          <small className={`block text-[11px] font-medium ${mobileMuted}`}>Due</small>
+                          <b className={`block text-[14.5px] font-bold mt-0.5 tabular-nums ${cycle.remainingDue > 0 ? 'text-rose-600 dark:text-rose-400' : ''}`}>
                             {formatCurrency(cycle.remainingDue)}
                           </b>
                         </div>
                       </div>
 
-                      <div className={`flex items-center justify-between text-[10px] mb-2.5 ${mobileMuted}`}>
+                      <div className={`flex items-center justify-between text-[11.5px] mb-2.5 ${mobileMuted}`}>
                         <span>Due: {formatDhakaDate(cycle.paymentDueDate)}</span>
                         <span>Settled: {cycle.settledAt ? formatDhakaDate(cycle.settledAt) : '—'}</span>
                       </div>
@@ -694,7 +694,7 @@ export default function RestaurantSettlementView({
                         <button
                           type="button"
                           onClick={() => setDetailsCycle(cycle)}
-                          className={`flex-1 min-h-[36px] px-2.5 rounded-[9px] border text-[11px] font-semibold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                          className={`flex-1 min-h-[38px] px-2.5 rounded-[9px] border text-[12.5px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                             isDark ? 'border-slate-600 text-slate-200' : 'border-[#bdc7d0] text-[#101829] bg-white'
                           }`}
                         >
@@ -706,7 +706,7 @@ export default function RestaurantSettlementView({
                           <button
                             type="button"
                             onClick={() => onOpenSettleModal && onOpenSettleModal(cycle.id)}
-                            className="flex-1 min-h-[36px] px-2.5 rounded-[9px] bg-rose-600 text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                            className="flex-1 min-h-[38px] px-2.5 rounded-[9px] bg-rose-600 text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <RotateCcw className="w-3.5 h-3.5" />
                             <span>Resubmit</span>
@@ -715,7 +715,7 @@ export default function RestaurantSettlementView({
                           <button
                             type="button"
                             onClick={() => onOpenSettleModal && onOpenSettleModal(cycle.id)}
-                            className="flex-1 min-h-[36px] px-2.5 rounded-[9px] bg-gradient-to-r from-[#ff7b0a] to-[#ff6500] text-white text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer"
+                            className="flex-1 min-h-[38px] px-2.5 rounded-[9px] bg-gradient-to-r from-[#ff7b0a] to-[#ff6500] text-white text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
                           >
                             <Wallet className="w-3.5 h-3.5" />
                             <span>Settle Due</span>
@@ -724,7 +724,7 @@ export default function RestaurantSettlementView({
                           <button
                             type="button"
                             onClick={() => handleDownloadReceipt(cycle, 'cycle')}
-                            className={`flex-1 min-h-[36px] px-2.5 rounded-[9px] border text-[11px] font-bold inline-flex items-center justify-center gap-1 cursor-pointer ${
+                            className={`flex-1 min-h-[38px] px-2.5 rounded-[9px] border text-[12.5px] font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
                               isDark ? 'border-emerald-800 bg-emerald-950/40 text-emerald-300' : 'border-emerald-200 bg-emerald-50 text-emerald-700'
                             }`}
                           >
@@ -758,8 +758,8 @@ export default function RestaurantSettlementView({
         {mobileView === 'payments' && (
           <div className="animate-[fadeIn_0.16s_ease-out]">
             <div className="flex items-center justify-between gap-2 mb-2.5">
-              <h2 className="text-[17px] font-bold tracking-[-0.4px]">Payment History</h2>
-              <small className={`text-[11px] ${mobileMuted}`}>{filteredTxns.length} payments</small>
+              <h2 className="text-[18px] font-bold tracking-[-0.4px]">Payment History</h2>
+              <small className={`text-[12.5px] font-medium ${mobileMuted}`}>{filteredTxns.length} payments</small>
             </div>
 
             <div className="relative mb-2.5">
@@ -769,7 +769,7 @@ export default function RestaurantSettlementView({
                 value={searchQuery}
                 onChange={(e) => { setSearchQuery(e.target.value); setPage(1); }}
                 placeholder="Search payment ID, TrxID, or period..."
-                className={`w-full pl-9 pr-3 min-h-[40px] rounded-[9px] border text-xs outline-none focus:border-[#ff710b] ${
+                className={`w-full pl-9 pr-3 min-h-[42px] rounded-[9px] border text-[13.5px] outline-none focus:border-[#ff710b] ${
                   isDark ? 'bg-[#192537] border-[#334155] text-white placeholder:text-slate-500' : 'bg-white border-[#e4e8ed] text-[#101829] placeholder:text-slate-400'
                 }`}
               />
@@ -788,8 +788,8 @@ export default function RestaurantSettlementView({
                     key={`mpf_tab_${f.id}`}
                     type="button"
                     onClick={() => { setStatusFilter(f.id); setPage(1); }}
-                    className={`flex-1 whitespace-nowrap min-h-[34px] px-2.5 rounded-[9px] border text-[11px] cursor-pointer ${
-                      isActive ? 'bg-[#ff710b] text-white border-[#ff710b] font-bold' : `${mobileCardBg} font-normal`
+                    className={`flex-1 whitespace-nowrap min-h-[36px] px-3 rounded-[9px] border text-[12.5px] cursor-pointer ${
+                      isActive ? 'bg-[#ff710b] text-white border-[#ff710b] font-bold' : `${mobileCardBg} font-medium`
                     }`}
                   >
                     {f.label}
@@ -800,29 +800,29 @@ export default function RestaurantSettlementView({
 
             {mobileVisibleTxns.length === 0 ? (
               <div className={`text-center py-[30px] px-[15px] rounded-[10px] border ${mobileCardBg}`}>
-                <h3 className="text-[14px] font-bold mb-1">No payment records</h3>
-                <p className={`text-xs ${mobileMuted}`}>Submitted fee settlement proofs will appear here.</p>
+                <h3 className="text-[15px] font-bold mb-1">No payment records</h3>
+                <p className={`text-[13px] ${mobileMuted}`}>Submitted fee settlement proofs will appear here.</p>
               </div>
             ) : (
               <div className="space-y-[9px]">
                 {mobileVisibleTxns.map(txn => {
                   const pBadge = getPaymentStatusBadge(txn.status);
                   return (
-                    <article key={`mtxn_${txn.id}`} className={`p-3 rounded-[11px] border ${mobileCardBg}`}>
+                    <article key={`mtxn_${txn.id}`} className={`p-3.5 rounded-[11px] border ${mobileCardBg}`}>
                       <div className="flex items-start justify-between gap-2">
                         <div className="min-w-0">
-                          <h3 className="text-[13px] font-bold leading-snug truncate">{txn.settlementPeriod}</h3>
-                          <p className={`text-[10px] font-mono mt-0.5 ${mobileMuted}`}>{txn.paymentId}</p>
+                          <h3 className="text-[14.5px] font-bold leading-snug truncate">{txn.settlementPeriod}</h3>
+                          <p className={`text-[11.5px] font-mono mt-0.5 ${mobileMuted}`}>{txn.paymentId}</p>
                         </div>
                         <div className="text-right shrink-0">
-                          <strong className="block text-[15px] font-extrabold tabular-nums">{formatCurrency(txn.amount)}</strong>
-                          <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-[5px] border text-[10px] font-bold ${pBadge.cls}`}>
+                          <strong className="block text-[16px] font-extrabold tabular-nums">{formatCurrency(txn.amount)}</strong>
+                          <span className={`inline-block mt-0.5 px-2.5 py-0.5 rounded-[6px] border text-[11px] font-bold ${pBadge.cls}`}>
                             {pBadge.label}
                           </span>
                         </div>
                       </div>
 
-                      <div className={`mt-2.5 pt-2 border-t text-[11px] space-y-1 ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
+                      <div className={`mt-2.5 pt-2 border-t text-[12.5px] space-y-1.5 ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
                         <div className="flex justify-between gap-2">
                           <span className={mobileMuted}>Date &amp; Time</span>
                           <span className="font-medium">{formatDhakaDateTime(txn.paymentDate)}</span>
@@ -909,7 +909,7 @@ export default function RestaurantSettlementView({
               type="button"
               aria-current={isActive ? 'page' : 'false'}
               onClick={() => handleMobileTabSwitch(tab.id)}
-              className={`relative flex flex-col items-center justify-center gap-[3px] min-h-[48px] p-1 text-[10px] cursor-pointer transition-colors ${
+              className={`relative flex flex-col items-center justify-center gap-[3px] min-h-[50px] p-1 text-[11.5px] cursor-pointer transition-colors ${
                 isActive
                   ? 'text-[#ff5b00] font-bold'
                   : (isDark ? 'text-[#a8b5c8] font-normal' : 'text-[#637082] font-normal')
@@ -1588,7 +1588,7 @@ export default function RestaurantSettlementView({
 
       {/* Settlement Details Modal */}
       {detailsCycle && (
-        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4" onClick={() => setDetailsCycle(null)}>
+        <div className="fixed inset-0 z-[80] bg-black/70 md:bg-black/60 md:backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4" onClick={() => setDetailsCycle(null)}>
           <div
             onClick={(e) => e.stopPropagation()}
             className={`w-full max-w-xl max-h-[92dvh] flex flex-col rounded-[16px] sm:rounded-2xl border shadow-2xl overflow-hidden ${surfaceCard}`}
@@ -1717,7 +1717,7 @@ export default function RestaurantSettlementView({
 
       {/* Payment Details Modal */}
       {detailsPayment && (
-        <div className="fixed inset-0 z-[80] bg-black/60 backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4" onClick={() => setDetailsPayment(null)}>
+        <div className="fixed inset-0 z-[80] bg-black/70 md:bg-black/60 md:backdrop-blur-xs flex items-center justify-center p-2.5 sm:p-4" onClick={() => setDetailsPayment(null)}>
           <div
             onClick={(e) => e.stopPropagation()}
             className={`w-full max-w-lg max-h-[92dvh] flex flex-col rounded-[16px] sm:rounded-2xl border shadow-2xl overflow-hidden ${surfaceCard}`}
@@ -1726,8 +1726,8 @@ export default function RestaurantSettlementView({
               <div className="flex items-center gap-2.5">
                 <FileText className="w-5 h-5 text-orange-600" />
                 <div>
-                  <h3 className="font-extrabold text-base">Payment Details · {detailsPayment.paymentId}</h3>
-                  <p className={`text-xs ${subtleText}`}>{detailsPayment.settlementPeriod}</p>
+                  <h3 className="font-extrabold text-[17px]">Payment Details · {detailsPayment.paymentId}</h3>
+                  <p className={`text-[13.5px] ${subtleText}`}>{detailsPayment.settlementPeriod}</p>
                 </div>
               </div>
               <button type="button" onClick={() => setDetailsPayment(null)} className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer">
@@ -1735,31 +1735,31 @@ export default function RestaurantSettlementView({
               </button>
             </div>
 
-            <div className="p-5 space-y-3 text-xs sm:text-sm max-h-[75vh] overflow-y-auto">
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+            <div className="p-5 space-y-3 text-[13.5px] sm:text-[14.5px] max-h-[75vh] overflow-y-auto">
+              <div className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
                 <span className={subtleText}>Payment Status</span>
-                <span className={`px-2.5 py-0.5 rounded-md border text-[11px] font-bold ${getPaymentStatusBadge(detailsPayment.status).cls}`}>
+                <span className={`px-2.5 py-1 rounded-md border text-xs font-bold ${getPaymentStatusBadge(detailsPayment.status).cls}`}>
                   {getPaymentStatusBadge(detailsPayment.status).label}
                 </span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
                 <span className={subtleText}>Paid Amount</span>
-                <span className="font-extrabold">{formatCurrency(detailsPayment.amount)}</span>
+                <span className="font-extrabold text-[15px]">{formatCurrency(detailsPayment.amount)}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
                 <span className={subtleText}>Payment Date &amp; Time</span>
                 <span className="font-semibold">{formatDhakaDateTime(detailsPayment.paymentDate)}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
                 <span className={subtleText}>Payment Method</span>
                 <span className="font-semibold">{detailsPayment.paymentMethod || 'bKash Merchant QR'}</span>
               </div>
-              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
                 <span className={subtleText}>Transaction ID</span>
                 <span className="font-mono font-bold">{detailsPayment.transactionRef || '—'}</span>
               </div>
               {detailsPayment.paymentMobile && (
-                <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+                <div className="flex justify-between items-center py-2 border-b border-slate-100 dark:border-slate-800">
                   <span className={subtleText}>Sender Mobile</span>
                   <span className="font-mono font-semibold">{detailsPayment.paymentMobile}</span>
                 </div>
@@ -1771,7 +1771,7 @@ export default function RestaurantSettlementView({
               )}
               {detailsPayment.screenshotUrl && (
                 <div className="pt-2">
-                  <div className={`text-xs font-bold mb-1.5 ${subtleText}`}>Payment Screenshot</div>
+                  <div className={`text-[13px] font-bold mb-1.5 ${subtleText}`}>Payment Screenshot</div>
                   <img
                     src={detailsPayment.screenshotUrl}
                     alt="Payment Proof"
