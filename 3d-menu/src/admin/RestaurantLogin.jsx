@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
+import stageArtwork from '../assets/restaurant_login_stage.webp';
 import './RestaurantLogin.css';
 
 const MOBILE_STAGE_QUERY = '(max-width:850px), (max-height:520px) and (max-width:950px)';
@@ -214,7 +215,7 @@ export default function RestaurantLogin({ onLoginSuccess, onBackToMenu, targetRe
           viewBox={isMobileStage ? '10 0 435 420' : '0 0 660 440'}
           preserveAspectRatio={isMobileStage ? 'xMidYMid slice' : 'xMidYMid meet'}
         >
-          <image href="/restaurant_login_stage.webp" width="660" height="440" />
+          <image href={stageArtwork} width="660" height="440" />
           <g className="dgm-rlogin-tap-mark">
             <circle cx="271" cy="261" r="8" fill="none" stroke="#ffda92" strokeWidth="1.5" />
           </g>
