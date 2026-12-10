@@ -1,6 +1,6 @@
 // Menu Data Store with Local Storage persistence & Supabase Sync capabilities
 import { initialFoods, initialCategories } from './initialFoods';
-import { supabase } from '../lib/supabaseClient';
+import { supabase, SUPABASE_URL, SUPABASE_ANON_KEY } from '../lib/supabaseClient';
 import { initialCategoryTranslations } from '../utils/translations';
 import { uploadMediaFile } from '../lib/mediaStorageService';
 
@@ -924,9 +924,14 @@ export const broadcastRestaurantNotification = async (restaurantId = 'resto_001'
     const pushResults = await Promise.all(
       targetRestoIds.map(async (targetRId) => {
         try {
-          const pushRes = await fetch('https://rsbwehchoovcmaclssuh.supabase.co/functions/v1/send-web-push', {
+          const edgePushUrl = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_EDGE_PUSH_URL) || `${SUPABASE_URL.replace(/\/$/, '')}/functions/v1/send-web-push`;
+          const pushRes = await fetch(edgePushUrl, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              'apikey': SUPABASE_ANON_KEY,
+              'Authorization': `Bearer ${SUPABASE_ANON_KEY}`
+            },
             body: JSON.stringify({
               restaurant_id: targetRId,
               source_restaurant_id: restaurantId,
@@ -972,7 +977,7 @@ export const fetchLatestRestaurantNotifications = async (restaurantId = 'resto_0
   try {
     const { data, error } = await supabase
       .from('restaurant_notifications')
-      .select('id, restaurant_id, slider_id, title, body, icon, url, created_at')
+      .select('id, restaurant_id, slider_id, title, body, icon, image, url, created_at')
       .eq('restaurant_id', restaurantId)
       .order('created_at', { ascending: false })
       .limit(limit);

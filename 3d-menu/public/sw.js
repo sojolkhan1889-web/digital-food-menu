@@ -18,20 +18,25 @@ self.addEventListener('push', (event) => {
     } catch (_) {}
   }
 
-  const origin = self.location.origin;
+  const LIVE_ORIGIN = 'https://phonemenu.online';
+  const origin = (self.location.origin && !self.location.origin.includes('vercel.app'))
+    ? self.location.origin
+    : LIVE_ORIGIN;
   const title = data.title || '🔥 New Special Offer from Moneky Bhai!';
   let targetUrl = data.url || '/';
   let parsedCampId = data.campaignId || '';
   let parsedToken = data.notifToken || '';
+  let targetPath = '/';
   try {
     const u = new URL(targetUrl, origin);
+    targetPath = u.pathname || '/';
     parsedCampId = parsedCampId || u.searchParams.get('notif_cid') || '';
     parsedToken = parsedToken || u.searchParams.get('notif_token') || '';
   } catch (_) {}
 
   const tokenQuery = `${parsedCampId ? `&notif_cid=${encodeURIComponent(parsedCampId)}` : ''}${parsedToken ? `&notif_token=${encodeURIComponent(parsedToken)}` : ''}`;
   if (data.sliderId && !targetUrl.includes('openSlide=')) {
-    targetUrl = `/?openSlide=${encodeURIComponent(data.sliderId)}${data.foodId ? `&foodId=${encodeURIComponent(data.foodId)}` : ''}${tokenQuery}`;
+    targetUrl = `${targetPath}?openSlide=${encodeURIComponent(data.sliderId)}${data.foodId ? `&foodId=${encodeURIComponent(data.foodId)}` : ''}${tokenQuery}`;
   } else if (tokenQuery && !targetUrl.includes('notif_token=') && parsedToken) {
     targetUrl += `${targetUrl.includes('?') ? '&' : '?'}${tokenQuery.replace(/^&/, '')}`;
   }
@@ -76,19 +81,26 @@ self.addEventListener('notificationclick', (event) => {
   let campaignId = notifData.campaignId || '';
   let notifToken = notifData.notifToken || '';
 
+  const LIVE_ORIGIN = 'https://phonemenu.online';
+  const baseOrigin = (self.location.origin && !self.location.origin.includes('vercel.app'))
+    ? self.location.origin
+    : LIVE_ORIGIN;
+
   let targetUrl = notifData.url || '/';
+  let targetPath = '/';
   try {
-    const u = new URL(targetUrl, self.location.origin);
+    const u = new URL(targetUrl, baseOrigin);
+    targetPath = u.pathname || '/';
     campaignId = campaignId || u.searchParams.get('notif_cid') || '';
     notifToken = notifToken || u.searchParams.get('notif_token') || '';
   } catch (_) {}
 
   const tokenQuery = `${campaignId ? `&notif_cid=${encodeURIComponent(campaignId)}` : ''}${notifToken ? `&notif_token=${encodeURIComponent(notifToken)}` : ''}`;
   if (sliderId && !targetUrl.includes('openSlide=')) {
-    targetUrl = `/?openSlide=${encodeURIComponent(sliderId)}${foodId ? `&foodId=${encodeURIComponent(foodId)}` : ''}${tokenQuery}`;
+    targetUrl = `${targetPath}?openSlide=${encodeURIComponent(sliderId)}${foodId ? `&foodId=${encodeURIComponent(foodId)}` : ''}${tokenQuery}`;
   }
 
-  const fullTargetUrl = new URL(targetUrl, self.location.origin).href;
+  const fullTargetUrl = new URL(targetUrl, baseOrigin).href;
   const targetPathname = new URL(fullTargetUrl).pathname;
 
   event.waitUntil(
