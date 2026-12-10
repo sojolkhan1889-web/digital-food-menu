@@ -35,6 +35,7 @@ import {
 import { supabase } from '../../lib/supabaseClient';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
 import { DEFAULT_TIMEZONE, getRestaurantFeaturedSliders } from './digitalMarketingService';
+import TablePagination from '../components/TablePagination';
 import { processDueAutoApproveFreeNotificationRequests } from './digitalAdsRequestService';
 import {
   createDefaultAdsPricingSettings,
@@ -277,6 +278,11 @@ export default function NotificationMarketingView({
   const [searchQuery, setSearchQuery] = useState('');
   const [restaurantFilter, setRestaurantFilter] = useState('All Restaurants');
   const [statusFilter, setStatusFilter] = useState('All Status');
+  const [notifPage, setNotifPage] = useState(1);
+
+  useEffect(() => {
+    setNotifPage(1);
+  }, [searchQuery, restaurantFilter, statusFilter]);
   const [detailsCampaignId, setDetailsCampaignId] = useState(initialDetailsId || null);
   const [nowTick, setNowTick] = useState(() => Date.now());
   const dueTriggerRef = useRef(false);
@@ -1980,7 +1986,11 @@ export default function NotificationMarketingView({
                       </td>
                     </tr>
                   ) : (
-                    filteredCampaigns.map(c => {
+                    (() => {
+                      const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / 10));
+                      const safePage = Math.min(notifPage, totalPages);
+                      return filteredCampaigns.slice((safePage - 1) * 10, safePage * 10);
+                    })().map(c => {
                       const nextSess = (c.sessions || []).find(s => s.status === 'Scheduled') || null;
                       const dispDate = nextSess?.dateKey || c.scheduledDate;
                       const dispTime = nextSess?.time24 || c.scheduledTime;
@@ -2113,10 +2123,14 @@ export default function NotificationMarketingView({
               </table>
             </div>
 
-            <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-              <span>Showing {filteredCampaigns.length} of {(overview.campaigns || []).length} notification campaigns</span>
-              <span>Timezone: {DEFAULT_TIMEZONE}</span>
-            </div>
+            <TablePagination
+              currentPage={notifPage}
+              totalItems={filteredCampaigns.length}
+              pageSize={10}
+              onPageChange={setNotifPage}
+              itemLabel="notification campaigns"
+              rightExtra={`Timezone: ${DEFAULT_TIMEZONE}`}
+            />
           </div>
 
           {/* Smart Native Notification Delivery Queue Timeline */}

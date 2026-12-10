@@ -35,6 +35,7 @@ import {
 } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
+import TablePagination from './TablePagination';
 import {
   DEFAULT_TIMEZONE,
   getDateKeyInTimezone
@@ -159,7 +160,13 @@ export default function RestaurantDigitalAdsView({
   });
   const [loading, setLoading] = useState(true);
   const [campaignFilter, setCampaignFilter] = useState('All'); // 'All' | 'Running' | 'Scheduled' | 'Completed'
+  const [campaignsPage, setCampaignsPage] = useState(1);
+  const [requestsPage, setRequestsPage] = useState(1);
   const [snapshotRange, setSnapshotRange] = useState('all'); // 'today' | '7d' | '30d' | 'all'
+
+  useEffect(() => {
+    setCampaignsPage(1);
+  }, [campaignFilter]);
   const [mobileView, setMobileView] = useState('overview'); // 'overview' | 'campaigns' | 'results' | 'requests'
   const [mobileCampaignsExpanded, setMobileCampaignsExpanded] = useState(false);
 
@@ -1606,7 +1613,11 @@ export default function RestaurantDigitalAdsView({
                   </td>
                 </tr>
               ) : (
-                filteredCampaigns.map(c => {
+                (() => {
+                  const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / 10));
+                  const safePage = Math.min(campaignsPage, totalPages);
+                  return filteredCampaigns.slice((safePage - 1) * 10, safePage * 10);
+                })().map(c => {
                   const thumb = c.selectedOffers?.[0]?.image;
                   return (
                     <tr key={c.id} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50/70'}>
@@ -1690,7 +1701,11 @@ export default function RestaurantDigitalAdsView({
               No {campaignFilter === 'All' ? '' : campaignFilter.toLowerCase()} campaigns yet.
             </div>
           ) : (
-            filteredCampaigns.map(c => (
+            (() => {
+              const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / 10));
+              const safePage = Math.min(campaignsPage, totalPages);
+              return filteredCampaigns.slice((safePage - 1) * 10, safePage * 10);
+            })().map(c => (
               <div key={c.id} className={`rounded-xl border p-3.5 space-y-3 ${subSurface}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div>
@@ -1735,6 +1750,14 @@ export default function RestaurantDigitalAdsView({
             ))
           )}
         </div>
+        <TablePagination
+          currentPage={campaignsPage}
+          totalItems={filteredCampaigns.length}
+          pageSize={10}
+          onPageChange={setCampaignsPage}
+          itemLabel="campaigns"
+          isDark={isDark}
+        />
       </div>
 
       {/* Performance Snapshot Section */}
@@ -1860,7 +1883,12 @@ export default function RestaurantDigitalAdsView({
                   </td>
                 </tr>
               ) : (
-                overview.requests.map(req => (
+                (() => {
+                  const list = overview.requests || [];
+                  const totalPages = Math.max(1, Math.ceil(list.length / 10));
+                  const safePage = Math.min(requestsPage, totalPages);
+                  return list.slice((safePage - 1) * 10, safePage * 10);
+                })().map(req => (
                   <tr key={req.id} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50/70'}>
                     <td className="px-5 py-3.5">
                       <div className="font-bold">{req.campaignName}</div>
@@ -1913,6 +1941,14 @@ export default function RestaurantDigitalAdsView({
             </tbody>
           </table>
         </div>
+        <TablePagination
+          currentPage={requestsPage}
+          totalItems={(overview.requests || []).length}
+          pageSize={10}
+          onPageChange={setRequestsPage}
+          itemLabel="requests"
+          isDark={isDark}
+        />
       </div>
       </div>
 

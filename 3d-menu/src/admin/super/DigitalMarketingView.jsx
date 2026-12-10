@@ -42,6 +42,7 @@ import {
   getDateKeyInTimezone
 } from './digitalMarketingService';
 import NotificationMarketingView from './NotificationMarketingView';
+import TablePagination from '../components/TablePagination';
 import {
   fetchNotificationMarketingOverview,
   processDueScheduledNotificationCampaigns,
@@ -171,6 +172,18 @@ export default function DigitalMarketingView({
   const [reqRestoFilter, setReqRestoFilter] = useState('All Restaurants');
   const [reqChannelFilter, setReqChannelFilter] = useState('All Channels');
   const [reqStatusFilter, setReqStatusFilter] = useState('All Status');
+  const [recentMoreOffersPage, setRecentMoreOffersPage] = useState(1);
+  const [recentNotifPage, setRecentNotifPage] = useState(1);
+  const [recentAdsReqPage, setRecentAdsReqPage] = useState(1);
+  const [manageMoreOffersPage, setManageMoreOffersPage] = useState(1);
+
+  useEffect(() => {
+    setRecentAdsReqPage(1);
+  }, [reqSearchQuery, reqRestoFilter, reqChannelFilter, reqStatusFilter]);
+
+  useEffect(() => {
+    setManageMoreOffersPage(1);
+  }, [searchQuery, statusFilter, restaurantFilter]);
   const [viewReqItem, setViewReqItem] = useState(null);
   const [editReqItem, setEditReqItem] = useState(null);
   const [editReqForm, setEditReqForm] = useState({ campaignName: '', preferredStartDate: '', durationDays: 7, dailyBudget: 500, adminNotes: '', askConsent: true });
@@ -975,6 +988,7 @@ export default function DigitalMarketingView({
             </div>
 
             {recentChannelTab === 'more_offers' && (
+              <>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -1003,7 +1017,11 @@ export default function DigitalMarketingView({
                         </td>
                       </tr>
                     ) : (
-                      overview.campaigns.slice(0, 6).map(c => {
+                      (() => {
+                        const totalPages = Math.max(1, Math.ceil(overview.campaigns.length / 10));
+                        const safePage = Math.min(recentMoreOffersPage, totalPages);
+                        return overview.campaigns.slice((safePage - 1) * 10, safePage * 10);
+                      })().map(c => {
                         const pct = Math.min(100, (c.todayImpressions / Math.max(1, c.dailyImpressionLimit)) * 100);
                         return (
                           <tr key={c.id} className="hover:bg-slate-50/70">
@@ -1081,9 +1099,18 @@ export default function DigitalMarketingView({
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                currentPage={recentMoreOffersPage}
+                totalItems={overview.campaigns.length}
+                pageSize={10}
+                onPageChange={setRecentMoreOffersPage}
+                itemLabel="campaigns"
+              />
+            </>
             )}
 
             {recentChannelTab === 'notification' && (
+              <>
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse">
                   <thead className="bg-slate-50 border-b border-slate-200 text-[11px] font-bold uppercase tracking-wider text-slate-500">
@@ -1106,7 +1133,12 @@ export default function DigitalMarketingView({
                         </td>
                       </tr>
                     ) : (
-                      (notifOverview.campaigns || []).slice(0, 6).map(nc => (
+                      (() => {
+                        const list = notifOverview.campaigns || [];
+                        const totalPages = Math.max(1, Math.ceil(list.length / 10));
+                        const safePage = Math.min(recentNotifPage, totalPages);
+                        return list.slice((safePage - 1) * 10, safePage * 10);
+                      })().map(nc => (
                         <tr
                           key={nc.id}
                           className={
@@ -1158,6 +1190,14 @@ export default function DigitalMarketingView({
                   </tbody>
                 </table>
               </div>
+              <TablePagination
+                currentPage={recentNotifPage}
+                totalItems={(notifOverview.campaigns || []).length}
+                pageSize={10}
+                onPageChange={setRecentNotifPage}
+                itemLabel="notification campaigns"
+              />
+            </>
             )}
 
             {recentChannelTab === 'banner_ads' && (
@@ -1235,7 +1275,11 @@ export default function DigitalMarketingView({
                           </td>
                         </tr>
                       ) : (
-                        filteredAdRequests.map(req => {
+                        (() => {
+                          const totalPages = Math.max(1, Math.ceil(filteredAdRequests.length / 10));
+                          const safePage = Math.min(recentAdsReqPage, totalPages);
+                          return filteredAdRequests.slice((safePage - 1) * 10, safePage * 10);
+                        })().map(req => {
                           const canReview = req.status !== 'Approved' && req.status !== 'Rejected' && req.status !== 'Cancelled' && req.status !== 'Draft';
                           const isNotif = req.channel === 'notification';
                           const isNotifFree = isNotif && (req.audienceType === 'native' || (!req.audienceType && req.audienceTarget !== 'all' && Number(req.estimatedBudget || 0) === 0));
@@ -1344,6 +1388,13 @@ export default function DigitalMarketingView({
                     </tbody>
                   </table>
                 </div>
+                <TablePagination
+                  currentPage={recentAdsReqPage}
+                  totalItems={filteredAdRequests.length}
+                  pageSize={10}
+                  onPageChange={setRecentAdsReqPage}
+                  itemLabel="ad requests"
+                />
               </div>
             )}
           </div>
@@ -2021,7 +2072,11 @@ export default function DigitalMarketingView({
                           </td>
                         </tr>
                       ) : (
-                        filteredCampaigns.map(c => {
+                        (() => {
+                          const totalPages = Math.max(1, Math.ceil(filteredCampaigns.length / 10));
+                          const safePage = Math.min(manageMoreOffersPage, totalPages);
+                          return filteredCampaigns.slice((safePage - 1) * 10, safePage * 10);
+                        })().map(c => {
                           const pct = Math.min(100, (c.todayImpressions / Math.max(1, c.dailyImpressionLimit)) * 100);
                           return (
                             <tr key={c.id} className="hover:bg-slate-50/70">
@@ -2109,10 +2164,14 @@ export default function DigitalMarketingView({
                   </table>
                 </div>
 
-                <div className="px-5 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-500">
-                  <span>Showing {filteredCampaigns.length} of {overview.campaigns.length} campaigns</span>
-                  <span>Live Supabase Sync Active</span>
-                </div>
+                <TablePagination
+                  currentPage={manageMoreOffersPage}
+                  totalItems={filteredCampaigns.length}
+                  pageSize={10}
+                  onPageChange={setManageMoreOffersPage}
+                  itemLabel="campaigns"
+                  rightExtra="Live Supabase Sync Active"
+                />
               </div>
 
               {/* Campaign Delivery Rules Card */}
