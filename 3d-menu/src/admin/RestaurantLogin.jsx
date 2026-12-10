@@ -1,32 +1,104 @@
-import React, { useState } from 'react';
-import { Utensils, Lock, User, ArrowLeft, ShieldCheck, AlertCircle } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
 import { supabase } from '../lib/supabaseClient';
-import { initialSuperAdminRestaurants } from './super/superAdminStore';
+import './RestaurantLogin.css';
+
+const MOBILE_STAGE_QUERY = '(max-width:850px), (max-height:520px) and (max-width:950px)';
+
+function renderIdentityTitle(name) {
+  const trimmed = String(name || '').trim();
+  if (!trimmed) {
+    return (
+      <>
+        Restaurant <i>Portal</i>
+      </>
+    );
+  }
+  const words = trimmed.split(/\s+/);
+  if (words.length >= 2) {
+    const lastWord = words[words.length - 1];
+    const prefix = words.slice(0, -1).join(' ');
+    return (
+      <>
+        {prefix} <i>{lastWord}</i>
+      </>
+    );
+  }
+  return <i>{trimmed}</i>;
+}
 
 export default function RestaurantLogin({ onLoginSuccess, onBackToMenu, targetRestaurant }) {
-  const initialLoginId = targetRestaurant?.login_id || (targetRestaurant?.slug ? targetRestaurant.slug.replace(/[^a-z0-9]/gi, '') : '') || '';
-  const [loginId, setLoginId] = useState(initialLoginId);
+  const [loginId, setLoginId] = useState(
+    () => targetRestaurant?.login_id || targetRestaurant?.slug || ''
+  );
   const [password, setPassword] = useState('');
-  const [error, setError] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const [motionPaused, setMotionPaused] = useState(false);
+  const [isMobileStage, setIsMobileStage] = useState(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(MOBILE_STAGE_QUERY).matches
+      : false
+  );
+  const [statusMessage, setStatusMessage] = useState({ text: '', isError: false });
+  const [loading, setLoading] = useState(false);
 
-  React.useEffect(() => {
-    if (targetRestaurant) {
-      const nextId = targetRestaurant.login_id || (targetRestaurant.slug ? targetRestaurant.slug.replace(/[^a-z0-9]/gi, '') : '') || '';
-      if (nextId) setLoginId(nextId);
+  // Forgot Password recovery modal state
+  const [showRecoveryModal, setShowRecoveryModal] = useState(false);
+  const [recoveryEmail, setRecoveryEmail] = useState(() => targetRestaurant?.email || '');
+  const [recoveryFeedback, setRecoveryFeedback] = useState({ text: '', isError: false });
+  const [recoveryLoading, setRecoveryLoading] = useState(false);
+
+  useEffect(() => {
+    setLoginId(targetRestaurant?.login_id || targetRestaurant?.slug || '');
+    if (targetRestaurant?.email) {
+      setRecoveryEmail(targetRestaurant.email);
     }
-  }, [targetRestaurant?.id]);
+  }, [targetRestaurant?.id, targetRestaurant?.login_id, targetRestaurant?.slug, targetRestaurant?.email]);
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
-    setError('');
-    setIsLoading(true);
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined;
+    const mediaQuery = window.matchMedia(MOBILE_STAGE_QUERY);
+    const handleChange = (event) => setIsMobileStage(event.matches);
+    setIsMobileStage(mediaQuery.matches);
+    mediaQuery.addEventListener('change', handleChange);
+    return () => mediaQuery.removeEventListener('change', handleChange);
+  }, []);
 
+  useEffect(() => {
+    if (!showRecoveryModal) return undefined;
+    const handleKeyDown = (event) => {
+      if (event.key === 'Escape') {
+        setShowRecoveryModal(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showRecoveryModal]);
+
+  const handleOpenRecovery = () => {
+    setRecoveryFeedback({ text: '', isError: false });
+    if (!recoveryEmail && targetRestaurant?.email) {
+      setRecoveryEmail(targetRestaurant.email);
+    }
+    setShowRecoveryModal(true);
+  };
+
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     const cleanId = loginId.trim();
     const cleanPass = password.trim();
 
+    if (!cleanId || !cleanPass) {
+      setStatusMessage({
+        text: 'Please enter both restaurant login ID and password.',
+        isError: true,
+      });
+      return;
+    }
+
+    setLoading(true);
+    setStatusMessage({ text: 'Signing in…', isError: false });
+
     try {
-      // 1. Authenticate with Supabase restaurants table
       const { data, error: dbError } = await supabase
         .from('restaurants')
         .select('*')
@@ -34,142 +106,322 @@ export default function RestaurantLogin({ onLoginSuccess, onBackToMenu, targetRe
         .eq('password', cleanPass)
         .maybeSingle();
 
-      if (data && !dbError) {
-        setIsLoading(false);
-        onLoginSuccess?.(data);
+      if (dbError) {
+        setStatusMessage({
+          text: 'Sign-in failed. Check your connection and try again.',
+          isError: true,
+        });
         return;
       }
+
+      if (!data) {
+        setStatusMessage({
+          text: 'Invalid restaurant login ID or password.',
+          isError: true,
+        });
+        return;
+      }
+
+      if (String(data.status || '').toLowerCase() === 'suspended') {
+        setStatusMessage({
+          text: 'This restaurant account is currently suspended. Contact platform support.',
+          isError: true,
+        });
+        return;
+      }
+
+      setStatusMessage({ text: '', isError: false });
+      onLoginSuccess(data);
     } catch (err) {
-      console.warn('Supabase auth error:', err);
+      setStatusMessage({
+        text: 'Sign-in failed. Check your details and try again.',
+        isError: true,
+      });
+    } finally {
+      setLoading(false);
     }
-
-    // 2. Fallback against known genuine restaurants
-    const matchedFallback = initialSuperAdminRestaurants.find(
-      r => (r.login_id === cleanId || r.id === cleanId || r.slug === cleanId || (cleanId === 'admin' && r.id === 'resto_001')) &&
-           (r.password === cleanPass || (cleanPass === 'admin123' && r.id === 'resto_001'))
-    );
-
-    if (matchedFallback) {
-      setIsLoading(false);
-      onLoginSuccess?.(matchedFallback);
-      return;
-    }
-
-    setIsLoading(false);
-    setError('Invalid Restaurant ID or Password. Check your credentials and try again.');
   };
 
-  return (
-    <div className="min-h-screen w-full bg-[#F8FAFC] dark:bg-[#0B0F19] flex flex-col justify-between text-slate-900 dark:text-slate-100 font-sans p-4 sm:p-6 select-auto touch-auto overflow-y-auto">
-      
-      {/* Top Bar with Back to Customer Menu */}
-      <div className="w-full max-w-5xl mx-auto flex items-center justify-between py-2">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-[5px] bg-orange-600 flex items-center justify-center text-white">
-            <Utensils className="w-4 h-4" />
-          </div>
-          <span className="text-sm font-bold tracking-tight text-slate-900 dark:text-white">
-            Digital Food Menu &bull; Restaurant Portal
-          </span>
-        </div>
+  const handleRecoverySubmit = async (event) => {
+    event.preventDefault();
+    const cleanEmail = recoveryEmail.trim();
+    if (!cleanEmail) return;
 
-        <button
-          onClick={onBackToMenu}
-          className="px-3.5 py-1.5 rounded-[5px] bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:text-orange-600 text-xs font-semibold border border-slate-300 dark:border-slate-700 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+    setRecoveryLoading(true);
+    setRecoveryFeedback({ text: 'Submitting recovery request…', isError: false });
+
+    try {
+      const { data: matchedResto, error: lookupError } = await supabase
+        .from('restaurants')
+        .select('id, name, email, login_id')
+        .ilike('email', cleanEmail)
+        .limit(1)
+        .maybeSingle();
+
+      if (lookupError) {
+        setRecoveryFeedback({
+          text: 'Unable to submit recovery request right now. Please try again.',
+          isError: true,
+        });
+        return;
+      }
+
+      if (matchedResto?.id) {
+        const ticketId = `PWD-${Date.now()}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+        const { error: insertError } = await supabase.from('support_tickets').insert({
+          id: ticketId,
+          restaurant_id: matchedResto.id,
+          subject: `Password Recovery Request (${matchedResto.name || matchedResto.login_id})`,
+          category: 'account',
+          priority: 'high',
+          status: 'open',
+          message: `Password recovery requested from Restaurant Portal login by ${cleanEmail} (Login ID: ${matchedResto.login_id}).`,
+          last_reply: 'Awaiting Super Admin verification and credential reset.',
+        });
+
+        if (insertError) {
+          setRecoveryFeedback({
+            text: 'Unable to submit recovery request right now. Please try again.',
+            isError: true,
+          });
+          return;
+        }
+      }
+
+      setRecoveryFeedback({
+        text: 'If this email belongs to a restaurant account, a recovery request has been submitted to platform support.',
+        isError: false,
+      });
+    } catch (err) {
+      setRecoveryFeedback({
+        text: 'Unable to request password recovery. Please try again.',
+        isError: true,
+      });
+    } finally {
+      setRecoveryLoading(false);
+    }
+  };
+
+  const motionTitle = motionPaused
+    ? 'Play background animation'
+    : 'Pause background animation';
+
+  return (
+    <div className={`dgm-rlogin${motionPaused ? ' dgm-rlogin-paused' : ''}`}>
+      <div className="dgm-rlogin-stage" aria-hidden="true">
+        <svg
+          id="counterStage"
+          viewBox={isMobileStage ? '10 0 435 420' : '0 0 660 440'}
+          preserveAspectRatio={isMobileStage ? 'xMidYMid slice' : 'xMidYMid meet'}
         >
-          <ArrowLeft className="w-3.5 h-3.5 text-orange-600" />
-          <span>Customer Menu</span>
-        </button>
+          <image href="/restaurant_login_stage.webp" width="660" height="440" />
+          <g className="dgm-rlogin-tap-mark">
+            <circle cx="271" cy="261" r="8" fill="none" stroke="#ffda92" strokeWidth="1.5" />
+          </g>
+          <g className="dgm-rlogin-bill-trip">
+            <g className="dgm-rlogin-bill-rise">
+              <path
+                fill="#fff9ea"
+                stroke="#bca983"
+                strokeWidth=".5"
+                d="M333 343 q1 -15 5 -33 l31 0 q-5 14 -5 33z"
+              />
+              <path
+                stroke="#a29b8c"
+                strokeWidth="1.4"
+                d="M341 316h18m-19 4h14m-15 4h18m-19 6h12"
+              />
+            </g>
+          </g>
+        </svg>
       </div>
 
-      {/* Main Login Card - Sharp 0px corners, Solid */}
-      <div className="w-full max-w-md mx-auto my-8 bg-white dark:bg-[#111827] border border-slate-300 dark:border-slate-800 rounded-[5px] p-6 sm:p-8 shadow-md">
-        <div className="text-center mb-6">
-          <div className="w-12 h-12 rounded-[5px] bg-orange-500/10 border border-orange-500/20 text-orange-600 mx-auto flex items-center justify-center mb-3">
-            <ShieldCheck className="w-6 h-6" />
-          </div>
-          <h2 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white">Restaurant Portal Login</h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Sign in to manage foods, categories, orders, and live menu publishing.
-          </p>
-        </div>
+      <div className="dgm-rlogin-shade" aria-hidden="true" />
 
-        {error && (
-          <div className="mb-4 p-3 rounded-[5px] bg-red-50 dark:bg-red-950/40 border border-red-300 dark:border-red-800/50 text-red-700 dark:text-red-300 text-xs flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 shrink-0 text-red-500" />
-            <span>{error}</span>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="space-y-4">
-          <div>
-            <label className="text-xs font-semibold block mb-1.5 text-slate-700 dark:text-slate-300">
-              Restaurant Login ID / Username
-            </label>
-            <div className="relative">
-              <span className="absolute left-3.5 top-3 text-slate-400">
-                <User className="w-4 h-4" />
-              </span>
-              <input
-                type="text"
-                required
-                value={loginId}
-                onChange={(e) => setLoginId(e.target.value)}
-                placeholder="Enter login ID"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-[5px] border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors bg-white dark:bg-[#0B0F19] border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400"
-              />
-            </div>
-          </div>
-
-          <div>
-            <div className="flex items-center justify-between mb-1.5">
-              <label className="text-xs font-semibold text-slate-700 dark:text-slate-300">
-                Password
-              </label>
-            </div>
-            <div className="relative">
-              <span className="absolute left-3.5 top-3 text-slate-400">
-                <Lock className="w-4 h-4" />
-              </span>
-              <input
-                type="password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                placeholder="Enter password"
-                className="w-full pl-10 pr-3.5 py-2.5 rounded-[5px] border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors bg-white dark:bg-[#0B0F19] border-slate-300 dark:border-slate-700 text-slate-900 dark:text-white placeholder:text-slate-400"
-              />
-            </div>
-          </div>
-
-          <div className="p-2.5 rounded-[5px] bg-slate-50 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 text-[11px] text-slate-500 flex flex-col gap-1">
-            <div className="flex items-center justify-between">
-              <span className="font-semibold text-slate-700 dark:text-slate-300">Live Accounts:</span>
-              <span className="font-mono text-orange-600 dark:text-orange-400 font-bold">Password: password123</span>
-            </div>
-            <div className="text-[10px] text-slate-500 font-mono flex items-center justify-between">
-              <span>ID: monkeybhai</span>
-              <span>•</span>
-              <span>hungrybite</span>
-              <span>•</span>
-              <span>spicelounge</span>
-            </div>
+      <div className="dgm-rlogin-page">
+        <header className="dgm-rlogin-header">
+          <div className="dgm-rlogin-brand">
+            <span className="dgm-rlogin-mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+                <path d="M4 3v5a3 3 0 0 0 6 0V3M7 3v18M18 3c-3 2-4 6-4 10h4m0-10v18" />
+              </svg>
+            </span>
+            PhoneMenu
           </div>
 
           <button
-            type="submit"
-            disabled={isLoading}
-            className="w-full py-2.5 px-4 rounded-[5px] bg-orange-600 hover:bg-orange-500 text-white text-sm font-bold transition-all cursor-pointer shadow disabled:opacity-50"
+            type="button"
+            className="dgm-rlogin-motion"
+            aria-label={motionTitle}
+            title={motionTitle}
+            onClick={() => setMotionPaused((prev) => !prev)}
           >
-            {isLoading ? 'Verifying...' : 'Sign In to Dashboard'}
+            {motionPaused ? '▶' : 'Ⅱ'}
           </button>
-        </form>
+
+          <button
+            type="button"
+            className="dgm-rlogin-customer"
+            onClick={onBackToMenu}
+          >
+            ← Customer Menu
+          </button>
+        </header>
+
+        <main className="dgm-rlogin-layout">
+          <section className="dgm-rlogin-identity">
+            <div className="dgm-rlogin-eyebrow">Restaurant portal</div>
+            <h2>{renderIdentityTitle(targetRestaurant?.name)}</h2>
+          </section>
+
+          <section className="dgm-rlogin-card">
+            <div className="dgm-rlogin-eyebrow">Restaurant login</div>
+            <h1>Welcome back.</h1>
+            <p>Sign in to manage your menu, categories, orders and publishing.</p>
+
+            <form onSubmit={handleSubmit}>
+              <label className="dgm-rlogin-label" htmlFor="dgm-rlogin-user">
+                Restaurant login ID / Username
+              </label>
+              <div className="dgm-rlogin-field">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                  <circle cx="12" cy="8" r="4" />
+                  <path d="M4 21v-2a8 8 0 0 1 16 0v2" />
+                </svg>
+                <input
+                  id="dgm-rlogin-user"
+                  enterKeyHint="next"
+                  autoComplete="username"
+                  required
+                  value={loginId}
+                  onChange={(e) => setLoginId(e.target.value)}
+                  placeholder="Enter login ID, email or slug"
+                  autoCapitalize="none"
+                  spellCheck={false}
+                />
+              </div>
+
+              <label className="dgm-rlogin-label" htmlFor="dgm-rlogin-pass">
+                Password
+              </label>
+              <div className="dgm-rlogin-field">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                  <rect x="4" y="10" width="16" height="11" rx="2" />
+                  <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                </svg>
+                <input
+                  id="dgm-rlogin-pass"
+                  enterKeyHint="go"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter password"
+                />
+                <button
+                  className="dgm-rlogin-toggle"
+                  type="button"
+                  aria-label={`${showPassword ? 'Hide' : 'Show'} password`}
+                  onClick={() => setShowPassword((prev) => !prev)}
+                >
+                  {showPassword ? 'Hide' : 'Show'}
+                </button>
+              </div>
+
+              <button
+                type="button"
+                className="dgm-rlogin-forgot"
+                onClick={handleOpenRecovery}
+              >
+                Forgot Password
+              </button>
+
+              <button
+                className="dgm-rlogin-go"
+                type="submit"
+                disabled={loading}
+              >
+                {loading ? 'Signing in…' : 'Sign in to dashboard'}{' '}
+                <span aria-hidden="true">→</span>
+              </button>
+
+              <p
+                className={`dgm-rlogin-message${statusMessage.isError ? ' is-error' : ''}`}
+                role="status"
+              >
+                {statusMessage.text}
+              </p>
+            </form>
+          </section>
+        </main>
+
+        <footer className="dgm-rlogin-footer">
+          <span>
+            © {new Date().getFullYear()} Universal Digital Food Menu Platform • Cloud Protected
+          </span>
+        </footer>
       </div>
 
-      {/* Footer */}
-      <div className="w-full max-w-md mx-auto text-center text-xs text-slate-500 py-4">
-        &copy; {new Date().getFullYear()} Universal Digital Food Menu Platform &bull; Cloud Protected
-      </div>
+      {showRecoveryModal && (
+        <div
+          className="dgm-rlogin-modal-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setShowRecoveryModal(false);
+          }}
+        >
+          <div
+            className="dgm-rlogin-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="dgm-rlogin-recover-title"
+          >
+            <form onSubmit={handleRecoverySubmit}>
+              <h2 id="dgm-rlogin-recover-title">Reset your password</h2>
+              <p>Enter the email registered to your restaurant account.</p>
+
+              <label className="dgm-rlogin-label" htmlFor="dgm-rlogin-recover-email">
+                Restaurant owner’s email
+              </label>
+              <div className="dgm-rlogin-field">
+                <input
+                  id="dgm-rlogin-recover-email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  value={recoveryEmail}
+                  onChange={(e) => setRecoveryEmail(e.target.value)}
+                  placeholder="owner@restaurant.com"
+                />
+              </div>
+
+              <button
+                type="submit"
+                className="dgm-rlogin-go"
+                disabled={recoveryLoading}
+              >
+                {recoveryLoading ? 'Submitting…' : 'Request password reset'}{' '}
+                <span aria-hidden="true">→</span>
+              </button>
+
+              <p
+                className={`dgm-rlogin-feedback${recoveryFeedback.isError ? ' is-error' : ''}`}
+                role="status"
+              >
+                {recoveryFeedback.text}
+              </p>
+
+              <button
+                type="button"
+                className="dgm-rlogin-dismiss"
+                onClick={() => setShowRecoveryModal(false)}
+              >
+                Back to sign in
+              </button>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
