@@ -1499,7 +1499,9 @@ export default function App() {
   };
 
   const handleUpdateOrderStatus = (orderId, newStatus) => {
-    const updated = ordersList.map(o => o.id === orderId ? { ...o, orderStatus: newStatus } : o);
+    const targetOrder = ordersList.find(o => String(o.id) === String(orderId));
+    const orderNumber = targetOrder?.orderNumber || targetOrder?.order_number || '';
+    const updated = ordersList.map(o => String(o.id) === String(orderId) ? { ...o, orderStatus: newStatus } : o);
     setOrdersList(updated);
     if (currentRestoId === 'resto_001') saveStoredOrders(updated);
     supabase
@@ -1509,6 +1511,27 @@ export default function App() {
       .then(({ error }) => {
         if (error) console.warn('Supabase update order_status warning:', error.message);
       });
+
+    try {
+      const broadcastCh = supabase.channel(`dgm_order_status_${currentRestoId}`);
+      broadcastCh.subscribe((status) => {
+        if (status === 'SUBSCRIBED') {
+          broadcastCh.send({
+            type: 'broadcast',
+            event: 'order_status_updated',
+            payload: {
+              id: String(orderId),
+              order_number: String(orderNumber),
+              order_status: newStatus,
+              restaurant_id: String(currentRestoId)
+            }
+          }).catch(() => {});
+          setTimeout(() => {
+            try { supabase.removeChannel(broadcastCh); } catch (_) {}
+          }, 1500);
+        }
+      });
+    } catch (_) {}
   };
 
   const handleAddSubcategory = (newSub) => {
@@ -2331,23 +2354,35 @@ export default function App() {
   useEffect(() => {
     if (!directPlacedOrder?.orderNumber || !currentRestoId) return;
 
-    supabase
-      .from('orders')
-      .select('id, order_number, order_status')
-      .eq('restaurant_id', currentRestoId)
-      .eq('order_number', directPlacedOrder.orderNumber)
-      .limit(1)
-      .then(({ data }) => {
-        if (data && data[0]) {
-          const st = data[0].order_status || 'pending';
-          if (st === 'completed' && !isSelectedListOpen) {
-            setSelectedList([]);
-            setDirectPlacedOrder(null);
-          } else {
-            setDirectPlacedOrder(prev => prev ? { ...prev, id: data[0].id, orderStatus: st } : prev);
+    let cancelled = false;
+
+    const applyOrderStatus = (nextStatus, nextId) => {
+      if (cancelled) return;
+      const st = nextStatus || 'pending';
+      if (st === 'completed' && !isSelectedListOpen) {
+        setSelectedList([]);
+        setDirectPlacedOrder(null);
+      } else {
+        setDirectPlacedOrder(prev => prev ? { ...prev, id: nextId || prev.id, orderStatus: st } : prev);
+      }
+    };
+
+    const fetchLatestStatus = () => {
+      supabase
+        .from('orders')
+        .select('id, order_number, order_status')
+        .eq('restaurant_id', currentRestoId)
+        .eq('order_number', directPlacedOrder.orderNumber)
+        .limit(1)
+        .then(({ data }) => {
+          if (!cancelled && data && data[0]) {
+            applyOrderStatus(data[0].order_status, data[0].id);
           }
-        }
-      });
+        })
+        .catch(() => {});
+    };
+
+    fetchLatestStatus();
 
     const channel = supabase
       .channel(`realtime_customer_direct_order_${currentRestoId}_${directPlacedOrder.orderNumber}`)
@@ -2360,22 +2395,51 @@ export default function App() {
         const updatedRow = payload?.new;
         if (!updatedRow) return;
         const matches =
-          (directPlacedOrder.id && updatedRow.id === directPlacedOrder.id) ||
-          (updatedRow.order_number && updatedRow.order_number === directPlacedOrder.orderNumber);
+          (directPlacedOrder.id && String(updatedRow.id) === String(directPlacedOrder.id)) ||
+          (updatedRow.order_number && String(updatedRow.order_number) === String(directPlacedOrder.orderNumber));
         if (matches) {
-          const nextStatus = updatedRow.order_status || 'pending';
-          if (nextStatus === 'completed' && !isSelectedListOpen) {
-            setSelectedList([]);
-            setDirectPlacedOrder(null);
-          } else {
-            setDirectPlacedOrder(prev => prev ? { ...prev, orderStatus: nextStatus } : prev);
-          }
+          applyOrderStatus(updatedRow.order_status, updatedRow.id);
         }
       })
       .subscribe();
 
+    const broadcastChannel = supabase
+      .channel(`dgm_order_status_${currentRestoId}`)
+      .on('broadcast', { event: 'order_status_updated' }, ({ payload }) => {
+        if (!payload) return;
+        const matches =
+          (directPlacedOrder.id && payload.id && String(payload.id) === String(directPlacedOrder.id)) ||
+          (payload.order_number && String(payload.order_number) === String(directPlacedOrder.orderNumber));
+        if (matches) {
+          applyOrderStatus(payload.order_status, payload.id);
+        }
+      })
+      .subscribe();
+
+    let pollTimer = null;
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        fetchLatestStatus();
+      }
+    };
+
+    if (isSelectedListOpen) {
+      pollTimer = setInterval(() => {
+        if (document.visibilityState === 'visible') {
+          fetchLatestStatus();
+        }
+      }, 4000);
+      window.addEventListener('focus', handleVisibilityOrFocus);
+      document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    }
+
     return () => {
+      cancelled = true;
       supabase.removeChannel(channel);
+      supabase.removeChannel(broadcastChannel);
+      if (pollTimer) clearInterval(pollTimer);
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
     };
   }, [directPlacedOrder?.orderNumber, directPlacedOrder?.id, currentRestoId, isSelectedListOpen]);
   const [isConfirmOrderModalOpen, setIsConfirmOrderModalOpen] = useState(false);
