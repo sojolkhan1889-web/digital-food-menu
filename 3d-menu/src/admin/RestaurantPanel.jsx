@@ -95,7 +95,7 @@ import {
   getMerchantQRConfig
 } from './super/superAdminStore';
 import { generateLiveSettlementCycles, computeSettlementStatus } from './super/digitalBillsStore';
-import { fetchDGMBillingLedger } from '../data/dgmSessionStore';
+import { fetchDGMBillingLedger, extractBaseDgmSessionDigits } from '../data/dgmSessionStore';
 import { supabaseTableRepository } from '../data/supabaseTableRepository';
 import { supabase } from '../lib/supabaseClient';
 import {
@@ -632,8 +632,9 @@ export default function RestaurantPanel({
 
   const panelRestoId = activeRestaurant?.id || restaurantProfile?.restaurant_id || (restaurantProfile?.id ? String(restaurantProfile.id).replace(/^set_/, '') : 'resto_001');
 
-  // Fine-Dine Table Session tracking counts for Restaurant Panel metrics
+  // Table & QR Session tracking state for Restaurant Panel metrics (Fine Dine & Non-Fine Dine)
   const [fineDineSessionCounts, setFineDineSessionCounts] = useState({ totalOrders: 0, todayOrders: 0 });
+  const [panelSessions, setPanelSessions] = useState([]);
 
   useEffect(() => {
     let isMounted = true;
@@ -641,10 +642,11 @@ export default function RestaurantPanel({
       try {
         const { data, error } = await supabase
           .from('dgm_table_sessions')
-          .select('id, started_at')
+          .select('id, session_code, started_at')
           .eq('restaurant_id', panelRestoId);
 
         if (!error && data && isMounted) {
+          setPanelSessions(data);
           const totalOrders = data.length;
           const todayOrders = data.filter(s => isSameCalendarDay(s.started_at)).length;
           setFineDineSessionCounts({ totalOrders, todayOrders });
@@ -683,7 +685,6 @@ export default function RestaurantPanel({
 
     const rawSourceOrders = (liveRestoOrders && liveRestoOrders.length > 0) ? liveRestoOrders : orders;
     const sourceOrders = (rawSourceOrders || []).filter(o => Array.isArray(o.items) && o.items.length > 0);
-    const totalOrdersCount = sourceOrders.length;
 
     const totalSales = sourceOrders
       .filter(o => (o.order_status || o.orderStatus) !== 'cancelled')
@@ -698,20 +699,57 @@ export default function RestaurantPanel({
       .filter(o => (o.order_status || o.orderStatus) !== 'cancelled')
       .reduce((sum, o) => sum + Number(o.total_amount ?? o.totalAmount ?? 0), 0);
 
-    const isFineDine = (activeRestaurant?.type === 'fine' || activeRestaurant?.restaurant_type === 'fine' || panelRestoId === 'resto_001' || panelRestoId === 'resto_003');
-    // For Fine-Dine, 1 table session (1:30h) = 1 DGM order. Confirming with "Yes, I Ordered" does NOT add a second order.
-    const finalTotalOrders = isFineDine ? fineDineSessionCounts.totalOrders : totalOrdersCount;
-    const finalTodayOrders = isFineDine ? fineDineSessionCounts.todayOrders : todayOrders.length;
+    // Reconcile sessions + confirmed orders so:
+    // - Each session counts 1 scan & 1 DGM Fee (৳5) even if customer confirms multiple orders inside that session
+    // - Multiple orders confirmed inside one session all add to Total DGM Orders & Today DGM Orders
+    const claimedOrderIds = new Set();
+    let totalDgmOrders = 0;
+    let todayDgmOrders = 0;
+    let todayBillableSessions = 0;
+
+    (panelSessions || []).forEach(sess => {
+      const sDigits = String(sess.session_code || '').replace(/\D/g, '');
+      const matched = sourceOrders.filter(o => {
+        if (claimedOrderIds.has(o.id)) return false;
+        if (o.session_id && sess.id && String(o.session_id) === String(sess.id)) return true;
+        if (o.session_code && sess.session_code && String(o.session_code) === String(sess.session_code)) return true;
+        const oBase = extractBaseDgmSessionDigits(o.order_number || o.orderNumber);
+        return Boolean(sDigits && oBase && oBase === sDigits);
+      });
+      matched.forEach(m => claimedOrderIds.add(m.id));
+
+      totalDgmOrders += Math.max(1, matched.length);
+      const matchedTodayCount = matched.filter(o => isSameCalendarDay(o.created_at || o.createdAt)).length;
+      if (isSameCalendarDay(sess.started_at)) {
+        todayBillableSessions += 1;
+        todayDgmOrders += Math.max(1, matchedTodayCount);
+      } else {
+        todayDgmOrders += matchedTodayCount;
+      }
+    });
+
+    const unclaimedLegacyOrders = sourceOrders.filter(o => !claimedOrderIds.has(o.id));
+    totalDgmOrders += unclaimedLegacyOrders.length;
+    unclaimedLegacyOrders.forEach(o => {
+      if (isSameCalendarDay(o.created_at || o.createdAt)) {
+        todayDgmOrders += 1;
+        todayBillableSessions += 1;
+      }
+    });
+
+    const totalBillableSessions = (panelSessions || []).length + unclaimedLegacyOrders.length;
 
     return {
       todaySales,
       totalSales,
       totalPublishedItems: publishedCount,
-      totalOrders: finalTotalOrders,
-      todayOrders: finalTodayOrders,
+      totalOrders: panelSessions.length > 0 ? totalDgmOrders : sourceOrders.length,
+      todayOrders: panelSessions.length > 0 ? todayDgmOrders : todayOrders.length,
+      todayBillableSessions: panelSessions.length > 0 ? todayBillableSessions : todayOrders.length,
+      totalBillableSessions: panelSessions.length > 0 ? totalBillableSessions : sourceOrders.length,
       unpublishedItems: unpublishedCount
     };
-  }, [foods, liveRestoOrders, orders, activeRestaurant, panelRestoId, fineDineSessionCounts]);
+  }, [foods, liveRestoOrders, orders, panelSessions, fineDineSessionCounts]);
 
   // Restaurant Suspension Status State & Realtime Sync
   const [currentStatus, setCurrentStatus] = useState(() => {
@@ -1058,10 +1096,10 @@ export default function RestaurantPanel({
     };
   }, [panelRestoId]);
 
-  // Platform Fees & Due Settlement Calculation: Real ৳5 fee per confirmed order
+  // Platform Fees & Due Settlement Calculation: Real ৳5 fee per session/scan (never multiplied by extra orders in the same session)
   // Pending Verification & Rejected submissions NEVER reduce dueSettlementAmount!
-  const todayFeesAmount = (metrics.todayOrders || 0) * 5;
-  const totalAccruedFees = (metrics.totalOrders || orders.filter(o => o.orderStatus !== 'cancelled').length) * 5;
+  const todayFeesAmount = (metrics.todayBillableSessions || 0) * 5;
+  const totalAccruedFees = (metrics.totalBillableSessions ?? metrics.totalOrders ?? orders.filter(o => o.orderStatus !== 'cancelled').length) * 5;
   const totalClearedAmount = useMemo(() => {
     return settlements
       .filter(s => ['cleared', 'settled', 'verified'].includes(String(s.status || '').toLowerCase()))
@@ -2352,8 +2390,8 @@ export default function RestaurantPanel({
                       title: 'Today Fees Collection',
                       value: `৳${todayFeesAmount}`,
                       icon: Coins,
-                      trend: '৳5.00 / bill',
-                      comparison: metrics.todayOrders > 0 ? `${metrics.todayOrders} bills today` : 'No bills today',
+                      trend: '৳5.00 / session',
+                      comparison: metrics.todayBillableSessions > 0 ? `${metrics.todayBillableSessions} session${metrics.todayBillableSessions === 1 ? '' : 's'} today` : 'No fees today',
                       trendType: todayFeesAmount > 0 ? 'up' : 'neutral',
                       sparkColor: todayFeesAmount > 0 ? 'orange' : 'gray',
                     },

@@ -385,11 +385,13 @@ export default function SuperAdminPanel({ onLogout, onGoToCustomerMenu, onGoToRe
     // 5. Today Scans (all restaurants - live from Supabase menu_scans table)
     const todayScans = liveScans.todayScans;
 
-    // 6. Total Fees Collections (all restaurants)
-    const totalFees = totalOrdersCount * feePerBill;
+    // 6. Total Fees Collections (all restaurants — 1x ৳5 per session, never multiplied by multi-orders in same session)
+    const totalFees = unifiedDgmBills.reduce((sum, o) => sum + Number(o.fee ?? feePerBill), 0);
 
-    // 7. Today Fees Collections (all restaurants)
-    const todayFees = todayOrdersCount * feePerBill;
+    // 7. Today Fees Collections (all restaurants — summed from per-bill fee where 2nd+ order in same session is 0)
+    const todayFees = unifiedDgmBills
+      .filter(o => isSameCalendarDay(o.createdAt || o.created_at))
+      .reduce((sum, o) => sum + Number(o.fee ?? feePerBill), 0);
 
     // 8. Total Due Settlements (Current Cycle + Pending + Overdue unpaid balance)
     const totalClearedAmount = settlements.filter(s => s.status === 'cleared' || s.status === 'settled').reduce((sum, s) => sum + Number(s.amount || 0), 0);
@@ -1465,7 +1467,10 @@ function TrendChart({ orders = [], feePerBill = 5 }) {
       });
 
       const count = dayOrders.length;
-      const fee = count * feePerBill;
+      const fee = dayOrders.reduce(
+        (sum, o) => sum + (o.fee !== undefined ? Number(o.fee || 0) : feePerBill),
+        0
+      );
       days.push({
         day: dayLabel,
         orders: count,
@@ -1481,7 +1486,7 @@ function TrendChart({ orders = [], feePerBill = 5 }) {
 
   const maxOrderVal = Math.max(...trendData.map(d => d.orders), 1);
   const maxLine = Math.max(10, Math.ceil((maxOrderVal * 1.3) / 5) * 5);
-  const maxFee = maxLine * feePerBill;
+  const maxFee = Math.max(maxLine * feePerBill, ...trendData.map(d => d.fee), feePerBill);
 
   const x = i => left + (i * pw) / (trendData.length - 1);
   const yOrders = v => top + ph - (v / maxLine) * ph;

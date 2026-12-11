@@ -9,6 +9,11 @@ const STORAGE_KEY = 'phonemenu_digital_bills_live_overrides';
  * - DGM Session Tracking (Billing Ledger)
  * - Digital Bills (Order Transactions)
  */
+export const extractBaseOrderDigits = (orderNumber) => {
+  const m = String(orderNumber || '').match(/^DGM-(\d+)/i);
+  return m ? m[1] : '';
+};
+
 export const getUniversalDgmOrderId = (record) => {
   if (!record) return 'DGM-1001';
   if (record.order_number && String(record.order_number).startsWith('DGM-')) {
@@ -254,63 +259,143 @@ export const generateLiveSettlementCycles = ({
       });
 
       // Unify order transactions:
-      // In Fine Dine restaurants, each dgm_billing_ledger record represents a DGM bill with ৳5 platform fee.
+      // 1 session (1 dgm_billing_ledger row) = 1 platform fee (৳5).
+      // Multiple orders confirmed inside the same session each appear as a row:
+      // 1st order carries ৳5.00, 2nd+ orders carry fee: 0 and isFeeCounted: true ('Counted').
       const feePerBill = 5.0;
       const isFineDine = (resto.restaurant_type === 'fine' || resto.type === 'fine' || resto.id === 'resto_001' || resto.id === 'resto_003');
       const orderFromLabel = isFineDine ? 'Fine Dine' : 'Non-Fine Dine';
+      const realMatchingOrders = matchingOrders.filter(
+        o => Array.isArray(o.items) && o.items.length > 0
+      );
       let formattedOrders = [];
 
       if (matchingLedger.length > 0) {
-        formattedOrders = matchingLedger.map(l => {
+        const claimedOrderIds = new Set();
+        const sortedLedger = [...matchingLedger].sort(
+          (a, b) => new Date(a.created_at).getTime() - new Date(b.created_at).getTime()
+        );
+
+        sortedLedger.forEach(l => {
           const universalId = getUniversalDgmOrderId(l);
           const tableDisplay = formatTableDisplay(l.table_id);
-
-          // Match with an order in matchingOrders if available (by order_number / orderNumber, or normalized table & session window)
           const sessionDigits = String(l.session_code || '').replace(/\D/g, '');
-          const matched = matchingOrders.find(o => {
-            const ordNum = String(o.order_number || o.orderNumber || '');
-            if (ordNum && (ordNum === universalId || (sessionDigits && ordNum.includes(sessionDigits)))) {
-              return true;
-            }
-            const oTableNum = parseInt(String(o.table_number || o.tableNumber || '').replace(/\D/g, ''), 10);
-            const lTableNum = parseInt(String(tableDisplay || '').replace(/\D/g, ''), 10);
-            const sameTable = (!isNaN(oTableNum) && !isNaN(lTableNum) && oTableNum === lTableNum) ||
-              formatTableDisplay(o.table_number || o.tableNumber) === tableDisplay;
-            const timeDiff = Math.abs(new Date(o.created_at || o.createdAt).getTime() - new Date(l.created_at).getTime());
-            return sameTable && timeDiff < 12 * 3600000;
-          });
+          const resolvedSessionCode = l.session_code || (sessionDigits ? `#S-${sessionDigits}` : '—');
 
-          return {
-            id: universalId,
-            orderNumber: universalId,
-            sessionCode: l.session_code,
-            date: l.created_at,
-            createdAt: l.created_at,
-            tableNo: tableDisplay,
-            tableNumber: tableDisplay,
-            amount: matched ? Number(matched.total_amount || matched.totalAmount || 0) : 0,
-            fee: feePerBill,
+          const matchedList = realMatchingOrders
+            .filter(o => {
+              if (claimedOrderIds.has(o.id)) return false;
+              if (o.session_id && l.session_id && String(o.session_id) === String(l.session_id)) return true;
+              if (o.session_code && l.session_code && String(o.session_code) === String(l.session_code)) return true;
+              const ordNum = String(o.order_number || o.orderNumber || '');
+              const ordBaseDigits = extractBaseOrderDigits(ordNum);
+              if (sessionDigits && ordBaseDigits && ordBaseDigits === sessionDigits) return true;
+              if (ordNum && ordNum === universalId) return true;
+              // Legacy time-window fallback only when order has no explicit session tag
+              if (!o.session_id && !o.session_code && !ordBaseDigits) {
+                const oTableNum = parseInt(String(o.table_number || o.tableNumber || '').replace(/\D/g, ''), 10);
+                const lTableNum = parseInt(String(tableDisplay || '').replace(/\D/g, ''), 10);
+                const sameTable = (!isNaN(oTableNum) && !isNaN(lTableNum) && oTableNum === lTableNum) ||
+                  formatTableDisplay(o.table_number || o.tableNumber) === tableDisplay;
+                const timeDiff = Math.abs(new Date(o.created_at || o.createdAt).getTime() - new Date(l.created_at).getTime());
+                return sameTable && timeDiff < 12 * 3600000;
+              }
+              return false;
+            })
+            .sort((a, b) => new Date(a.created_at || a.createdAt).getTime() - new Date(b.created_at || b.createdAt).getTime());
+
+          if (matchedList.length === 0) {
+            formattedOrders.push({
+              id: universalId,
+              orderNumber: universalId,
+              sessionCode: resolvedSessionCode,
+              date: l.created_at,
+              createdAt: l.created_at,
+              tableNo: tableDisplay,
+              tableNumber: tableDisplay,
+              amount: 0,
+              fee: feePerBill,
+              isFeeCounted: false,
+              orderFrom: orderFromLabel,
+              orderType: 'Regular'
+            });
+          } else {
+            matchedList.forEach((matched, idx) => {
+              claimedOrderIds.add(matched.id);
+              const ordId = matched.order_number || matched.orderNumber || (idx === 0 ? universalId : `${universalId}-${idx + 1}`);
+              const ordDate = matched.created_at || matched.createdAt || l.created_at;
+              const tbl = matched.table_number || matched.tableNumber ? formatTableDisplay(matched.table_number || matched.tableNumber) : tableDisplay;
+              formattedOrders.push({
+                id: ordId,
+                orderNumber: ordId,
+                sessionCode: resolvedSessionCode,
+                date: ordDate,
+                createdAt: ordDate,
+                tableNo: tbl,
+                tableNumber: tbl,
+                amount: Number(matched.total_amount ?? matched.totalAmount ?? 0),
+                fee: idx === 0 ? feePerBill : 0,
+                isFeeCounted: idx > 0,
+                orderFrom: orderFromLabel,
+                orderType: (matched?.is_online_order || matched?.order_type === 'online') ? 'Online Order' : 'Regular'
+              });
+            });
+          }
+        });
+
+        // Include any unclaimed legacy real orders that didn't have a matching ledger row in this window
+        const unclaimedReal = realMatchingOrders
+          .filter(o => !claimedOrderIds.has(o.id))
+          .sort((a, b) => new Date(a.created_at || a.createdAt).getTime() - new Date(b.created_at || b.createdAt).getTime());
+        const seenLegacyKeys = new Set();
+        unclaimedReal.forEach(o => {
+          const baseDigits = extractBaseOrderDigits(o.order_number || o.orderNumber);
+          const sessKey = o.session_id || o.session_code || (baseDigits ? `S-${baseDigits}` : String(o.id));
+          const alreadySeen = seenLegacyKeys.has(sessKey);
+          seenLegacyKeys.add(sessKey);
+          const sc = o.session_code || (baseDigits ? `#S-${baseDigits}` : '—');
+          formattedOrders.push({
+            id: getUniversalDgmOrderId(o),
+            orderNumber: getUniversalDgmOrderId(o),
+            sessionCode: sc,
+            date: o.created_at || o.createdAt,
+            createdAt: o.created_at || o.createdAt,
+            tableNo: formatTableDisplay(o.table_number || o.tableNumber),
+            tableNumber: formatTableDisplay(o.table_number || o.tableNumber),
+            amount: Number(o.total_amount ?? o.totalAmount ?? 0),
+            fee: alreadySeen ? 0 : feePerBill,
+            isFeeCounted: alreadySeen,
             orderFrom: orderFromLabel,
-            // Currently all restaurants operate via waiter/regular ordering. Only future direct digital ordering gets 'Online Order'.
-            orderType: (matched?.is_online_order || matched?.order_type === 'online') ? 'Online Order' : 'Regular'
-          };
+            orderType: (o?.is_online_order || o?.order_type === 'online') ? 'Online Order' : 'Regular'
+          });
         });
       } else {
         // Standard restaurant without DGM session ledger rows (pure order catalog)
-        formattedOrders = matchingOrders.map(o => ({
-          id: getUniversalDgmOrderId(o),
-          orderNumber: getUniversalDgmOrderId(o),
-          sessionCode: o.order_number || '',
-          date: o.created_at || o.createdAt,
-          createdAt: o.created_at || o.createdAt,
-          tableNo: formatTableDisplay(o.table_number || o.tableNumber),
-          tableNumber: formatTableDisplay(o.table_number || o.tableNumber),
-          amount: Number(o.total_amount || o.totalAmount || 0),
-          fee: feePerBill,
-          orderFrom: orderFromLabel,
-          // Currently all restaurants operate via waiter/regular ordering. Only future direct digital ordering gets 'Online Order'.
-          orderType: (o?.is_online_order || o?.order_type === 'online') ? 'Online Order' : 'Regular'
-        }));
+        const sortedLegacy = [...realMatchingOrders].sort(
+          (a, b) => new Date(a.created_at || a.createdAt).getTime() - new Date(b.created_at || b.createdAt).getTime()
+        );
+        const seenSessKeys = new Set();
+        formattedOrders = sortedLegacy.map(o => {
+          const baseDigits = extractBaseOrderDigits(o.order_number || o.orderNumber);
+          const sessKey = o.session_id || o.session_code || (baseDigits ? `S-${baseDigits}` : String(o.id));
+          const alreadySeen = seenSessKeys.has(sessKey);
+          seenSessKeys.add(sessKey);
+          const sc = o.session_code || (baseDigits ? `#S-${baseDigits}` : '—');
+          return {
+            id: getUniversalDgmOrderId(o),
+            orderNumber: getUniversalDgmOrderId(o),
+            sessionCode: sc,
+            date: o.created_at || o.createdAt,
+            createdAt: o.created_at || o.createdAt,
+            tableNo: formatTableDisplay(o.table_number || o.tableNumber),
+            tableNumber: formatTableDisplay(o.table_number || o.tableNumber),
+            amount: Number(o.total_amount ?? o.totalAmount ?? 0),
+            fee: alreadySeen ? 0 : feePerBill,
+            isFeeCounted: alreadySeen,
+            orderFrom: orderFromLabel,
+            orderType: (o?.is_online_order || o?.order_type === 'online') ? 'Online Order' : 'Regular'
+          };
+        });
       }
 
       // Sort newest order first
@@ -318,7 +403,7 @@ export const generateLiveSettlementCycles = ({
 
       const orderCount = formattedOrders.length;
       const grossVolume = formattedOrders.reduce((sum, o) => sum + Number(o.amount || 0), 0);
-      const accruedFee = orderCount * feePerBill;
+      const accruedFee = formattedOrders.reduce((sum, o) => sum + Number(o.fee ?? 0), 0);
 
       // Check Supabase settlements for all direct matches (supports multiple partial payments!)
       const matchingSettlements = restoSettlements.filter(s => {

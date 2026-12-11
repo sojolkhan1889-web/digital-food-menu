@@ -298,10 +298,26 @@ export const confirmNonFineDineSession = async (sessionId, restaurantId) => {
   }
 };
 
+export const extractBaseDgmSessionDigits = (orderNumber) => {
+  const m = String(orderNumber || '').match(/^DGM-(\d+)/i);
+  return m ? m[1] : '';
+};
+
+const doesOrderMatchSession = (order, session) => {
+  if (!order || !session) return false;
+  if (!Array.isArray(order.items) || order.items.length === 0) return false;
+  if (order.restaurant_id && session.restaurant_id && order.restaurant_id !== session.restaurant_id) return false;
+  if (order.session_id && session.id && String(order.session_id) === String(session.id)) return true;
+  if (order.session_code && session.session_code && String(order.session_code) === String(session.session_code)) return true;
+  const sDigits = String(session.session_code || '').replace(/\D/g, '');
+  const oBaseDigits = extractBaseDgmSessionDigits(order.order_number);
+  return Boolean(sDigits && oBaseDigits && oBaseDigits === sDigits);
+};
+
 /**
  * Sync the real Order List Grand Total to the session's DGM order in Supabase `orders`.
- * Called when customer taps "Yes, I Ordered" or "Confirm Your Order" with items in their list.
- * Ensures Gross Order Volume & Order Amount reflect actual Grand Total (instead of 0 or hardcoded 150).
+ * Supports multiple distinct confirmed orders within the same active session when `createNewOrder` is true.
+ * Ensures Platform Fee (৳5) stays 1x per session (no extra billing ledger row is created here).
  */
 export const updateDgmSessionOrderAmount = async ({
   sessionId,
@@ -315,11 +331,12 @@ export const updateDgmSessionOrderAmount = async ({
   items = [],
   paymentMethod = 'Cash / Waiter',
   orderStatus = 'confirmed',
-  appendToExisting = false
+  appendToExisting = false,
+  createNewOrder = false
 }) => {
   if (!restaurantId) return { success: false, reason: 'missing_restaurant_id' };
   const digits = String(sessionCode || '').replace(/\D/g, '');
-  const orderNumber = digits
+  const baseOrderNumber = digits
     ? `DGM-${digits}`
     : `DGM-${String(sessionId || Math.floor(1000 + Math.random() * 9000)).slice(-4)}`;
 
@@ -334,11 +351,122 @@ export const updateDgmSessionOrderAmount = async ({
   }
 
   try {
+    if (createNewOrder) {
+      // Find all existing orders belonging to this session (by session_id, session_code, or DGM-{digits}%)
+      const orClauses = [`order_number.eq.${baseOrderNumber}`, `order_number.like.${baseOrderNumber}-%`];
+      if (sessionId) orClauses.push(`session_id.eq.${sessionId}`);
+      if (sessionCode) orClauses.push(`session_code.eq.${sessionCode}`);
+
+      const { data: sessionOrds } = await supabase
+        .from('orders')
+        .select('id, order_number, items')
+        .eq('restaurant_id', restaurantId)
+        .or(orClauses.join(','));
+
+      const realExisting = (sessionOrds || []).filter(
+        (o) => Array.isArray(o.items) && o.items.length > 0
+      );
+      const usedNumbers = new Set((sessionOrds || []).map((o) => String(o.order_number || '')));
+
+      let nextOrderNumber = baseOrderNumber;
+      if (realExisting.length > 0 || usedNumbers.has(baseOrderNumber)) {
+        // If baseOrderNumber exists ONLY as a legacy 0-item ghost row, update it instead OR suffix -2?
+        // Only insert a clean new row: if realExisting is 0 and ghost row holds baseOrderNumber, claim baseOrderNumber; otherwise suffix -2, -3...
+        const ghostBase = (sessionOrds || []).find(
+          (o) => o.order_number === baseOrderNumber && (!Array.isArray(o.items) || o.items.length === 0)
+        );
+        if (realExisting.length === 0 && ghostBase) {
+          const { error: claimErr } = await supabase
+            .from('orders')
+            .update({
+              session_id: sessionId || null,
+              session_code: sessionCode || null,
+              table_number: tableNumber,
+              items: normalizedNewItems,
+              subtotal: safeSubtotal,
+              vat: safeVat,
+              service_fee: safeServiceFee,
+              total_amount: safeGrandTotal,
+              payment_method: paymentMethod,
+              payment_status: 'pending',
+              order_status: orderStatus,
+              created_at: new Date().toISOString()
+            })
+            .eq('id', ghostBase.id);
+
+          if (!claimErr) {
+            return {
+              success: true,
+              id: ghostBase.id,
+              orderNumber: baseOrderNumber,
+              sessionCode: sessionCode || null,
+              items: normalizedNewItems,
+              subtotal: safeSubtotal,
+              vat: safeVat,
+              serviceFee: safeServiceFee,
+              totalAmount: safeGrandTotal,
+              updated: true,
+              merged: false
+            };
+          }
+        }
+
+        let seq = Math.max(2, realExisting.length + 1);
+        nextOrderNumber = `${baseOrderNumber}-${seq}`;
+        while (usedNumbers.has(nextOrderNumber)) {
+          seq += 1;
+          nextOrderNumber = `${baseOrderNumber}-${seq}`;
+        }
+      }
+
+      const newOrdId = `ord_dgm_${Date.now()}_${digits || '0000'}_${Math.random().toString(36).slice(2, 5)}`;
+      const { error: insErr } = await supabase
+        .from('orders')
+        .insert([{
+          id: newOrdId,
+          restaurant_id: restaurantId,
+          session_id: sessionId || null,
+          session_code: sessionCode || null,
+          order_number: nextOrderNumber,
+          table_number: tableNumber,
+          customer_name: tableNumber ? `Customer (${tableNumber})` : 'DGM Customer',
+          dining_mode: 'dine-in',
+          items: normalizedNewItems,
+          subtotal: safeSubtotal,
+          vat: safeVat,
+          service_fee: safeServiceFee,
+          total_amount: safeGrandTotal,
+          payment_method: paymentMethod,
+          payment_status: 'pending',
+          order_status: orderStatus,
+          created_at: new Date().toISOString()
+        }]);
+
+      if (insErr) {
+        console.warn('updateDgmSessionOrderAmount multi-order insert warning:', insErr.message);
+        return { success: false, error: insErr.message };
+      }
+
+      return {
+        success: true,
+        id: newOrdId,
+        orderNumber: nextOrderNumber,
+        sessionCode: sessionCode || null,
+        items: normalizedNewItems,
+        subtotal: safeSubtotal,
+        vat: safeVat,
+        serviceFee: safeServiceFee,
+        totalAmount: safeGrandTotal,
+        inserted: true,
+        merged: false
+      };
+    }
+
     const { data: existing, error: findErr } = await supabase
       .from('orders')
       .select('id, items, subtotal, vat, service_fee, total_amount')
       .eq('restaurant_id', restaurantId)
-      .eq('order_number', orderNumber)
+      .eq('order_number', baseOrderNumber)
       .limit(1);
 
     if (!findErr && existing && existing.length > 0) {
@@ -356,9 +484,11 @@ export const updateDgmSessionOrderAmount = async ({
       const { error: updErr } = await supabase
         .from('orders')
         .update({
+          session_id: sessionId || null,
+          session_code: sessionCode || null,
           items: finalItems,
           subtotal: finalSubtotal,
-          vat: finalVat,
+          vat: safeVat ? finalVat : finalVat,
           service_fee: finalServiceFee,
           total_amount: finalGrandTotal,
           payment_method: paymentMethod,
@@ -373,7 +503,8 @@ export const updateDgmSessionOrderAmount = async ({
       return {
         success: true,
         id: prev.id,
-        orderNumber,
+        orderNumber: baseOrderNumber,
+        sessionCode: sessionCode || null,
         items: finalItems,
         subtotal: finalSubtotal,
         vat: finalVat,
@@ -391,7 +522,9 @@ export const updateDgmSessionOrderAmount = async ({
       .insert([{
         id: newOrdId,
         restaurant_id: restaurantId,
-        order_number: orderNumber,
+        session_id: sessionId || null,
+        session_code: sessionCode || null,
+        order_number: baseOrderNumber,
         table_number: tableNumber,
         customer_name: tableNumber ? `Customer (${tableNumber})` : 'DGM Customer',
         dining_mode: 'dine-in',
@@ -413,7 +546,8 @@ export const updateDgmSessionOrderAmount = async ({
     return {
       success: true,
       id: newOrdId,
-      orderNumber,
+      orderNumber: baseOrderNumber,
+      sessionCode: sessionCode || null,
       items: normalizedNewItems,
       subtotal: safeSubtotal,
       vat: safeVat,
@@ -529,15 +663,28 @@ export const fetchSuperAdminDGMSessions = async ({
       query = query.gt('expires_at', nowIso);
     }
 
-    const { data, count, error } = await query;
+    let ordersQuery = supabase
+      .from('orders')
+      .select('id, restaurant_id, order_number, session_id, session_code, items, created_at');
+    if (restaurantId && restaurantId !== 'all') {
+      ordersQuery = ordersQuery.eq('restaurant_id', restaurantId);
+    }
+
+    const [{ data, error }, { data: realOrdersRaw }] = await Promise.all([query, ordersQuery]);
     if (error) {
       console.error('Error fetching Super Admin DGM sessions:', error);
       return { sessions: [], count: 0 };
     }
 
+    const validRealOrders = (realOrdersRaw || []).filter(
+      (o) => Array.isArray(o.items) && o.items.length > 0
+    );
+
     const nowMs = Date.now();
     let enriched = (data || []).map((s) => {
       const isNonFine = s.tracking_version === NON_FINE_TRACKING_VERSION;
+      const matchedOrders = validRealOrders.filter((o) => doesOrderMatchSession(o, s));
+      const orderCount = Math.max(1, matchedOrders.length);
       const expiresMs = new Date(s.expires_at).getTime();
       const diffMs = expiresMs - nowMs;
       const isExpired = diffMs <= 0;
@@ -574,7 +721,10 @@ export const fetchSuperAdminDGMSessions = async ({
         progressPercent,
         expiresDisplay,
         isConfirmed: Boolean(s.confirmed_at),
-        isToday: isSameCalendarDay(s.started_at)
+        isToday: isSameCalendarDay(s.started_at),
+        orderCount,
+        confirmedOrderCount: matchedOrders.length,
+        sessionOrderNumbers: matchedOrders.map((m) => m.order_number)
       };
     });
 
@@ -582,7 +732,7 @@ export const fetchSuperAdminDGMSessions = async ({
     if (restaurantType === 'non_fine' || restaurantType === 'all') {
       let ordQuery = supabase
         .from('orders')
-        .select('id, restaurant_id, order_number, table_number, created_at')
+        .select('id, restaurant_id, order_number, table_number, items, created_at')
         .eq('restaurant_id', 'resto_002');
       if (restaurantId && restaurantId !== 'all') {
         ordQuery = ordQuery.eq('restaurant_id', restaurantId);
@@ -592,7 +742,8 @@ export const fetchSuperAdminDGMSessions = async ({
         enriched.map(s => String(s.session_code || '').replace(/\D/g, '')).filter(Boolean)
       );
       (legacyOrds || []).forEach(o => {
-        const digits = String(o.order_number || '').replace(/\D/g, '');
+        if (!Array.isArray(o.items) || o.items.length === 0) return;
+        const digits = extractBaseDgmSessionDigits(o.order_number) || String(o.order_number || '').replace(/\D/g, '');
         if (!digits || !existingCodes.has(digits)) {
           const code = digits ? `#S-${digits}` : `#S-${String(o.id).slice(-4)}`;
           enriched.push({
@@ -615,7 +766,9 @@ export const fetchSuperAdminDGMSessions = async ({
             progressPercent: 0,
             expiresDisplay: 'Expired',
             isConfirmed: true,
-            isToday: isSameCalendarDay(o.created_at)
+            isToday: isSameCalendarDay(o.created_at),
+            orderCount: 1,
+            confirmedOrderCount: 1
           });
         }
       });
@@ -726,18 +879,20 @@ export const fetchDGMBillingLedger = async ({ restaurantId = 'all', limit = 100,
  */
 export const fetchSuperAdminDGMMetrics = async ({ restaurantType = 'all' } = {}) => {
   try {
-    const [sessionsRes, nonFineOrdersRes] = await Promise.all([
+    const [sessionsRes, allOrdersRes] = await Promise.all([
       supabase
         .from('dgm_table_sessions')
         .select('id, session_code, started_at, expires_at, confirmed_at, tracking_version, restaurant_id'),
       supabase
         .from('orders')
-        .select('id, order_number, created_at, restaurant_id')
-        .eq('restaurant_id', 'resto_002')
+        .select('id, order_number, session_id, session_code, items, created_at, restaurant_id')
     ]);
 
     const allSessions = sessionsRes.data || [];
-    const nonFineOrdersRaw = nonFineOrdersRes.data || [];
+    const realOrdersAll = (allOrdersRes.data || []).filter(
+      (o) => Array.isArray(o.items) && o.items.length > 0
+    );
+    const nonFineOrdersRaw = realOrdersAll.filter((o) => o.restaurant_id === 'resto_002');
 
     const fineSessions = allSessions.filter(s => s.tracking_version !== NON_FINE_TRACKING_VERSION);
     const nonFineSessions = allSessions.filter(s => s.tracking_version === NON_FINE_TRACKING_VERSION);
@@ -747,7 +902,7 @@ export const fetchSuperAdminDGMMetrics = async ({ restaurantType = 'all' } = {})
       nonFineSessions.map(s => String(s.session_code || '').replace(/\D/g, '')).filter(Boolean)
     );
     const legacyNonFineOrders = nonFineOrdersRaw.filter(o => {
-      const num = String(o.order_number || '').replace(/\D/g, '');
+      const num = extractBaseDgmSessionDigits(o.order_number) || String(o.order_number || '').replace(/\D/g, '');
       return !num || !nonFineSessionCodes.has(num);
     });
 
@@ -764,6 +919,7 @@ export const fetchSuperAdminDGMMetrics = async ({ restaurantType = 'all' } = {})
       return {
         totalDgmOrders: 0,
         todayOrders: 0,
+        todaySessionsCount: 0,
         activeSessions: 0,
         confirmedSessions: 0,
         todayDgmFees: 0,
@@ -784,26 +940,45 @@ export const fetchSuperAdminDGMMetrics = async ({ restaurantType = 'all' } = {})
         d.getDate() === yesterday.getDate();
     };
 
-    let totalDgmOrders = targetSessions.length + targetLegacyOrders.length;
+    let totalDgmOrders = targetLegacyOrders.length;
     let todayOrders = 0;
+    let todaySessionsCount = 0;
     let yesterdayOrders = 0;
     let activeSessions = 0;
     let confirmedSessions = 0;
 
     targetSessions.forEach((s) => {
-      if (isSameCalendarDay(s.started_at)) todayOrders += 1;
-      if (isYesterday(s.started_at)) yesterdayOrders += 1;
+      const matched = realOrdersAll.filter((o) => doesOrderMatchSession(o, s));
+      const sessOrdCount = Math.max(1, matched.length);
+      totalDgmOrders += sessOrdCount;
+
+      if (isSameCalendarDay(s.started_at)) {
+        todaySessionsCount += 1;
+        const todayMatched = matched.filter((o) => isSameCalendarDay(o.created_at)).length;
+        todayOrders += Math.max(1, todayMatched);
+      } else {
+        // Extra orders confirmed today in a session started earlier still count as today's orders (0 extra fee)
+        todayOrders += matched.filter((o) => isSameCalendarDay(o.created_at)).length;
+      }
+
+      if (isYesterday(s.started_at)) {
+        const ydayMatched = matched.filter((o) => isYesterday(o.created_at)).length;
+        yesterdayOrders += Math.max(1, ydayMatched);
+      }
       if (new Date(s.expires_at) > now) activeSessions += 1;
       if (s.confirmed_at) confirmedSessions += 1;
     });
 
     targetLegacyOrders.forEach((o) => {
-      if (isSameCalendarDay(o.created_at)) todayOrders += 1;
+      if (isSameCalendarDay(o.created_at)) {
+        todayOrders += 1;
+        todaySessionsCount += 1;
+      }
       if (isYesterday(o.created_at)) yesterdayOrders += 1;
     });
 
-    const feePerOrder = 5;
-    const todayDgmFees = todayOrders * feePerOrder;
+    const feePerSession = 5;
+    const todayDgmFees = todaySessionsCount * feePerSession;
 
     let pctVsYesterday = 0;
     if (yesterdayOrders > 0) {
@@ -815,6 +990,7 @@ export const fetchSuperAdminDGMMetrics = async ({ restaurantType = 'all' } = {})
     return {
       totalDgmOrders,
       todayOrders,
+      todaySessionsCount,
       activeSessions,
       confirmedSessions,
       todayDgmFees,
@@ -826,6 +1002,7 @@ export const fetchSuperAdminDGMMetrics = async ({ restaurantType = 'all' } = {})
     return {
       totalDgmOrders: 0,
       todayOrders: 0,
+      todaySessionsCount: 0,
       activeSessions: 0,
       confirmedSessions: 0,
       todayDgmFees: 0,

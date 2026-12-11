@@ -306,13 +306,14 @@ export default function DigitalBillsView({
       showToast('No orders recorded to export.');
       return;
     }
-    const headers = ['Order ID', 'Date & Time', 'Table No', 'Order Amount (BDT)', 'Platform Fee (BDT)', 'Order From', 'Order Type'];
+    const headers = ['Order ID', 'Session', 'Date & Time', 'Table No', 'Order Amount (BDT)', 'Platform Fee (BDT)', 'Order From', 'Order Type'];
     const rows = cycle.orders.map(o => [
       o.id,
+      `"${o.sessionCode || '—'}"`,
       `"${new Date(o.date).toLocaleString('en-US')}"`,
       `"${o.tableNo || o.tableNumber || 'Table 01'}"`,
       Number(o.amount).toFixed(2),
-      Number(o.fee).toFixed(2),
+      (o.isFeeCounted || Number(o.fee || 0) === 0) ? 'Counted' : Number(o.fee).toFixed(2),
       `"${o.orderFrom || 'Fine Dine'}"`,
       `"${o.orderType || 'Online Order'}"`
     ]);
@@ -586,6 +587,7 @@ export default function DigitalBillsView({
               <thead>
                 <tr>
                   <th>Order ID</th>
+                  <th>Session</th>
                   <th>Order Date & Time</th>
                   <th>Table No</th>
                   <th>Order Amount</th>
@@ -599,6 +601,21 @@ export default function DigitalBillsView({
                   <tr key={o.id}>
                     <td>
                       <span className="settlement-id-badge">{o.id}</span>
+                    </td>
+                    <td>
+                      <span style={{
+                        fontFamily: 'monospace',
+                        fontWeight: 700,
+                        fontSize: 12.5,
+                        color: '#6d28d9',
+                        background: '#f5f3ff',
+                        border: '1px solid #ddd6fe',
+                        padding: '3px 8px',
+                        borderRadius: 6,
+                        whiteSpace: 'nowrap'
+                      }}>
+                        {o.sessionCode || '—'}
+                      </span>
                     </td>
                     <td style={{ color: '#475569', fontSize: 13 }}>
                       {new Intl.DateTimeFormat('en-US', {
@@ -617,7 +634,23 @@ export default function DigitalBillsView({
                       ৳{Number(o.amount).toFixed(2)}
                     </td>
                     <td style={{ fontWeight: 800, color: '#ea580c' }}>
-                      ৳{Number(o.fee).toFixed(2)}
+                      {(o.isFeeCounted || Number(o.fee || 0) === 0) ? (
+                        <span style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          padding: '3px 9px',
+                          borderRadius: 999,
+                          fontSize: 12,
+                          fontWeight: 700,
+                          background: '#f1f5f9',
+                          color: '#475569',
+                          border: '1px solid #cbd5e1'
+                        }}>
+                          Counted
+                        </span>
+                      ) : (
+                        <>৳{Number(o.fee).toFixed(2)}</>
+                      )}
                     </td>
                     <td>
                       <span className={`status-pill ${o.orderFrom === 'Fine Dine' ? 'status-fine-dine' : 'status-non-fine'}`}>

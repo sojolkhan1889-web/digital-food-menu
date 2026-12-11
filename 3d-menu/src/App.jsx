@@ -3688,13 +3688,15 @@ export default function App() {
           items: itemsPayload,
           paymentMethod: 'Online / Table Order',
           orderStatus: 'pending',
-          appendToExisting: true
+          createNewOrder: true
         });
         if (mergedResult?.id) savedOrderId = mergedResult.id;
       } else {
         await supabase.from('orders').insert([{
           id: savedOrderId,
           restaurant_id: currentRestoId,
+          session_id: null,
+          session_code: null,
           order_number: orderNumber,
           table_number: tableDisp,
           customer_name: `Customer (${tableDisp})`,
@@ -3711,10 +3713,13 @@ export default function App() {
         }]);
       }
 
+      const finalOrderNumber = mergedResult?.orderNumber || orderNumber;
       const nowIso = new Date().toISOString();
       const newOrder = {
         id: savedOrderId,
-        orderNumber,
+        orderNumber: finalOrderNumber,
+        session_id: sId || null,
+        session_code: sCode || null,
         restaurantId: currentRestoId,
         restaurantName: restaurantProfile?.name || activeRestaurant?.name || 'Restaurant',
         tableNumber: tableDisp,
@@ -3733,9 +3738,9 @@ export default function App() {
         date: 'Just now',
         _skipSupabaseInsert: true
       };
-      // Replace existing DGM order in local state if merged, so no duplicate row appears
+      // Deduplicate only by savedOrderId so multiple distinct orders inside one session stay listed
       setOrdersList(prev => {
-        const filtered = (prev || []).filter(o => o.orderNumber !== orderNumber && o.id !== savedOrderId);
+        const filtered = (prev || []).filter(o => o.id !== savedOrderId);
         const nextList = [newOrder, ...filtered];
         if (currentRestoId === 'resto_001') saveStoredOrders(nextList);
         return nextList;
@@ -3743,7 +3748,7 @@ export default function App() {
 
       setDirectPlacedOrder({
         id: savedOrderId,
-        orderNumber,
+        orderNumber: finalOrderNumber,
         orderStatus: 'pending',
         placedAt: nowIso,
         grandTotal: mergedResult?.totalAmount ?? selectedListGrandTotal

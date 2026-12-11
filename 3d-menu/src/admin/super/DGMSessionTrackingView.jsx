@@ -540,7 +540,7 @@ export default function DGMSessionTrackingView({
             ৳{metrics.todayDgmFees.toLocaleString()}
           </div>
           <div className="dgm-card-sub">
-            {metrics.todayOrders} orders × ৳5
+            {metrics.todaySessionsCount ?? metrics.todayOrders} sessions × ৳5
           </div>
         </div>
       </div>
@@ -895,7 +895,7 @@ export default function DGMSessionTrackingView({
                       <td>
                         <span className="dgm-order-cell">
                           <Layers size={15} className="text-slate-500" />
-                          <span>1</span>
+                          <span>{row.orderCount || 1}</span>
                         </span>
                       </td>
 
@@ -1117,7 +1117,7 @@ export default function DGMSessionTrackingView({
               <div className="dgm-modal-row">
                 <span className="dgm-modal-label">DGM Order Counted</span>
                 <span className="dgm-modal-value text-purple-700">
-                  +1 DGM Order (counted immediately on QR scan)
+                  {modalSession.orderCount || 1} DGM Order{(modalSession.orderCount || 1) > 1 ? 's' : ''} (1 Platform Fee ৳5.00 per session)
                 </span>
               </div>
 
