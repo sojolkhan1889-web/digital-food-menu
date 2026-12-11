@@ -134,7 +134,8 @@ export default function RevenueOverviewView({
   const dateFilteredMetrics = useMemo(() => {
     const allCycleBills = (cycles || []).flatMap(c => c.orders || []);
     const filteredBills = allCycleBills.filter(o => isDateInBounds(o.date || o.createdAt, bounds));
-    const accruedFee = filteredBills.reduce((sum, o) => sum + Number(o.fee || feePerBill), 0);
+    const accruedFee = filteredBills.reduce((sum, o) => sum + Number(o.fee ?? feePerBill), 0);
+    const billableCount = filteredBills.filter(o => Number(o.fee ?? feePerBill) > 0).length;
 
     const filteredVerifiedTxns = allTransactions.filter(
       t => t.status === 'verified' && isDateInBounds(t.paymentDate, bounds)
@@ -154,7 +155,7 @@ export default function RevenueOverviewView({
 
     return {
       accruedFee,
-      billsCount: filteredBills.length,
+      billsCount: billableCount,
       collectedRevenue,
       verifiedPaymentsCount: filteredVerifiedTxns.length,
       filteredRecentTxns
@@ -197,7 +198,7 @@ export default function RevenueOverviewView({
         ...o,
         createdAt: o.date || o.createdAt,
         created_at: o.date || o.createdAt,
-        platformFee: o.fee || feePerBill
+        platformFee: o.fee ?? feePerBill
       }))
     );
     return buildRevenueTrendSeries({

@@ -1158,6 +1158,7 @@ export default function App() {
     }
   });
   const [isPlacingDirectOrder, setIsPlacingDirectOrder] = useState(false);
+  const [isUpdatingDirectOrder, setIsUpdatingDirectOrder] = useState(false);
 
   useEffect(() => {
     try {
@@ -3639,6 +3640,28 @@ export default function App() {
     setIsDetailSheetOpen(false);
   };
 
+  const buildDirectOrderItemsPayload = (list) =>
+    (list || []).map(item => ({
+      name: item.title,
+      title: item.title,
+      image: item.image || '',
+      portion: item.portion || 'Standard Portion',
+      addons: item.addons?.map(a => `${a.name} (x${a.quantity || 1})`).join(', ') || '',
+      quantity: item.quantity || 1,
+      price: (Number(item.totalPrice) || 0) * (item.quantity || 1)
+    }));
+
+  const buildDirectOrderSignature = (itemsPayload) =>
+    JSON.stringify(
+      (itemsPayload || []).map(it => ({
+        name: it.name || it.title || '',
+        portion: it.portion || 'Standard Portion',
+        addons: it.addons || '',
+        quantity: Number(it.quantity || 1),
+        price: Number(it.price || 0)
+      }))
+    );
+
   // When customer clicks "Confirm Your Order" inside Order List (Order Management Premium Feature)
   const handleConfirmDirectMenuOrder = async () => {
     if (isPlacingDirectOrder || !selectedList || selectedList.length === 0) return;
@@ -3657,15 +3680,7 @@ export default function App() {
         : `DGM-${Math.floor(1000 + Math.random() * 9000)}`;
 
       const tableDisp = resolvedTableDisplay || tableNumber || (isCurrentFineDine ? 'Table 01' : 'Customer QR');
-      const itemsPayload = selectedList.map(item => ({
-        name: item.title,
-        title: item.title,
-        image: item.image || '',
-        portion: item.portion || 'Standard Portion',
-        addons: item.addons?.map(a => `${a.name} (x${a.quantity || 1})`).join(', ') || '',
-        quantity: item.quantity || 1,
-        price: (Number(item.totalPrice) || 0) * (item.quantity || 1)
-      }));
+      const itemsPayload = buildDirectOrderItemsPayload(selectedList);
 
       let savedOrderId = `ord_dgm_${Date.now()}`;
       let mergedResult = null;
@@ -3746,17 +3761,96 @@ export default function App() {
         return nextList;
       });
 
+      const savedItemsSignature = buildDirectOrderSignature(itemsPayload);
       setDirectPlacedOrder({
         id: savedOrderId,
         orderNumber: finalOrderNumber,
         orderStatus: 'pending',
         placedAt: nowIso,
-        grandTotal: mergedResult?.totalAmount ?? selectedListGrandTotal
+        grandTotal: mergedResult?.totalAmount ?? selectedListGrandTotal,
+        savedItemsSignature,
+        wasUpdated: false
       });
     } catch (err) {
       console.error('Failed placing direct order:', err);
     } finally {
       setIsPlacingDirectOrder(false);
+    }
+  };
+
+  // Update an ongoing order in Supabase without altering its current order_status
+  const handleUpdateDirectMenuOrder = async () => {
+    const curStatus = String(directPlacedOrder?.orderStatus || 'pending').toLowerCase();
+    if (
+      isUpdatingDirectOrder ||
+      !directPlacedOrder ||
+      curStatus === 'completed' ||
+      curStatus === 'cancelled' ||
+      !selectedList ||
+      selectedList.length === 0
+    ) {
+      return;
+    }
+
+    setIsUpdatingDirectOrder(true);
+    try {
+      const itemsPayload = buildDirectOrderItemsPayload(selectedList);
+      const nextSignature = buildDirectOrderSignature(itemsPayload);
+
+      const updateFields = {
+        items: itemsPayload,
+        subtotal: selectedListSubtotal,
+        vat: selectedListVat,
+        service_fee: selectedListServiceFee,
+        total_amount: selectedListGrandTotal
+      };
+
+      let updQuery = supabase.from('orders').update(updateFields);
+      if (directPlacedOrder.id) {
+        updQuery = updQuery.eq('id', directPlacedOrder.id);
+      } else {
+        updQuery = updQuery
+          .eq('restaurant_id', currentRestoId)
+          .eq('order_number', directPlacedOrder.orderNumber);
+      }
+      const { error: updErr } = await updQuery;
+      if (updErr) {
+        console.warn('Order update error:', updErr.message);
+        return;
+      }
+
+      setOrdersList(prev => {
+        const nextList = (prev || []).map(o =>
+          (directPlacedOrder.id && o.id === directPlacedOrder.id) ||
+          (directPlacedOrder.orderNumber && o.orderNumber === directPlacedOrder.orderNumber)
+            ? {
+                ...o,
+                items: itemsPayload,
+                subtotal: selectedListSubtotal,
+                vat: selectedListVat,
+                serviceFee: selectedListServiceFee,
+                totalAmount: selectedListGrandTotal
+              }
+            : o
+        );
+        if (currentRestoId === 'resto_001') saveStoredOrders(nextList);
+        return nextList;
+      });
+
+      setDirectPlacedOrder(prev =>
+        prev
+          ? {
+              ...prev,
+              grandTotal: selectedListGrandTotal,
+              savedItemsSignature: nextSignature,
+              wasUpdated: true
+            }
+          : prev
+      );
+    } catch (err) {
+      console.error('Failed updating direct order:', err);
+    } finally {
+      setIsUpdatingDirectOrder(false);
     }
   };
 
@@ -5880,7 +5974,18 @@ export default function App() {
 
                   {/* 3. Table QR Only: Direct Order Management (Confirm Your Order) OR Waiter Confirmation Card */}
                   {isTableMode && isDirectOrderManagementEnabled ? (
-                    directPlacedOrder ? (
+                    directPlacedOrder ? (() => {
+                      const ongoingStatus = String(directPlacedOrder.orderStatus || 'pending').toLowerCase();
+                      const isOngoingEditable = ongoingStatus !== 'completed' && ongoingStatus !== 'cancelled';
+                      const currentSignature = buildDirectOrderSignature(buildDirectOrderItemsPayload(selectedList));
+                      const hasOngoingOrderChanges =
+                        isOngoingEditable &&
+                        selectedList.length > 0 &&
+                        (directPlacedOrder.savedItemsSignature
+                          ? currentSignature !== directPlacedOrder.savedItemsSignature
+                          : Math.abs(Number(selectedListGrandTotal || 0) - Number(directPlacedOrder.grandTotal || 0)) > 0.01);
+
+                      return (
                       <div className="space-y-3 pt-1">
                         {/* Green Confirmation Banner */}
                         <div className="p-3.5 sm:p-4 rounded-2xl bg-emerald-950/60 border border-emerald-500/40 flex items-center gap-3.5 shadow-md">
@@ -5889,10 +5994,14 @@ export default function App() {
                           </div>
                           <div>
                             <div className={`text-white font-extrabold text-sm sm:text-base leading-tight ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
-                              {t('order_placed_success', customerLanguage)}
+                              {directPlacedOrder.wasUpdated && !hasOngoingOrderChanges
+                                ? t('order_updated_success', customerLanguage)
+                                : t('order_placed_success', customerLanguage)}
                             </div>
                             <div className={`text-xs text-emerald-200/80 mt-0.5 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
-                              {t('order_sent_to_restaurant', customerLanguage)}
+                              {directPlacedOrder.wasUpdated && !hasOngoingOrderChanges
+                                ? t('order_updated_sent', customerLanguage)
+                                : t('order_sent_to_restaurant', customerLanguage)}
                             </div>
                           </div>
                         </div>
@@ -5966,15 +6075,32 @@ export default function App() {
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={handleCloseSelectedListModal}
-                          className={`w-full py-3.5 px-6 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] active:scale-[0.98] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}
-                        >
-                          <span>{t('back_to_menu', customerLanguage)}</span>
-                        </button>
+                        {hasOngoingOrderChanges ? (
+                          <button
+                            type="button"
+                            disabled={isUpdatingDirectOrder}
+                            onClick={handleUpdateDirectMenuOrder}
+                            className={`w-full py-3.5 px-6 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] active:scale-[0.98] text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_8px_24px_rgba(249,115,22,0.35)] transition-all cursor-pointer disabled:opacity-60 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}
+                          >
+                            <Send className="w-4 h-4" />
+                            <span>
+                              {isUpdatingDirectOrder
+                                ? t('updating_order', customerLanguage)
+                                : t('update_your_order', customerLanguage)}
+                            </span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={handleCloseSelectedListModal}
+                            className={`w-full py-3.5 px-6 rounded-full bg-gradient-to-r from-[#F97316] to-[#EA580C] hover:from-[#EA580C] hover:to-[#C2410C] active:scale-[0.98] text-white font-bold text-sm flex items-center justify-center gap-2 shadow-lg transition-all cursor-pointer ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}
+                          >
+                            <span>{t('back_to_menu', customerLanguage)}</span>
+                          </button>
+                        )}
                       </div>
-                    ) : (
+                      );
+                    })() : (
                       <div className="space-y-2.5 pt-1">
                         <button
                           type="button"

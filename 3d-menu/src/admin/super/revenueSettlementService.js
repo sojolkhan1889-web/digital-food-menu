@@ -362,7 +362,7 @@ export const buildRevenueTrendSeries = ({
           collected: 0
         });
       }
-      const billFee = Number(o.platformFee || feePerBill);
+      const billFee = Number(o.platformFee ?? o.fee ?? feePerBill);
       bucketsMap.get(k).accrued += billFee;
     });
 
@@ -393,7 +393,7 @@ export const buildRevenueTrendSeries = ({
           collected: 0
         });
       }
-      bucketsMap.get(info.key).accrued += Number(o.platformFee || feePerBill);
+      bucketsMap.get(info.key).accrued += Number(o.platformFee ?? o.fee ?? feePerBill);
     });
 
     verifiedTxns.forEach(t => {
@@ -420,7 +420,7 @@ export const buildRevenueTrendSeries = ({
       if (!bucketsMap.has(k)) {
         bucketsMap.set(k, { key: k, label: mLabel, fullDateLabel: mLabel, accrued: 0, collected: 0 });
       }
-      bucketsMap.get(k).accrued += Number(o.platformFee || feePerBill);
+      bucketsMap.get(k).accrued += Number(o.platformFee ?? o.fee ?? feePerBill);
     });
 
     verifiedTxns.forEach(t => {
@@ -436,7 +436,7 @@ export const buildRevenueTrendSeries = ({
   }
 
   const buckets = Array.from(bucketsMap.values()).sort((a, b) => a.key.localeCompare(b.key));
-  const totalAccrued = filteredOrders.reduce((s, o) => s + Number(o.platformFee || feePerBill), 0);
+  const totalAccrued = filteredOrders.reduce((s, o) => s + Number(o.platformFee ?? o.fee ?? feePerBill), 0);
   const totalCollected = verifiedTxns.reduce((s, t) => s + Number(t.amount || 0), 0);
 
   return { buckets, totalAccrued, totalCollected };
