@@ -681,7 +681,8 @@ export default function RestaurantPanel({
     const publishedCount = foods.filter(f => f.is_published !== false && f.status !== 'draft' && f.status !== 'unpublished').length;
     const unpublishedCount = foods.length - publishedCount;
 
-    const sourceOrders = (liveRestoOrders && liveRestoOrders.length > 0) ? liveRestoOrders : orders;
+    const rawSourceOrders = (liveRestoOrders && liveRestoOrders.length > 0) ? liveRestoOrders : orders;
+    const sourceOrders = (rawSourceOrders || []).filter(o => Array.isArray(o.items) && o.items.length > 0);
     const totalOrdersCount = sourceOrders.length;
 
     const totalSales = sourceOrders
@@ -1257,10 +1258,12 @@ export default function RestaurantPanel({
           ? new Date(o.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
           : (o.displayTime || 'Recent')
       };
+      if (!Array.isArray(normalized.items) || normalized.items.length === 0) return;
       const key = normalized.orderNumber || normalized.id;
       byOrderKey.set(key, normalized);
     });
     (orders || []).forEach(o => {
+      if (!Array.isArray(o.items) || o.items.length === 0) return;
       const key = o.orderNumber || o.order_number || String(o.id);
       if ((o.restaurantId || o.restaurant_id || panelRestoId) === panelRestoId && !byOrderKey.has(key)) {
         byOrderKey.set(key, o);

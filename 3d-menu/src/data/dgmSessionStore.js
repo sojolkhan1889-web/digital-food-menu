@@ -114,7 +114,7 @@ export const confirmFineDineTableSession = async (sessionId) => {
  * Strictly isolated from Fine Dine table logic:
  * - Uses persistent customer device token (first_visitor_id) + tracking_version = 'v1_non_fine_12h'.
  * - Locks for 12 hours per device per restaurant.
- * - First visit (or after 12h expiry): creates 1 session (12h), 1 scan, 1 DGM order, 1 ৳5 billing ledger row.
+ * - First visit (or after 12h expiry): creates 1 session (12h), 1 scan, 1 ৳5 billing ledger row. Real orders are created only when customer confirms food items.
  * - Subsequent visits within 12h on same device: reuses active session, 0 new scans/orders, suppresses popup if confirmed.
  */
 export const handleNonFineDineDeviceVisit = async ({ restaurantId }) => {
@@ -185,11 +185,10 @@ export const handleNonFineDineDeviceVisit = async ({ restaurantId }) => {
     }
   } catch { }
 
-  // 3. Start a new 12-hour device session + 1 scan + 1 billing ledger + 1 DGM order
+  // 3. Start a new 12-hour device session + 1 scan + 1 billing ledger (order is created only upon item confirmation)
   const expiresAtIso = new Date(nowMs + NON_FINE_LOCK_MS).toISOString();
   const codeNum = 1000 + Math.floor(Math.random() * 9000);
   const sessionCode = `#S-${codeNum}`;
-  const dgmOrderNum = `DGM-${codeNum}`;
   const sessionId = (typeof crypto !== 'undefined' && crypto.randomUUID)
     ? crypto.randomUUID()
     : `${Date.now().toString(16).padStart(8, '0')}-0000-4000-8000-${Math.random().toString(16).slice(2, 14).padEnd(12, '0')}`;
@@ -226,7 +225,7 @@ export const handleNonFineDineDeviceVisit = async ({ restaurantId }) => {
       return { success: false, error: sessErr.message };
     }
 
-    // Record 1 Scan, 1 Billing Ledger row (৳5), and 1 DGM Order in parallel
+    // Record 1 Scan and 1 Billing Ledger row (৳5) in parallel — do NOT create empty order row on scan
     await Promise.all([
       recordMenuScan(restaurantId, 'Customer QR'),
       supabase.from('dgm_billing_ledger').insert([{
@@ -237,23 +236,6 @@ export const handleNonFineDineDeviceVisit = async ({ restaurantId }) => {
         amount: 5,
         currency: '৳',
         billing_status: 'pending',
-        created_at: nowIso
-      }]),
-      supabase.from('orders').insert([{
-        id: `ord_nf_${Date.now()}_${codeNum}`,
-        restaurant_id: restaurantId,
-        order_number: dgmOrderNum,
-        table_number: 'Customer QR',
-        customer_name: 'Walk-in QR Customer',
-        dining_mode: 'dine-in',
-        items: [],
-        subtotal: 0,
-        vat: 0,
-        service_fee: 0,
-        total_amount: 0,
-        payment_method: 'Cash',
-        payment_status: 'paid',
-        order_status: 'confirmed',
         created_at: nowIso
       }])
     ]);
@@ -345,7 +327,11 @@ export const updateDgmSessionOrderAmount = async ({
   const safeSubtotal = Number(subtotal) || 0;
   const safeVat = Number(vat) || 0;
   const safeServiceFee = Number(serviceFee) || 0;
-  const normalizedNewItems = Array.isArray(items) ? items : [];
+  const normalizedNewItems = Array.isArray(items) ? items.filter(Boolean) : [];
+
+  if (normalizedNewItems.length === 0) {
+    return { success: false, reason: 'empty_order_items' };
+  }
 
   try {
     const { data: existing, error: findErr } = await supabase

@@ -92,6 +92,7 @@ export default function RestaurantDashboardView({
   const livePendingOrders = useMemo(
     () =>
       (displayOrders || []).filter((o) => {
+        if (!Array.isArray(o.items) || o.items.length === 0) return false;
         const st = String(o.orderStatus || 'pending').toLowerCase();
         return st === 'pending' || st === 'confirmed';
       }),
@@ -99,7 +100,9 @@ export default function RestaurantDashboardView({
   );
 
   const filteredMobileOrders = useMemo(() => {
-    const list = displayOrders || [];
+    const list = (displayOrders || []).filter(
+      (o) => Array.isArray(o.items) && o.items.length > 0
+    );
     if (orderFilter === 'pending') {
       return list.filter((o) => String(o.orderStatus || 'pending').toLowerCase() === 'pending');
     }

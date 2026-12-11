@@ -46,9 +46,14 @@ export default function RestaurantOrderManagementView({
   isDark = false,
   onUpdateOrderStatus
 }) {
+  const validOrders = useMemo(
+    () => (orders || []).filter((o) => Array.isArray(o.items) && o.items.length > 0),
+    [orders]
+  );
+
   const hasUserSelectedTabRef = useRef(false);
   const [statusFilter, setStatusFilter] = useState(() => {
-    const hasPending = (orders || []).some((o) => {
+    const hasPending = validOrders.some((o) => {
       const st = String(o.orderStatus || 'pending').toLowerCase();
       return st === 'pending' || st === 'confirmed';
     });
@@ -84,8 +89,8 @@ export default function RestaurantOrderManagementView({
 
   // Live counts per status tab
   const statusCounts = useMemo(() => {
-    const counts = { all: orders.length, pending: 0, preparing: 0, completed: 0, cancelled: 0 };
-    orders.forEach((o) => {
+    const counts = { all: validOrders.length, pending: 0, preparing: 0, completed: 0, cancelled: 0 };
+    validOrders.forEach((o) => {
       const st = String(o.orderStatus || 'pending').toLowerCase();
       if (st === 'pending' || st === 'confirmed') counts.pending += 1;
       else if (st === 'preparing') counts.preparing += 1;
@@ -93,18 +98,18 @@ export default function RestaurantOrderManagementView({
       else if (st === 'cancelled') counts.cancelled += 1;
     });
     return counts;
-  }, [orders]);
+  }, [validOrders]);
 
   // Auto-select Pending when pending orders exist, otherwise All (until user manually chooses a tab)
   useEffect(() => {
     if (hasUserSelectedTabRef.current) return;
     setStatusFilter(statusCounts.pending > 0 ? 'pending' : 'all');
-  }, [statusCounts.pending, orders.length]);
+  }, [statusCounts.pending, validOrders.length]);
 
   // Filter by status tab & search query (Order ID, Table/QR, Customer, or Item Name)
   const filteredOrders = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return orders.filter((o) => {
+    return validOrders.filter((o) => {
       const st = String(o.orderStatus || 'pending').toLowerCase();
       if (statusFilter !== 'all') {
         if (statusFilter === 'pending') {
@@ -126,7 +131,7 @@ export default function RestaurantOrderManagementView({
       }
       return true;
     });
-  }, [orders, statusFilter, searchQuery]);
+  }, [validOrders, statusFilter, searchQuery]);
 
   const totalPages = Math.max(1, Math.ceil(filteredOrders.length / pageSize));
   const currentPage = Math.min(page, totalPages);
