@@ -88,6 +88,7 @@ import RestaurantDueSettlementModal from './components/RestaurantDueSettlementMo
 import RestaurantSettlementView from './components/RestaurantSettlementView';
 import RestaurantOrderManagementView from './components/RestaurantOrderManagementView';
 import RestaurantDigitalAdsView from './components/RestaurantDigitalAdsView';
+import RestaurantDashboardView from './components/RestaurantDashboardView';
 import {
   getSuperAdminRestaurants,
   fetchMerchantQRConfigFromSupabase,
@@ -4506,202 +4507,16 @@ export default function RestaurantPanel({
           {/* SECTION 7: DASHBOARD (PREMIUM ONLY)                    */}
           {/* ====================================================== */}
           {activeTab === 'dashboard' && hasDashboardAccess && (
-            <div className="space-y-6">
-              {/* 6 Modern SaaS KPI Metric Cards */}
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-3.5 sm:gap-4">
-                {[
-                  {
-                    key: 'todaySales',
-                    label: "Today's Sales",
-                    value: `${currency}${metrics.todaySales.toFixed(2)}`,
-                    valueColor: isDark ? 'text-white' : 'text-slate-900',
-                    subtext: 'Live updated',
-                    subtextIcon: true,
-                    subtextColor: 'text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1',
-                    Icon: TrendingUp,
-                  },
-                  {
-                    key: 'totalSales',
-                    label: 'Total Sales',
-                    value: `${currency}${metrics.totalSales.toFixed(2)}`,
-                    valueColor: isDark ? 'text-white' : 'text-slate-900',
-                    subtext: 'All completed',
-                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
-                    Icon: Wallet,
-                  },
-                  {
-                    key: 'publishedItems',
-                    label: 'Published Items',
-                    value: metrics.totalPublishedItems,
-                    valueColor: 'text-emerald-600 dark:text-emerald-400',
-                    subtext: 'Active on menu',
-                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
-                    Icon: BookOpen,
-                  },
-                  {
-                    key: 'totalOrders',
-                    label: 'Total Orders',
-                    value: metrics.totalOrders,
-                    valueColor: isDark ? 'text-white' : 'text-slate-900',
-                    subtext: 'Lifetime orders',
-                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
-                    Icon: ShoppingCart,
-                  },
-                  {
-                    key: 'todayOrders',
-                    label: "Today's Orders",
-                    value: metrics.todayOrders,
-                    valueColor: 'text-orange-600',
-                    subtext: 'Since 12:00 AM',
-                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
-                    Icon: Calendar,
-                  },
-                  {
-                    key: 'unpublishedItems',
-                    label: 'Unpublished Items',
-                    value: metrics.unpublishedItems,
-                    valueColor: 'text-slate-400',
-                    subtext: 'Draft / Offline',
-                    subtextColor: 'text-slate-500 dark:text-slate-400 font-medium',
-                    Icon: FileText,
-                  },
-                ].map(({ key, label, value, valueColor, subtext, subtextIcon, subtextColor, Icon }) => (
-                  <div
-                    key={key}
-                    className={`group p-4 sm:p-5 rounded-2xl border flex flex-col justify-between transition-all duration-300 cursor-default hover:-translate-y-1 ${
-                      isDark
-                        ? 'bg-[#111827] border-slate-800 hover:border-orange-500/60 hover:shadow-[0_12px_28px_-6px_rgba(234,88,12,0.22)]'
-                        : 'bg-white border-slate-200/90 shadow-xs hover:border-orange-400/80 hover:shadow-[0_12px_28px_-6px_rgba(234,88,12,0.16)]'
-                    }`}
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600 mb-3 transition-all duration-300 group-hover:scale-110 group-hover:rotate-3 group-hover:bg-orange-500 group-hover:text-white group-hover:border-orange-500 group-hover:shadow-md group-hover:shadow-orange-500/25">
-                      <Icon className="w-4.5 h-4.5 transition-transform duration-300 group-hover:scale-110" />
-                    </div>
-                    <span className="text-sm font-semibold text-slate-500 dark:text-slate-400">{label}</span>
-                    <div className="my-1.5">
-                      <span className={`text-xl sm:text-2xl font-extrabold tracking-tight ${valueColor}`}>
-                        {value}
-                      </span>
-                    </div>
-                    <span className={`text-[13px] ${subtextColor}`}>
-                      {subtextIcon && <TrendingUp className="w-3.5 h-3.5" />} {subtext}
-                    </span>
-                  </div>
-                ))}
-              </div>
-
-              {/* Live Customer Orders Table */}
-              <div className={`rounded-2xl border overflow-hidden ${
-                isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-200/90 shadow-xs'
-              }`}>
-                <div className={`px-5 py-4 border-b flex items-center justify-between ${
-                  isDark ? 'border-slate-800 bg-[#0B0F19]/60' : 'border-slate-200/80 bg-white'
-                }`}>
-                  <div className="flex items-center gap-2.5">
-                    <div className="w-8 h-8 rounded-lg bg-orange-50 dark:bg-orange-950/40 border border-orange-100 dark:border-orange-900/50 flex items-center justify-center text-orange-600">
-                      <ClipboardList className="w-4 h-4" />
-                    </div>
-                    <h3 className={`text-sm sm:text-base font-extrabold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      Live Customer Orders Table
-                    </h3>
-                  </div>
-                  <span className="text-xs text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Auto-Refreshed
-                  </span>
-                </div>
-
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs sm:text-sm">
-                    <thead className={`border-b uppercase text-[13px] font-bold tracking-wider ${
-                      isDark ? 'bg-[#0B0F19] text-slate-400 border-slate-800' : 'bg-slate-50/90 text-slate-500 border-slate-200/80'
-                    }`}>
-                      <tr>
-                        <th className="px-5 py-3.5">Order No</th>
-                        <th className="px-5 py-3.5">Table / Mode</th>
-                        <th className="px-5 py-3.5">Customer Items</th>
-                        <th className="px-5 py-3.5">Amount</th>
-                        <th className="px-5 py-3.5">Payment</th>
-                        <th className="px-5 py-3.5 text-right">Status</th>
-                      </tr>
-                    </thead>
-                    <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-100'}`}>
-                      {(() => {
-                        const livePendingOrders = displayOrders.filter(o => {
-                          const st = String(o.orderStatus || 'pending').toLowerCase();
-                          return st === 'pending' || st === 'confirmed';
-                        });
-                        if (livePendingOrders.length === 0) {
-                          return (
-                            <tr>
-                              <td colSpan={6} className="px-5 py-10 text-center text-xs sm:text-sm text-slate-500">
-                                No pending live orders right now.
-                              </td>
-                            </tr>
-                          );
-                        }
-                        return livePendingOrders.slice(0, 5).map(order => {
-                          const rawSt = String(order.orderStatus || 'pending').toLowerCase();
-                          const stBadge =
-                            rawSt === 'completed'
-                              ? 'bg-[#16A34A] text-white'
-                              : rawSt === 'preparing'
-                              ? 'bg-[#1D63D0] text-white'
-                              : rawSt === 'cancelled'
-                              ? 'bg-rose-600 text-white'
-                              : 'bg-[#E57B00] text-white';
-                          const payStatusLabel = String(order.paymentStatus || 'pending').toLowerCase() === 'paid' ? 'Paid' : 'Pending';
-
-                          return (
-                            <tr key={order.id} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50/70'}>
-                              <td className="px-5 py-3.5 font-mono font-extrabold text-orange-600 whitespace-nowrap">
-                                {order.orderNumber}
-                              </td>
-                              <td className="px-5 py-3.5 whitespace-nowrap">
-                                <span className={`font-bold ${isDark ? 'text-slate-100' : 'text-slate-800'}`}>
-                                  {order.tableNumber || 'Customer QR'}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5">
-                                <div className="space-y-0.5 max-w-md">
-                                  {Array.isArray(order.items) && order.items.length > 0 ? (
-                                    order.items.map((it, idx) => (
-                                      <div key={idx} className={`text-sm truncate ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
-                                        {it.quantity || 1}x {it.name || it.title || 'Item'} ({it.portion || 'Standard'}){it.addons ? ` · ${it.addons}` : ''}
-                                      </div>
-                                    ))
-                                  ) : (
-                                    <span className="text-sm text-slate-400 italic">Awaiting items</span>
-                                  )}
-                                </div>
-                              </td>
-                              <td className="px-5 py-3.5 font-mono text-sm sm:text-base font-extrabold whitespace-nowrap">
-                                {currency}{Number(order.totalAmount || 0).toFixed(2)}
-                              </td>
-                              <td className="px-5 py-3.5 whitespace-nowrap">
-                                <span className={`font-bold block text-xs ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                                  {order.paymentMethod || 'Cash'}
-                                </span>
-                                <span className={`text-[13px] font-semibold ${
-                                  payStatusLabel === 'Paid' ? 'text-emerald-600 dark:text-emerald-400' : 'text-amber-600 dark:text-amber-400'
-                                }`}>
-                                  {payStatusLabel}
-                                </span>
-                              </td>
-                              <td className="px-5 py-3.5 text-right whitespace-nowrap">
-                                <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold capitalize ${stBadge}`}>
-                                  {rawSt}
-                                </span>
-                              </td>
-                            </tr>
-                          );
-                        });
-                      })()}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+            <RestaurantDashboardView
+              metrics={metrics}
+              displayOrders={displayOrders}
+              foods={foods}
+              currency={currency}
+              isDark={isDark}
+              restaurantName={activeRestaurant?.name || profileForm?.name || ''}
+              hasOrderManageAccess={hasOrderManageAccess}
+              onNavigateTab={(tabId) => setActiveTab(tabId)}
+            />
           )}
 
           {/* ====================================================== */}
