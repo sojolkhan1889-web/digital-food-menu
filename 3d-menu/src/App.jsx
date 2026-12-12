@@ -53,6 +53,15 @@ import RestaurantPanel from './admin/RestaurantPanel';
 import RestaurantLogin from './admin/RestaurantLogin';
 import SuperAdminPanel from './admin/super/SuperAdminPanel';
 import SuperAdminLogin from './admin/super/SuperAdminLogin';
+import CustomerPaymentModal from './components/CustomerPaymentModal';
+import {
+  fetchRestaurantPaymentSetup,
+  recordCustomerCheckoutPayment,
+  resubmitRejectedCustomerPayment,
+  getPaymentStatusMeta,
+  PAYMENT_STATUS,
+  PAYMENT_TYPES
+} from './data/customerPaymentService';
 import {
   getSuperAdminAuthSession,
   setSuperAdminAuthSession,
@@ -1146,6 +1155,65 @@ export default function App() {
 
   const isDirectOrderManagementEnabled = Boolean(activeRestaurant?.features?.enableOrderManagement);
   const isDgmOrderPopupActive = isTableMode || (!isCurrentFineDine && Boolean(currentDgmSession?.session_id));
+
+  // Customer Payment System configuration (per restaurant, default disabled)
+  const [customerPaymentSetup, setCustomerPaymentSetup] = useState({
+    settings: { enabled: false, cash_enabled: false, online_qr_enabled: false },
+    providers: []
+  });
+  const [isCustomerPaymentModalOpen, setIsCustomerPaymentModalOpen] = useState(false);
+  const [isPaymentResubmitMode, setIsPaymentResubmitMode] = useState(false);
+  const [directOrderPaymentRecord, setDirectOrderPaymentRecord] = useState(null);
+
+  useEffect(() => {
+    if (!currentRestoId) return;
+    let isMounted = true;
+    const loadPaymentSetup = () => {
+      fetchRestaurantPaymentSetup(currentRestoId)
+        .then((res) => {
+          if (isMounted && res) setCustomerPaymentSetup(res);
+        })
+        .catch(() => {});
+    };
+    loadPaymentSetup();
+
+    const payCfgChannel = supabase
+      .channel(`realtime_customer_payment_setup_${currentRestoId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'restaurant_payment_settings', filter: `restaurant_id=eq.${currentRestoId}` },
+        loadPaymentSetup
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'restaurant_payment_providers', filter: `restaurant_id=eq.${currentRestoId}` },
+        loadPaymentSetup
+      )
+      .subscribe();
+
+    return () => {
+      isMounted = false;
+      supabase.removeChannel(payCfgChannel);
+    };
+  }, [currentRestoId]);
+
+  const hasSuperAdminPaymentsAccess =
+    activeRestaurant?.features?.enablePayments !== undefined
+      ? Boolean(activeRestaurant.features.enablePayments)
+      : Boolean(activeRestaurant?.features?.enableOrderManagement);
+
+  const activeCustomerPaymentProviders = useMemo(
+    () => (customerPaymentSetup?.providers || []).filter((p) => p && p.is_active !== false && !p.is_archived),
+    [customerPaymentSetup?.providers]
+  );
+
+  const isCustomerPaymentCheckoutEnabled = Boolean(
+    hasSuperAdminPaymentsAccess &&
+      isDirectOrderManagementEnabled &&
+      customerPaymentSetup?.settings?.enabled &&
+      (customerPaymentSetup?.settings?.cash_enabled ||
+        (customerPaymentSetup?.settings?.online_qr_enabled && activeCustomerPaymentProviders.length > 0))
+  );
 
   // Direct Order Management: Placed order state + Realtime live status tracking
   const directOrderStorageKey = `dgm_direct_order_${currentRestoId}`;
@@ -2353,7 +2421,10 @@ export default function App() {
 
   // Realtime sync for customer's direct placed order status (Pending -> Preparing -> Completed)
   useEffect(() => {
-    if (!directPlacedOrder?.orderNumber || !currentRestoId) return;
+    if (!directPlacedOrder?.orderNumber || !currentRestoId) {
+      setDirectOrderPaymentRecord(null);
+      return;
+    }
 
     let cancelled = false;
 
@@ -2383,7 +2454,27 @@ export default function App() {
         .catch(() => {});
     };
 
+    const fetchLatestPaymentStatus = () => {
+      let q = supabase
+        .from('customer_payments')
+        .select('*')
+        .eq('restaurant_id', currentRestoId)
+        .order('submitted_at', { ascending: false })
+        .limit(1);
+      if (directPlacedOrder.id) {
+        q = q.eq('order_id', directPlacedOrder.id);
+      } else {
+        q = q.eq('order_number', directPlacedOrder.orderNumber);
+      }
+      q.then(({ data }) => {
+        if (!cancelled) {
+          setDirectOrderPaymentRecord(data && data[0] ? data[0] : null);
+        }
+      }).catch(() => {});
+    };
+
     fetchLatestStatus();
+    fetchLatestPaymentStatus();
 
     const channel = supabase
       .channel(`realtime_customer_direct_order_${currentRestoId}_${directPlacedOrder.orderNumber}`)
@@ -2401,6 +2492,14 @@ export default function App() {
         if (matches) {
           applyOrderStatus(updatedRow.order_status, updatedRow.id);
         }
+      })
+      .on('postgres_changes', {
+        event: '*',
+        schema: 'public',
+        table: 'customer_payments',
+        filter: `restaurant_id=eq.${currentRestoId}`
+      }, () => {
+        if (!cancelled) fetchLatestPaymentStatus();
       })
       .subscribe();
 
@@ -2428,6 +2527,7 @@ export default function App() {
       pollTimer = setInterval(() => {
         if (document.visibilityState === 'visible') {
           fetchLatestStatus();
+          fetchLatestPaymentStatus();
         }
       }, 4000);
       window.addEventListener('focus', handleVisibilityOrFocus);
@@ -3662,6 +3762,124 @@ export default function App() {
       }))
     );
 
+  // Core direct order creation shared by standard Direct Confirm and Customer Payment Checkout
+  const placeDirectOrderCore = async ({
+    paymentMethodLabel = 'Online / Table Order',
+    paymentStatusLabel = 'pending'
+  } = {}) => {
+    const sId = currentDgmSession?.session_id || currentDgmSession?.id;
+    const sCode = currentDgmSession?.session_code;
+    const sessionDigits = String(sCode || '').replace(/\D/g, '');
+    const orderNumber = (sId && sessionDigits)
+      ? `DGM-${sessionDigits}`
+      : `DGM-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const tableDisp = resolvedTableDisplay || tableNumber || (isCurrentFineDine ? 'Table 01' : 'Customer QR');
+    const itemsPayload = buildDirectOrderItemsPayload(selectedList);
+
+    let savedOrderId = `ord_dgm_${Date.now()}`;
+    let mergedResult = null;
+    if (sId) {
+      if (isCurrentFineDine) {
+        confirmFineDineTableSession(sId);
+      } else {
+        confirmNonFineDineSession(sId, currentRestoId);
+      }
+      setIsFineDineConfirmed(true);
+      mergedResult = await updateDgmSessionOrderAmount({
+        sessionId: sId,
+        sessionCode: sCode,
+        restaurantId: currentRestoId,
+        tableNumber: tableDisp,
+        subtotal: selectedListSubtotal,
+        vat: selectedListVat,
+        serviceFee: selectedListServiceFee,
+        grandTotal: selectedListGrandTotal,
+        items: itemsPayload,
+        paymentMethod: paymentMethodLabel,
+        orderStatus: 'pending',
+        createNewOrder: true
+      });
+      if (mergedResult?.id) savedOrderId = mergedResult.id;
+    } else {
+      await supabase.from('orders').insert([{
+        id: savedOrderId,
+        restaurant_id: currentRestoId,
+        session_id: null,
+        session_code: null,
+        order_number: orderNumber,
+        table_number: tableDisp,
+        customer_name: `Customer (${tableDisp})`,
+        dining_mode: 'dine-in',
+        items: itemsPayload,
+        subtotal: selectedListSubtotal,
+        vat: selectedListVat,
+        service_fee: selectedListServiceFee,
+        total_amount: selectedListGrandTotal,
+        payment_method: paymentMethodLabel,
+        payment_status: paymentStatusLabel,
+        order_status: 'pending',
+        created_at: new Date().toISOString()
+      }]);
+    }
+
+    const finalOrderNumber = mergedResult?.orderNumber || orderNumber;
+    const finalTotal = mergedResult?.totalAmount ?? selectedListGrandTotal;
+    const nowIso = new Date().toISOString();
+    const newOrder = {
+      id: savedOrderId,
+      orderNumber: finalOrderNumber,
+      session_id: sId || null,
+      session_code: sCode || null,
+      restaurantId: currentRestoId,
+      restaurantName: restaurantProfile?.name || activeRestaurant?.name || 'Restaurant',
+      tableNumber: tableDisp,
+      customerName: `Customer (${tableDisp})`,
+      diningMode: 'dine-in',
+      items: mergedResult?.items || itemsPayload,
+      subtotal: mergedResult?.subtotal ?? selectedListSubtotal,
+      vat: mergedResult?.vat ?? selectedListVat,
+      serviceFee: mergedResult?.serviceFee ?? selectedListServiceFee,
+      totalAmount: finalTotal,
+      paymentMethod: paymentMethodLabel,
+      paymentStatus: paymentStatusLabel,
+      orderStatus: 'pending',
+      createdAt: nowIso,
+      created_at: nowIso,
+      date: 'Just now',
+      _skipSupabaseInsert: true
+    };
+    // Deduplicate only by savedOrderId so multiple distinct orders inside one session stay listed
+    setOrdersList(prev => {
+      const filtered = (prev || []).filter(o => o.id !== savedOrderId);
+      const nextList = [newOrder, ...filtered];
+      if (currentRestoId === 'resto_001') saveStoredOrders(nextList);
+      return nextList;
+    });
+
+    const savedItemsSignature = buildDirectOrderSignature(itemsPayload);
+    setDirectPlacedOrder({
+      id: savedOrderId,
+      orderNumber: finalOrderNumber,
+      tableNumber: tableDisp,
+      customerName: `Customer (${tableDisp})`,
+      orderStatus: 'pending',
+      placedAt: nowIso,
+      grandTotal: finalTotal,
+      savedItemsSignature,
+      wasUpdated: false
+    });
+
+    return {
+      id: savedOrderId,
+      orderNumber: finalOrderNumber,
+      tableNumber: tableDisp,
+      customerName: `Customer (${tableDisp})`,
+      totalAmount: finalTotal,
+      placedAt: nowIso
+    };
+  };
+
   // When customer clicks "Confirm Your Order" inside Order List (Order Management Premium Feature)
   const handleConfirmDirectMenuOrder = async () => {
     if (isPlacingDirectOrder || !selectedList || selectedList.length === 0) return;
@@ -3670,107 +3888,15 @@ export default function App() {
       return;
     }
 
+    if (isCustomerPaymentCheckoutEnabled) {
+      setIsPaymentResubmitMode(false);
+      setIsCustomerPaymentModalOpen(true);
+      return;
+    }
+
     setIsPlacingDirectOrder(true);
     try {
-      const sId = currentDgmSession?.session_id || currentDgmSession?.id;
-      const sCode = currentDgmSession?.session_code;
-      const sessionDigits = String(sCode || '').replace(/\D/g, '');
-      const orderNumber = (sId && sessionDigits)
-        ? `DGM-${sessionDigits}`
-        : `DGM-${Math.floor(1000 + Math.random() * 9000)}`;
-
-      const tableDisp = resolvedTableDisplay || tableNumber || (isCurrentFineDine ? 'Table 01' : 'Customer QR');
-      const itemsPayload = buildDirectOrderItemsPayload(selectedList);
-
-      let savedOrderId = `ord_dgm_${Date.now()}`;
-      let mergedResult = null;
-      if (sId) {
-        if (isCurrentFineDine) {
-          confirmFineDineTableSession(sId);
-        } else {
-          confirmNonFineDineSession(sId, currentRestoId);
-        }
-        setIsFineDineConfirmed(true);
-        mergedResult = await updateDgmSessionOrderAmount({
-          sessionId: sId,
-          sessionCode: sCode,
-          restaurantId: currentRestoId,
-          tableNumber: tableDisp,
-          subtotal: selectedListSubtotal,
-          vat: selectedListVat,
-          serviceFee: selectedListServiceFee,
-          grandTotal: selectedListGrandTotal,
-          items: itemsPayload,
-          paymentMethod: 'Online / Table Order',
-          orderStatus: 'pending',
-          createNewOrder: true
-        });
-        if (mergedResult?.id) savedOrderId = mergedResult.id;
-      } else {
-        await supabase.from('orders').insert([{
-          id: savedOrderId,
-          restaurant_id: currentRestoId,
-          session_id: null,
-          session_code: null,
-          order_number: orderNumber,
-          table_number: tableDisp,
-          customer_name: `Customer (${tableDisp})`,
-          dining_mode: 'dine-in',
-          items: itemsPayload,
-          subtotal: selectedListSubtotal,
-          vat: selectedListVat,
-          service_fee: selectedListServiceFee,
-          total_amount: selectedListGrandTotal,
-          payment_method: 'Online / Table Order',
-          payment_status: 'pending',
-          order_status: 'pending',
-          created_at: new Date().toISOString()
-        }]);
-      }
-
-      const finalOrderNumber = mergedResult?.orderNumber || orderNumber;
-      const nowIso = new Date().toISOString();
-      const newOrder = {
-        id: savedOrderId,
-        orderNumber: finalOrderNumber,
-        session_id: sId || null,
-        session_code: sCode || null,
-        restaurantId: currentRestoId,
-        restaurantName: restaurantProfile?.name || activeRestaurant?.name || 'Restaurant',
-        tableNumber: tableDisp,
-        customerName: `Customer (${tableDisp})`,
-        diningMode: 'dine-in',
-        items: mergedResult?.items || itemsPayload,
-        subtotal: mergedResult?.subtotal ?? selectedListSubtotal,
-        vat: mergedResult?.vat ?? selectedListVat,
-        serviceFee: mergedResult?.serviceFee ?? selectedListServiceFee,
-        totalAmount: mergedResult?.totalAmount ?? selectedListGrandTotal,
-        paymentMethod: 'Online / Table Order',
-        paymentStatus: 'pending',
-        orderStatus: 'pending',
-        createdAt: nowIso,
-        created_at: nowIso,
-        date: 'Just now',
-        _skipSupabaseInsert: true
-      };
-      // Deduplicate only by savedOrderId so multiple distinct orders inside one session stay listed
-      setOrdersList(prev => {
-        const filtered = (prev || []).filter(o => o.id !== savedOrderId);
-        const nextList = [newOrder, ...filtered];
-        if (currentRestoId === 'resto_001') saveStoredOrders(nextList);
-        return nextList;
-      });
-
-      const savedItemsSignature = buildDirectOrderSignature(itemsPayload);
-      setDirectPlacedOrder({
-        id: savedOrderId,
-        orderNumber: finalOrderNumber,
-        orderStatus: 'pending',
-        placedAt: nowIso,
-        grandTotal: mergedResult?.totalAmount ?? selectedListGrandTotal,
-        savedItemsSignature,
-        wasUpdated: false
-      });
+      await placeDirectOrderCore();
     } catch (err) {
       console.error('Failed placing direct order:', err);
     } finally {
@@ -6075,6 +6201,61 @@ export default function App() {
                           </div>
                         </div>
 
+                        {/* Live Payment Status Strip (shown when Customer Payment Record exists for this order) */}
+                        {directOrderPaymentRecord && (() => {
+                          const pMeta = getPaymentStatusMeta(directOrderPaymentRecord.payment_status);
+                          const isRejected = directOrderPaymentRecord.payment_status === PAYMENT_STATUS.REJECTED;
+                          return (
+                            <div
+                              className={`p-3 rounded-2xl border flex flex-col gap-2 ${
+                                isRejected
+                                  ? 'bg-rose-950/40 border-rose-500/40'
+                                  : 'bg-white/[0.04] border-white/10'
+                              }`}
+                            >
+                              <div className="flex items-center justify-between gap-2 text-xs">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <Wallet className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
+                                  <span className="text-slate-300 truncate">
+                                    {directOrderPaymentRecord.provider_name_snapshot || 'Payment'}
+                                  </span>
+                                </div>
+                                <span
+                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${
+                                    pMeta.tone === 'emerald'
+                                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                      : pMeta.tone === 'rose'
+                                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                      : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                  }`}
+                                >
+                                  {pMeta.label}
+                                </span>
+                              </div>
+                              {isRejected && (
+                                <div className="space-y-2 pt-1 border-t border-rose-500/20">
+                                  <p className="text-[11px] text-rose-200/90">
+                                    {directOrderPaymentRecord.rejection_reason ||
+                                      'Your submitted payment could not be verified by the restaurant.'}
+                                  </p>
+                                  {isCustomerPaymentCheckoutEnabled && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setIsPaymentResubmitMode(true);
+                                        setIsCustomerPaymentModalOpen(true);
+                                      }}
+                                      className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                                    >
+                                      Submit Payment Again
+                                    </button>
+                                  )}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+
                         {hasOngoingOrderChanges ? (
                           <button
                             type="button"
@@ -7380,6 +7561,90 @@ export default function App() {
         currentLanguage={customerLanguage}
         restaurantPrimaryLanguage={restaurantPrimaryLang}
         showOtherLanguages={false}
+      />
+
+      {/* 10. CUSTOMER CHECKOUT PAYMENT MODAL */}
+      <CustomerPaymentModal
+        isOpen={isCustomerPaymentModalOpen}
+        onClose={() => {
+          setIsCustomerPaymentModalOpen(false);
+          setIsPaymentResubmitMode(false);
+        }}
+        restaurantId={currentRestoId}
+        currency={currency}
+        grandTotal={isPaymentResubmitMode && directPlacedOrder ? Number(directPlacedOrder.grandTotal || selectedListGrandTotal) : selectedListGrandTotal}
+        settings={customerPaymentSetup?.settings}
+        providers={customerPaymentSetup?.providers}
+        existingOrder={isPaymentResubmitMode ? directPlacedOrder : null}
+        onCompleteCashOrder={async ({ idempotencyKey }) => {
+          const placed = await placeDirectOrderCore({
+            paymentMethodLabel: 'Cash',
+            paymentStatusLabel: PAYMENT_STATUS.AWAITING_COLLECTION
+          });
+          const payRec = await recordCustomerCheckoutPayment({
+            restaurantId: currentRestoId,
+            orderId: placed.id,
+            orderNumber: placed.orderNumber,
+            tableNumber: placed.tableNumber,
+            customerName: placed.customerName,
+            idempotencyKey,
+            paymentType: PAYMENT_TYPES.CASH,
+            currency,
+            expectedAmount: placed.totalAmount
+          });
+          setDirectOrderPaymentRecord(payRec);
+          return placed;
+        }}
+        onCompleteOnlinePayment={async ({
+          intentId,
+          idempotencyKey,
+          provider,
+          customerPaymentNumber,
+          externalTransactionId,
+          paymentScreenshotUrl
+        }) => {
+          if (isPaymentResubmitMode && directPlacedOrder) {
+            const payRec = await resubmitRejectedCustomerPayment({
+              restaurantId: currentRestoId,
+              orderId: directPlacedOrder.id,
+              orderNumber: directPlacedOrder.orderNumber,
+              tableNumber: directPlacedOrder.tableNumber || resolvedTableDisplay || tableNumber || 'Customer QR',
+              customerName: directPlacedOrder.customerName || 'Customer',
+              paymentType: PAYMENT_TYPES.ONLINE_QR,
+              provider,
+              currency,
+              expectedAmount: Number(directPlacedOrder.grandTotal || selectedListGrandTotal),
+              customerPaymentNumber,
+              externalTransactionId,
+              paymentScreenshotUrl
+            });
+            setDirectOrderPaymentRecord(payRec);
+            return directPlacedOrder;
+          }
+
+          const placed = await placeDirectOrderCore({
+            paymentMethodLabel: provider?.provider_name || 'Online QR',
+            paymentStatusLabel: PAYMENT_STATUS.PENDING_VERIFICATION
+          });
+          const payRec = await recordCustomerCheckoutPayment({
+            restaurantId: currentRestoId,
+            orderId: placed.id,
+            orderNumber: placed.orderNumber,
+            tableNumber: placed.tableNumber,
+            customerName: placed.customerName,
+            checkoutIntentId: intentId,
+            idempotencyKey,
+            paymentType: PAYMENT_TYPES.ONLINE_QR,
+            provider,
+            currency,
+            expectedAmount: placed.totalAmount,
+            customerPaymentNumber,
+            externalTransactionId,
+            paymentScreenshotUrl
+          });
+          setDirectOrderPaymentRecord(payRec);
+          return placed;
+        }}
       />
 
       {/* Keyframe Animations */}

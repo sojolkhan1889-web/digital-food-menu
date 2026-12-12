@@ -12,9 +12,20 @@ import {
   ChevronLeft,
   ChevronRight,
   X,
-  Receipt
+  Receipt,
+  ShieldCheck,
+  Banknote,
+  Wallet
 } from 'lucide-react';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
+import {
+  PAYMENT_STATUS,
+  PAYMENT_TYPES,
+  buildOrderPaymentLookup,
+  getProviderVisualMeta,
+  markCashPaymentCollected
+} from '../../data/customerPaymentService';
+import CustomerPaymentReviewModal, { PaymentStatusPill } from './CustomerPaymentReviewModal';
 
 const STATUS_TABS = [
   { key: 'all', label: 'All' },
@@ -44,11 +55,21 @@ export default function RestaurantOrderManagementView({
   foods = [],
   currency = '৳',
   isDark = false,
-  onUpdateOrderStatus
+  customerPayments = [],
+  hasPaymentsAccess = false,
+  restaurantId = '',
+  actorName = 'Restaurant Staff',
+  onUpdateOrderStatus,
+  onPaymentUpdated
 }) {
   const validOrders = useMemo(
     () => (orders || []).filter((o) => Array.isArray(o.items) && o.items.length > 0),
     [orders]
+  );
+
+  const orderPaymentLookup = useMemo(
+    () => buildOrderPaymentLookup(customerPayments),
+    [customerPayments]
   );
 
   const hasUserSelectedTabRef = useRef(false);
@@ -62,6 +83,8 @@ export default function RestaurantOrderManagementView({
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [selectedPayment, setSelectedPayment] = useState(null);
+  const [collectingPaymentId, setCollectingPaymentId] = useState(null);
   const pageSize = 6;
 
   // Map food titles (lowercase) -> resolved image URL for crisp thumbnails on all order cards
@@ -318,6 +341,104 @@ export default function RestaurantOrderManagementView({
                   </span>
                 </div>
 
+                {/* Warm-Tinted Customer Payment Information Strip */}
+                {(() => {
+                  const ordPay = orderPaymentLookup.getForOrder(ord);
+                  if (!ordPay) return null;
+                  const provMeta = getProviderVisualMeta(ordPay.provider_name_snapshot);
+                  const isOnlinePending = ordPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
+                  const isCashAwaiting = ordPay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
+                  const isCash = ordPay.payment_type === PAYMENT_TYPES.CASH;
+
+                  return (
+                    <div
+                      className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2.5 ${
+                        isDark
+                          ? 'bg-[#35261E]/60 border-orange-500/30'
+                          : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-2xs">
+                          {isCash ? (
+                            <Banknote className="w-5 h-5 text-emerald-600" />
+                          ) : provMeta.logoDataUri ? (
+                            <img src={provMeta.logoDataUri} alt="" className="w-7 h-7 rounded-md" />
+                          ) : (
+                            <span
+                              className="w-7 h-7 rounded-md text-[10px] font-extrabold text-white flex items-center justify-center"
+                              style={{ backgroundColor: provMeta.color }}
+                            >
+                              {provMeta.initials}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0">
+                          <div className={`text-[11px] font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                            {isCash ? 'Cash Payment' : 'Online Payment'}
+                          </div>
+                          <div className="text-xs font-extrabold truncate" style={{ color: provMeta.color }}>
+                            {ordPay.provider_name_snapshot}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 flex-wrap ml-auto">
+                        <PaymentStatusPill status={ordPay.payment_status} />
+
+                        {isOnlinePending ? (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPayment(ordPay)}
+                            className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                          >
+                            <ShieldCheck className="w-3.5 h-3.5" />
+                            <span>Verify Payment</span>
+                          </button>
+                        ) : isCashAwaiting ? (
+                          <button
+                            type="button"
+                            disabled={collectingPaymentId === ordPay.id}
+                            onClick={async () => {
+                              setCollectingPaymentId(ordPay.id);
+                              try {
+                                await markCashPaymentCollected({
+                                  paymentId: ordPay.id,
+                                  restaurantId: restaurantId || ordPay.restaurant_id,
+                                  collectedBy: actorName
+                                });
+                                onPaymentUpdated && onPaymentUpdated();
+                              } catch (err) {
+                                console.error(err);
+                                setSelectedPayment(ordPay);
+                              } finally {
+                                setCollectingPaymentId(null);
+                              }
+                            }}
+                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>{collectingPaymentId === ordPay.id ? 'Collecting...' : 'Mark as Collected'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setSelectedPayment(ordPay)}
+                            className={`px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                              isDark
+                                ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                            }`}
+                          >
+                            <Wallet className="w-3.5 h-3.5 text-[#EA580C]" />
+                            <span>Payment Details</span>
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })()}
+
                 {/* Card Footer: View Details + Workflow Hint */}
                 <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
                   <button
@@ -509,6 +630,41 @@ export default function RestaurantOrderManagementView({
                   <span className="font-mono text-[#EA580C]">{currency}{Number(selectedOrder.totalAmount || 0).toFixed(2)}</span>
                 </div>
               </div>
+
+              {(() => {
+                const detailPay = orderPaymentLookup.getForOrder(selectedOrder);
+                if (!detailPay) return null;
+                return (
+                  <div
+                    className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                      isDark
+                        ? 'bg-[#35261E]/60 border-orange-500/30'
+                        : 'bg-[#FFF6E9] border-[#FFDBB0]'
+                    }`}
+                  >
+                    <div>
+                      <div className={`text-[11px] font-semibold ${subtleText}`}>
+                        Payment · {detailPay.provider_name_snapshot}
+                      </div>
+                      <div className="mt-1">
+                        <PaymentStatusPill status={detailPay.payment_status} />
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedOrder(null);
+                        setSelectedPayment(detailPay);
+                      }}
+                      className="px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-xs font-bold cursor-pointer"
+                    >
+                      {detailPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
+                        ? 'Verify Payment'
+                        : 'Payment Details'}
+                    </button>
+                  </div>
+                );
+              })()}
             </div>
 
             <div className={`px-5 py-3.5 border-t flex justify-end ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -525,6 +681,19 @@ export default function RestaurantOrderManagementView({
           </div>
         </div>
       )}
+
+      {/* Verify Payment / Payment Details Modal */}
+      <CustomerPaymentReviewModal
+        payment={selectedPayment}
+        isDark={isDark}
+        currency={currency}
+        restaurantId={restaurantId}
+        actorName={actorName}
+        onClose={() => setSelectedPayment(null)}
+        onSuccess={() => {
+          onPaymentUpdated && onPaymentUpdated();
+        }}
+      />
     </div>
   );
 }

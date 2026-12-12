@@ -89,6 +89,13 @@ import RestaurantSettlementView from './components/RestaurantSettlementView';
 import RestaurantOrderManagementView from './components/RestaurantOrderManagementView';
 import RestaurantDigitalAdsView from './components/RestaurantDigitalAdsView';
 import RestaurantDashboardView from './components/RestaurantDashboardView';
+import RestaurantPaymentSetupSection from './components/RestaurantPaymentSetupSection';
+import RestaurantPaymentsView from './components/RestaurantPaymentsView';
+import {
+  fetchRestaurantPaymentSetup,
+  saveRestaurantPaymentSetup,
+  fetchRestaurantCustomerPayments
+} from '../data/customerPaymentService';
 import {
   getSuperAdminRestaurants,
   fetchMerchantQRConfigFromSupabase,
@@ -481,6 +488,18 @@ export default function RestaurantPanel({
     serviceChargeRate: restaurantProfile?.serviceChargeRate !== undefined ? restaurantProfile.serviceChargeRate : 2.0
   });
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState('');
+  const [paymentSetupError, setPaymentSetupError] = useState('');
+  const [paymentSettingsDraft, setPaymentSettingsDraft] = useState({
+    enabled: false,
+    cash_enabled: false,
+    online_qr_enabled: false,
+    currency: '৳',
+    country: null,
+    settings_version: 1
+  });
+  const [paymentProvidersDraft, setPaymentProvidersDraft] = useState([]);
+  const [archivedPaymentProviderIds, setArchivedPaymentProviderIds] = useState([]);
+  const [customerPayments, setCustomerPayments] = useState([]);
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoPreviewDataUrl, setLogoPreviewDataUrl] = useState('');
   const lastSyncedProfileSigRef = React.useRef('');
@@ -673,6 +692,60 @@ export default function RestaurantPanel({
     return () => {
       isMounted = false;
       supabase.removeChannel(channel);
+    };
+  }, [panelRestoId]);
+
+  const refreshCustomerPayments = async () => {
+    if (!panelRestoId) return;
+    const rows = await fetchRestaurantCustomerPayments(panelRestoId);
+    setCustomerPayments(rows || []);
+  };
+
+  useEffect(() => {
+    if (!panelRestoId) return;
+    let isMounted = true;
+    const loadPaymentData = async () => {
+      const [setup, pays] = await Promise.all([
+        fetchRestaurantPaymentSetup(panelRestoId),
+        fetchRestaurantCustomerPayments(panelRestoId)
+      ]);
+      if (!isMounted) return;
+      if (setup?.settings) {
+        setPaymentSettingsDraft(setup.settings);
+      }
+      setPaymentProvidersDraft(setup?.providers || []);
+      setArchivedPaymentProviderIds([]);
+      setCustomerPayments(pays || []);
+    };
+    loadPaymentData();
+
+    const payChannel = supabase
+      .channel(`realtime_customer_payments_${panelRestoId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'customer_payments', filter: `restaurant_id=eq.${panelRestoId}` },
+        () => {
+          if (isMounted) refreshCustomerPayments();
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'restaurant_payment_settings', filter: `restaurant_id=eq.${panelRestoId}` },
+        () => {
+          if (isMounted) {
+            fetchRestaurantPaymentSetup(panelRestoId).then((setup) => {
+              if (!isMounted || !setup) return;
+              setPaymentSettingsDraft(setup.settings);
+              setPaymentProvidersDraft(setup.providers || []);
+            });
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      isMounted = false;
+      supabase.removeChannel(payChannel);
     };
   }, [panelRestoId]);
 
@@ -1387,12 +1460,33 @@ export default function RestaurantPanel({
     setTimeout(() => setSettingsSuccessMessage(''), 4000);
   };
 
-  const handleSaveSettings = (e) => {
+  const handleSaveSettings = async (e) => {
     e.preventDefault();
+    setPaymentSetupError('');
     if (profileForm.password !== profileForm.confirmPassword) {
       alert('Passwords do not match. Please verify your new password.');
       return;
     }
+
+    if (hasPaymentsAccess && panelRestoId) {
+      try {
+        const saved = await saveRestaurantPaymentSetup(panelRestoId, {
+          settings: paymentSettingsDraft,
+          providers: paymentProvidersDraft,
+          archivedProviderIds: archivedPaymentProviderIds,
+          currency: profileForm.currency || currency || '৳',
+          country: restaurantProfile?.country || activeRestaurant?.country || null,
+          actor: profileForm.name || 'Restaurant Owner'
+        });
+        if (saved?.settings) setPaymentSettingsDraft(saved.settings);
+        if (saved?.providers) setPaymentProvidersDraft(saved.providers);
+        setArchivedPaymentProviderIds([]);
+      } catch (err) {
+        setPaymentSetupError(err.message || 'Could not save payment receiving settings.');
+        return;
+      }
+    }
+
     const cleanProfile = {
       ...profileForm,
       vatRate: Math.max(0, parseFloat(profileForm.vatRate) || 0),
@@ -1400,7 +1494,7 @@ export default function RestaurantPanel({
       tableCount: parseInt(profileForm.tableCount, 10) || 12
     };
     onSaveRestaurantProfile && onSaveRestaurantProfile(cleanProfile);
-    setSettingsSuccessMessage('Restaurant settings, VAT & Service Charges updated successfully!');
+    setSettingsSuccessMessage('Restaurant settings, VAT, Service Charges & Payment methods updated successfully!');
     setTimeout(() => setSettingsSuccessMessage(''), 4000);
   };
 
@@ -4103,6 +4197,29 @@ export default function RestaurantPanel({
                   </div>
                 </div>
 
+                {/* 4. Customer Payment Receiving Method Setup (Below Access Credentials, Above Save Settings) */}
+                {hasPaymentsAccess && (
+                  <RestaurantPaymentSetupSection
+                    isDark={isDark}
+                    settings={paymentSettingsDraft}
+                    providers={paymentProvidersDraft}
+                    errorMsg={paymentSetupError}
+                    onChangeSettings={(nextSettings) => {
+                      setPaymentSetupError('');
+                      setPaymentSettingsDraft(nextSettings);
+                    }}
+                    onChangeProviders={(nextProviders) => {
+                      setPaymentSetupError('');
+                      setPaymentProvidersDraft(nextProviders);
+                    }}
+                    onArchiveProviderId={(provId) => {
+                      setArchivedPaymentProviderIds((prev) =>
+                        prev.includes(provId) ? prev : [...prev, provId]
+                      );
+                    }}
+                  />
+                )}
+
                 <div className="flex justify-end">
                   <button
                     type="submit"
@@ -4569,6 +4686,11 @@ export default function RestaurantPanel({
               foods={foods}
               currency={currency}
               isDark={isDark}
+              customerPayments={customerPayments}
+              hasPaymentsAccess={hasPaymentsAccess}
+              restaurantId={panelRestoId}
+              actorName={profileForm?.name || 'Restaurant Staff'}
+              onPaymentUpdated={refreshCustomerPayments}
               onUpdateOrderStatus={(orderId, newStatus) => {
                 setLiveRestoOrders(prev =>
                   (prev || []).map(o => String(o.id) === String(orderId) ? { ...o, order_status: newStatus } : o)
@@ -4582,60 +4704,18 @@ export default function RestaurantPanel({
           {/* SECTION 9: PAYMENTS (PREMIUM ONLY)                     */}
           {/* ====================================================== */}
           {activeTab === 'payments' && hasPaymentsAccess && (
-            <div className="space-y-6">
-              <div className={`p-4 rounded-[5px] border flex items-center justify-between ${isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-300 shadow-sm'
-                }`}>
-                <div>
-                  <h3 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                    DGM Payments Gateway Transactions
-                  </h3>
-                  <span className="text-xs text-slate-500">Live bKash, Nagad, Cards & Cash Settlement logs</span>
-                </div>
-                <div className="text-right">
-                  <span className="text-xs text-slate-500 block">Total Collected</span>
-                  <span className="text-lg font-bold text-emerald-600 font-mono">
-                    {currency}{payments.reduce((s, p) => s + Number(p.amount || 0), 0).toFixed(2)}
-                  </span>
-                </div>
-              </div>
-
-              <div className={`rounded-[5px] border overflow-hidden ${isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-300 shadow-sm'
-                }`}>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left text-xs">
-                    <thead className={`border-b uppercase text-[10px] tracking-wider ${isDark ? 'bg-[#0B0F19] text-slate-400 border-slate-800' : 'bg-slate-100 text-slate-600 border-slate-200'
-                      }`}>
-                      <tr>
-                        <th className="px-4 py-3">Txn ID</th>
-                        <th className="px-4 py-3">Order No</th>
-                        <th className="px-4 py-3">Customer</th>
-                        <th className="px-4 py-3">Amount</th>
-                        <th className="px-4 py-3">Method</th>
-                        <th className="px-4 py-3">Status</th>
-                        <th className="px-4 py-3 text-right">Time</th>
-                      </tr>
-                    </thead>
-                    <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200'}`}>
-                      {payments.map(pay => (
-                        <tr key={pay.id} className={isDark ? 'hover:bg-slate-800/40' : 'hover:bg-slate-50'}>
-                          <td className="px-4 py-3 font-mono font-bold">{pay.transactionId}</td>
-                          <td className="px-4 py-3 font-semibold text-orange-600">{pay.orderNumber}</td>
-                          <td className="px-4 py-3">{pay.customer || 'Customer'}</td>
-                          <td className="px-4 py-3 font-mono font-bold">{currency}{Number(pay.amount || 0).toFixed(2)}</td>
-                          <td className="px-4 py-3 font-medium">{pay.paymentMethod}</td>
-                          <td className="px-4 py-3">
-                            <span className="px-2 py-0.5 rounded-[5px] text-[10px] font-bold bg-emerald-600 text-white">
-                              {pay.status}
-                            </span>
-                          </td>
-                          <td className="px-4 py-3 text-right text-slate-500 font-mono">{pay.date || 'Today'}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              </div>
-            </div>
+            <RestaurantPaymentsView
+              restaurantId={panelRestoId}
+              restaurantName={restaurantProfile?.name || activeRestaurant?.name || 'Restaurant'}
+              actorName={profileForm?.name || 'Restaurant Owner'}
+              currency={currency}
+              isDark={isDark}
+              customerPayments={customerPayments}
+              configuredProviders={paymentProvidersDraft}
+              orders={displayOrders}
+              tableCount={profileForm?.tableCount || 12}
+              onRefresh={refreshCustomerPayments}
+            />
           )}
 
         </main>
