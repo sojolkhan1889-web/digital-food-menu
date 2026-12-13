@@ -489,6 +489,8 @@ export default function RestaurantPanel({
   });
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState('');
   const [paymentSetupError, setPaymentSetupError] = useState('');
+  const [isSavingPaymentSetup, setIsSavingPaymentSetup] = useState(false);
+  const [paymentLastSavedAt, setPaymentLastSavedAt] = useState('');
   const [paymentSettingsDraft, setPaymentSettingsDraft] = useState({
     enabled: false,
     cash_enabled: false,
@@ -500,6 +502,38 @@ export default function RestaurantPanel({
   const [paymentProvidersDraft, setPaymentProvidersDraft] = useState([]);
   const [archivedPaymentProviderIds, setArchivedPaymentProviderIds] = useState([]);
   const [customerPayments, setCustomerPayments] = useState([]);
+
+  const persistPaymentSetupNow = async (nextSettings, nextProviders, nextArchivedIds = archivedPaymentProviderIds) => {
+    if (!hasPaymentsAccess || !panelRestoId) return;
+    // Skip premature auto-save only when Digital Payment is turned on before selecting Cash or adding an Online QR provider
+    const hasCash = Boolean(nextSettings?.cash_enabled);
+    const hasOnline = Boolean(nextSettings?.online_qr_enabled);
+    const activeProvCount = (nextProviders || []).filter((p) => !p.is_archived && p.is_active !== false).length;
+    if (nextSettings?.enabled && ((!hasCash && !hasOnline) || (hasOnline && activeProvCount === 0))) {
+      return;
+    }
+
+    setIsSavingPaymentSetup(true);
+    setPaymentSetupError('');
+    try {
+      const saved = await saveRestaurantPaymentSetup(panelRestoId, {
+        settings: nextSettings,
+        providers: nextProviders,
+        archivedProviderIds: nextArchivedIds,
+        currency: profileForm.currency || currency || '৳',
+        country: restaurantProfile?.country || activeRestaurant?.country || null,
+        actor: profileForm.name || 'Restaurant Owner'
+      });
+      if (saved?.settings) setPaymentSettingsDraft(saved.settings);
+      if (saved?.providers) setPaymentProvidersDraft(saved.providers);
+      setArchivedPaymentProviderIds([]);
+      setPaymentLastSavedAt(new Date().toISOString());
+    } catch (err) {
+      setPaymentSetupError(err.message || 'Could not save payment receiving settings.');
+    } finally {
+      setIsSavingPaymentSetup(false);
+    }
+  };
   const [logoUploading, setLogoUploading] = useState(false);
   const [logoPreviewDataUrl, setLogoPreviewDataUrl] = useState('');
   const lastSyncedProfileSigRef = React.useRef('');
@@ -4204,29 +4238,44 @@ export default function RestaurantPanel({
                     settings={paymentSettingsDraft}
                     providers={paymentProvidersDraft}
                     errorMsg={paymentSetupError}
-                    onChangeSettings={(nextSettings) => {
+                    isSaving={isSavingPaymentSetup}
+                    lastSavedAt={paymentLastSavedAt}
+                    onChangeSettings={(nextSettings, overrideProviders) => {
                       setPaymentSetupError('');
                       setPaymentSettingsDraft(nextSettings);
+                      persistPaymentSetupNow(nextSettings, overrideProviders ?? paymentProvidersDraft);
                     }}
-                    onChangeProviders={(nextProviders) => {
+                    onChangeProviders={(nextProviders, overrideSettings) => {
                       setPaymentSetupError('');
                       setPaymentProvidersDraft(nextProviders);
+                      persistPaymentSetupNow(overrideSettings ?? paymentSettingsDraft, nextProviders);
                     }}
                     onArchiveProviderId={(provId) => {
-                      setArchivedPaymentProviderIds((prev) =>
-                        prev.includes(provId) ? prev : [...prev, provId]
-                      );
+                      setArchivedPaymentProviderIds((prev) => {
+                        const nextArch = prev.includes(provId) ? prev : [...prev, provId];
+                        const remaining = (paymentProvidersDraft || []).filter((p) => p.id !== provId);
+                        persistPaymentSetupNow(paymentSettingsDraft, remaining, nextArch);
+                        return nextArch;
+                      });
                     }}
                   />
+                )}
+
+                {paymentSetupError && (
+                  <div className="p-3 rounded-[5px] bg-rose-500/10 border border-rose-500/30 text-rose-600 dark:text-rose-400 text-xs sm:text-sm font-semibold flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 shrink-0" />
+                    <span>{paymentSetupError}</span>
+                  </div>
                 )}
 
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    className="px-6 py-2.5 rounded-[5px] bg-orange-600 hover:bg-orange-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow"
+                    disabled={isSavingPaymentSetup}
+                    className="px-6 py-2.5 rounded-[5px] bg-orange-600 hover:bg-orange-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow disabled:opacity-60"
                   >
                     <Check className="w-4 h-4" />
-                    <span>Save Restaurant Settings</span>
+                    <span>{isSavingPaymentSetup ? 'Saving Settings...' : 'Save Restaurant Settings'}</span>
                   </button>
                 </div>
               </form>
