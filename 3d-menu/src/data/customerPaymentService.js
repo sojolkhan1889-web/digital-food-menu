@@ -481,7 +481,8 @@ export async function recordCustomerCheckoutPayment({
   expectedAmount = 0,
   customerPaymentNumber = null,
   externalTransactionId = null,
-  paymentScreenshotUrl = null
+  paymentScreenshotUrl = null,
+  note = null
 }) {
   if (!restaurantId || !orderId) {
     throw new Error('Restaurant and Order details are required to record payment.');
@@ -538,6 +539,7 @@ export async function recordCustomerCheckoutPayment({
     payment_at: nowIso,
     submitted_at: nowIso,
     recorded_by: customerName || `Customer (${tableNumber || 'QR'})`,
+    note: String(note || '').trim() || null,
     created_at: nowIso,
     updated_at: nowIso
   };
@@ -615,7 +617,8 @@ export async function resubmitRejectedCustomerPayment({
   expectedAmount = 0,
   customerPaymentNumber = null,
   externalTransactionId = null,
-  paymentScreenshotUrl = null
+  paymentScreenshotUrl = null,
+  note = null
 }) {
   return recordCustomerCheckoutPayment({
     restaurantId,
@@ -1141,20 +1144,37 @@ export async function fetchRestaurantCustomerPayments(restaurantId) {
 export function buildOrderPaymentLookup(customerPayments = []) {
   const byOrderId = new Map();
   const byOrderNumber = new Map();
+  const listByOrderId = new Map();
+  const listByOrderNumber = new Map();
 
-  // Sort newest created_at/submitted_at first so resubmissions take precedence over prior rejected attempts
-  const sorted = [...(customerPayments || [])].sort((a, b) => {
+  // Sort newest created_at/submitted_at first so resubmissions take precedence in single lookup
+  const sortedNewest = [...(customerPayments || [])].sort((a, b) => {
     const tA = new Date(a.submitted_at || a.created_at || 0).getTime();
     const tB = new Date(b.submitted_at || b.created_at || 0).getTime();
     return tB - tA;
   });
 
-  for (const p of sorted) {
+  for (const p of sortedNewest) {
     if (p.order_id && !byOrderId.has(String(p.order_id))) {
       byOrderId.set(String(p.order_id), p);
     }
     if (p.order_number && !byOrderNumber.has(String(p.order_number))) {
       byOrderNumber.set(String(p.order_number), p);
+    }
+  }
+
+  // Chronological oldest-first lists so 1st Payment, 2nd Payment, etc. display in order
+  const sortedOldest = [...sortedNewest].reverse();
+  for (const p of sortedOldest) {
+    if (p.order_id) {
+      const k = String(p.order_id);
+      if (!listByOrderId.has(k)) listByOrderId.set(k, []);
+      listByOrderId.get(k).push(p);
+    }
+    if (p.order_number) {
+      const k = String(p.order_number);
+      if (!listByOrderNumber.has(k)) listByOrderNumber.set(k, []);
+      listByOrderNumber.get(k).push(p);
     }
   }
 
@@ -1166,6 +1186,24 @@ export function buildOrderPaymentLookup(customerPayments = []) {
         (order.orderNumber ? byOrderNumber.get(String(order.orderNumber)) : null) ||
         null
       );
+    },
+    getAllForOrder(order) {
+      if (!order) return [];
+      const fromId = order.id ? listByOrderId.get(String(order.id)) || [] : [];
+      const fromNum = order.orderNumber ? listByOrderNumber.get(String(order.orderNumber)) || [] : [];
+      const merged = [...fromId];
+      const seen = new Set(merged.map((p) => p.id));
+      for (const p of fromNum) {
+        if (!seen.has(p.id)) {
+          seen.add(p.id);
+          merged.push(p);
+        }
+      }
+      return merged.sort((a, b) => {
+        const tA = new Date(a.submitted_at || a.created_at || 0).getTime();
+        const tB = new Date(b.submitted_at || b.created_at || 0).getTime();
+        return tA - tB;
+      });
     }
   };
 }

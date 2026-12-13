@@ -1162,8 +1162,9 @@ export default function App() {
     providers: []
   });
   const [isCustomerPaymentModalOpen, setIsCustomerPaymentModalOpen] = useState(false);
-  const [isPaymentResubmitMode, setIsPaymentResubmitMode] = useState(false);
-  const [directOrderPaymentRecord, setDirectOrderPaymentRecord] = useState(null);
+  const [paymentModalMode, setPaymentModalMode] = useState('checkout'); // 'checkout' | 'addon_update' | 'resubmit'
+  const [resubmitTargetPayment, setResubmitTargetPayment] = useState(null);
+  const [directOrderPayments, setDirectOrderPayments] = useState([]);
 
   useEffect(() => {
     if (!currentRestoId) return;
@@ -2422,7 +2423,7 @@ export default function App() {
   // Realtime sync for customer's direct placed order status (Pending -> Preparing -> Completed)
   useEffect(() => {
     if (!directPlacedOrder?.orderNumber || !currentRestoId) {
-      setDirectOrderPaymentRecord(null);
+      setDirectOrderPayments([]);
       return;
     }
 
@@ -2459,8 +2460,8 @@ export default function App() {
         .from('customer_payments')
         .select('*')
         .eq('restaurant_id', currentRestoId)
-        .order('submitted_at', { ascending: false })
-        .limit(1);
+        .order('submitted_at', { ascending: true })
+        .order('created_at', { ascending: true });
       if (directPlacedOrder.id) {
         q = q.eq('order_id', directPlacedOrder.id);
       } else {
@@ -2468,7 +2469,7 @@ export default function App() {
       }
       q.then(({ data }) => {
         if (!cancelled) {
-          setDirectOrderPaymentRecord(data && data[0] ? data[0] : null);
+          setDirectOrderPayments(Array.isArray(data) ? data : []);
         }
       }).catch(() => {});
     };
@@ -3889,7 +3890,8 @@ export default function App() {
     }
 
     if (isCustomerPaymentCheckoutEnabled) {
-      setIsPaymentResubmitMode(false);
+      setPaymentModalMode('checkout');
+      setResubmitTargetPayment(null);
       setIsCustomerPaymentModalOpen(true);
       return;
     }
@@ -3904,7 +3906,84 @@ export default function App() {
     }
   };
 
-  // Update an ongoing order in Supabase without altering its current order_status
+  // Compute remaining unpaid balance when adding extra items to an ongoing order
+  const ongoingPaidOrPendingTotal = useMemo(() => {
+    const activeRows = (directOrderPayments || []).filter(
+      (p) => String(p?.payment_status || '').toLowerCase() !== PAYMENT_STATUS.REJECTED
+    );
+    if (activeRows.length > 0) {
+      return activeRows.reduce((sum, p) => sum + Number(p.expected_amount || 0), 0);
+    }
+    return Number(directPlacedOrder?.grandTotal || 0);
+  }, [directOrderPayments, directPlacedOrder?.grandTotal]);
+
+  const additionalOrderPayableAmount = Math.max(
+    0,
+    Number((Number(selectedListGrandTotal || 0) - ongoingPaidOrPendingTotal).toFixed(2))
+  );
+
+  // Core helper that updates an ongoing order in Supabase without altering its current order_status
+  const updateDirectMenuOrderCore = async () => {
+    const itemsPayload = buildDirectOrderItemsPayload(selectedList);
+    const nextSignature = buildDirectOrderSignature(itemsPayload);
+
+    const updateFields = {
+      items: itemsPayload,
+      subtotal: selectedListSubtotal,
+      vat: selectedListVat,
+      service_fee: selectedListServiceFee,
+      total_amount: selectedListGrandTotal
+    };
+
+    let updQuery = supabase.from('orders').update(updateFields);
+    if (directPlacedOrder.id) {
+      updQuery = updQuery.eq('id', directPlacedOrder.id);
+    } else {
+      updQuery = updQuery
+        .eq('restaurant_id', currentRestoId)
+        .eq('order_number', directPlacedOrder.orderNumber);
+    }
+    const { error: updErr } = await updQuery;
+    if (updErr) {
+      throw new Error(updErr.message || 'Could not update your order.');
+    }
+
+    setOrdersList(prev => {
+      const nextList = (prev || []).map(o =>
+        (directPlacedOrder.id && o.id === directPlacedOrder.id) ||
+        (directPlacedOrder.orderNumber && o.orderNumber === directPlacedOrder.orderNumber)
+          ? {
+              ...o,
+              items: itemsPayload,
+              subtotal: selectedListSubtotal,
+              vat: selectedListVat,
+              serviceFee: selectedListServiceFee,
+              totalAmount: selectedListGrandTotal
+            }
+          : o
+      );
+      if (currentRestoId === 'resto_001') saveStoredOrders(nextList);
+      return nextList;
+    });
+
+    setDirectPlacedOrder(prev =>
+      prev
+        ? {
+            ...prev,
+            grandTotal: selectedListGrandTotal,
+            savedItemsSignature: nextSignature,
+            wasUpdated: true
+          }
+        : prev
+    );
+
+    return {
+      ...directPlacedOrder,
+      grandTotal: selectedListGrandTotal
+    };
+  };
+
+  // Update an ongoing order in Supabase (opens Payment Modal for added item balance when enabled)
   const handleUpdateDirectMenuOrder = async () => {
     const curStatus = String(directPlacedOrder?.orderStatus || 'pending').toLowerCase();
     if (
@@ -3918,61 +3997,16 @@ export default function App() {
       return;
     }
 
+    if (isCustomerPaymentCheckoutEnabled && additionalOrderPayableAmount > 0.01) {
+      setPaymentModalMode('addon_update');
+      setResubmitTargetPayment(null);
+      setIsCustomerPaymentModalOpen(true);
+      return;
+    }
+
     setIsUpdatingDirectOrder(true);
     try {
-      const itemsPayload = buildDirectOrderItemsPayload(selectedList);
-      const nextSignature = buildDirectOrderSignature(itemsPayload);
-
-      const updateFields = {
-        items: itemsPayload,
-        subtotal: selectedListSubtotal,
-        vat: selectedListVat,
-        service_fee: selectedListServiceFee,
-        total_amount: selectedListGrandTotal
-      };
-
-      let updQuery = supabase.from('orders').update(updateFields);
-      if (directPlacedOrder.id) {
-        updQuery = updQuery.eq('id', directPlacedOrder.id);
-      } else {
-        updQuery = updQuery
-          .eq('restaurant_id', currentRestoId)
-          .eq('order_number', directPlacedOrder.orderNumber);
-      }
-      const { error: updErr } = await updQuery;
-      if (updErr) {
-        console.warn('Order update error:', updErr.message);
-        return;
-      }
-
-      setOrdersList(prev => {
-        const nextList = (prev || []).map(o =>
-          (directPlacedOrder.id && o.id === directPlacedOrder.id) ||
-          (directPlacedOrder.orderNumber && o.orderNumber === directPlacedOrder.orderNumber)
-            ? {
-                ...o,
-                items: itemsPayload,
-                subtotal: selectedListSubtotal,
-                vat: selectedListVat,
-                serviceFee: selectedListServiceFee,
-                totalAmount: selectedListGrandTotal
-              }
-            : o
-        );
-        if (currentRestoId === 'resto_001') saveStoredOrders(nextList);
-        return nextList;
-      });
-
-      setDirectPlacedOrder(prev =>
-        prev
-          ? {
-              ...prev,
-              grandTotal: selectedListGrandTotal,
-              savedItemsSignature: nextSignature,
-              wasUpdated: true
-            }
-          : prev
-      );
+      await updateDirectMenuOrderCore();
     } catch (err) {
       console.error('Failed updating direct order:', err);
     } finally {
@@ -6201,60 +6235,75 @@ export default function App() {
                           </div>
                         </div>
 
-                        {/* Live Payment Status Strip (shown when Customer Payment Record exists for this order) */}
-                        {directOrderPaymentRecord && (() => {
-                          const pMeta = getPaymentStatusMeta(directOrderPaymentRecord.payment_status);
-                          const isRejected = directOrderPaymentRecord.payment_status === PAYMENT_STATUS.REJECTED;
-                          return (
-                            <div
-                              className={`p-3 rounded-2xl border flex flex-col gap-2 ${
-                                isRejected
-                                  ? 'bg-rose-950/40 border-rose-500/40'
-                                  : 'bg-white/[0.04] border-white/10'
-                              }`}
-                            >
-                              <div className="flex items-center justify-between gap-2 text-xs">
-                                <div className="flex items-center gap-2 min-w-0">
-                                  <Wallet className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
-                                  <span className="text-slate-300 truncate">
-                                    {directOrderPaymentRecord.provider_name_snapshot || 'Payment'}
-                                  </span>
-                                </div>
-                                <span
-                                  className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${
-                                    pMeta.tone === 'emerald'
-                                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                                      : pMeta.tone === 'rose'
-                                      ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
-                                      : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                        {/* Live Payment Status Strips (supports Payment #1, Payment #2, etc. chronologically) */}
+                        {directOrderPayments.length > 0 && (
+                          <div className="space-y-2">
+                            {directOrderPayments.map((payRow, payIdx) => {
+                              const pMeta = getPaymentStatusMeta(payRow.payment_status);
+                              const isRejected = payRow.payment_status === PAYMENT_STATUS.REJECTED;
+                              const isResubmittedLater =
+                                isRejected &&
+                                directOrderPayments.slice(payIdx + 1).some(
+                                  (later) => Number(later.expected_amount || 0) === Number(payRow.expected_amount || 0)
+                                );
+                              return (
+                                <div
+                                  key={payRow.id}
+                                  className={`p-3 rounded-2xl border flex flex-col gap-2 ${
+                                    isRejected
+                                      ? 'bg-rose-950/40 border-rose-500/40'
+                                      : 'bg-white/[0.04] border-white/10'
                                   }`}
                                 >
-                                  {pMeta.label}
-                                </span>
-                              </div>
-                              {isRejected && (
-                                <div className="space-y-2 pt-1 border-t border-rose-500/20">
-                                  <p className="text-[11px] text-rose-200/90">
-                                    {directOrderPaymentRecord.rejection_reason ||
-                                      'Your submitted payment could not be verified by the restaurant.'}
-                                  </p>
-                                  {isCustomerPaymentCheckoutEnabled && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setIsPaymentResubmitMode(true);
-                                        setIsCustomerPaymentModalOpen(true);
-                                      }}
-                                      className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                                  <div className="flex items-center justify-between gap-2 text-xs">
+                                    <div className="flex items-center gap-2 min-w-0">
+                                      <Wallet className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
+                                      <span className="text-slate-200 font-semibold truncate">
+                                        {directOrderPayments.length > 1 ? `Payment #${payIdx + 1} · ` : ''}
+                                        {payRow.provider_name_snapshot || 'Payment'}
+                                      </span>
+                                      <span className="font-mono text-[11px] font-bold text-[#F59E0B] shrink-0">
+                                        {currency}{Number(payRow.expected_amount || 0).toFixed(2)}
+                                      </span>
+                                    </div>
+                                    <span
+                                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${
+                                        pMeta.tone === 'emerald'
+                                          ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
+                                          : pMeta.tone === 'rose'
+                                          ? 'bg-rose-500/20 text-rose-300 border-rose-500/40'
+                                          : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
+                                      }`}
                                     >
-                                      Submit Payment Again
-                                    </button>
+                                      {pMeta.label}
+                                    </span>
+                                  </div>
+                                  {isRejected && !isResubmittedLater && (
+                                    <div className="space-y-2 pt-1 border-t border-rose-500/20">
+                                      <p className="text-[11px] text-rose-200/90">
+                                        {payRow.rejection_reason ||
+                                          'Your submitted payment could not be verified by the restaurant.'}
+                                      </p>
+                                      {isCustomerPaymentCheckoutEnabled && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setPaymentModalMode('resubmit');
+                                            setResubmitTargetPayment(payRow);
+                                            setIsCustomerPaymentModalOpen(true);
+                                          }}
+                                          className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                                        >
+                                          Submit Payment Again
+                                        </button>
+                                      )}
+                                    </div>
                                   )}
                                 </div>
-                              )}
-                            </div>
-                          );
-                        })()}
+                              );
+                            })}
+                          </div>
+                        )}
 
                         {hasOngoingOrderChanges ? (
                           <button
@@ -7568,15 +7617,46 @@ export default function App() {
         isOpen={isCustomerPaymentModalOpen}
         onClose={() => {
           setIsCustomerPaymentModalOpen(false);
-          setIsPaymentResubmitMode(false);
+          setPaymentModalMode('checkout');
+          setResubmitTargetPayment(null);
         }}
         restaurantId={currentRestoId}
         currency={currency}
-        grandTotal={isPaymentResubmitMode && directPlacedOrder ? Number(directPlacedOrder.grandTotal || selectedListGrandTotal) : selectedListGrandTotal}
+        grandTotal={
+          paymentModalMode === 'addon_update'
+            ? additionalOrderPayableAmount
+            : paymentModalMode === 'resubmit'
+            ? Number(resubmitTargetPayment?.expected_amount || directPlacedOrder?.grandTotal || selectedListGrandTotal)
+            : selectedListGrandTotal
+        }
         settings={customerPaymentSetup?.settings}
         providers={customerPaymentSetup?.providers}
-        existingOrder={isPaymentResubmitMode ? directPlacedOrder : null}
+        modalMode={paymentModalMode}
+        existingOrder={
+          paymentModalMode === 'addon_update' || paymentModalMode === 'resubmit'
+            ? directPlacedOrder
+            : null
+        }
         onCompleteCashOrder={async ({ idempotencyKey }) => {
+          if (paymentModalMode === 'addon_update' && directPlacedOrder) {
+            const updatedOrd = await updateDirectMenuOrderCore();
+            const nextPayIdx = directOrderPayments.length + 1;
+            const payRec = await recordCustomerCheckoutPayment({
+              restaurantId: currentRestoId,
+              orderId: updatedOrd.id,
+              orderNumber: updatedOrd.orderNumber,
+              tableNumber: updatedOrd.tableNumber || resolvedTableDisplay || tableNumber || 'Customer QR',
+              customerName: updatedOrd.customerName || 'Customer',
+              idempotencyKey,
+              paymentType: PAYMENT_TYPES.CASH,
+              currency,
+              expectedAmount: additionalOrderPayableAmount,
+              note: `Additional items (Payment #${nextPayIdx})`
+            });
+            setDirectOrderPayments((prev) => [...prev, payRec]);
+            return updatedOrd;
+          }
+
           const placed = await placeDirectOrderCore({
             paymentMethodLabel: 'Cash',
             paymentStatusLabel: PAYMENT_STATUS.AWAITING_COLLECTION
@@ -7592,7 +7672,7 @@ export default function App() {
             currency,
             expectedAmount: placed.totalAmount
           });
-          setDirectOrderPaymentRecord(payRec);
+          setDirectOrderPayments([payRec]);
           return placed;
         }}
         onCompleteOnlinePayment={async ({
@@ -7603,7 +7683,12 @@ export default function App() {
           externalTransactionId,
           paymentScreenshotUrl
         }) => {
-          if (isPaymentResubmitMode && directPlacedOrder) {
+          if (paymentModalMode === 'resubmit' && directPlacedOrder) {
+            const resubmitAmt = Number(
+              resubmitTargetPayment?.expected_amount ||
+                directPlacedOrder.grandTotal ||
+                selectedListGrandTotal
+            );
             const payRec = await resubmitRejectedCustomerPayment({
               restaurantId: currentRestoId,
               orderId: directPlacedOrder.id,
@@ -7613,13 +7698,37 @@ export default function App() {
               paymentType: PAYMENT_TYPES.ONLINE_QR,
               provider,
               currency,
-              expectedAmount: Number(directPlacedOrder.grandTotal || selectedListGrandTotal),
+              expectedAmount: resubmitAmt,
               customerPaymentNumber,
               externalTransactionId,
               paymentScreenshotUrl
             });
-            setDirectOrderPaymentRecord(payRec);
+            setDirectOrderPayments((prev) => [...prev, payRec]);
             return directPlacedOrder;
+          }
+
+          if (paymentModalMode === 'addon_update' && directPlacedOrder) {
+            const updatedOrd = await updateDirectMenuOrderCore();
+            const nextPayIdx = directOrderPayments.length + 1;
+            const payRec = await recordCustomerCheckoutPayment({
+              restaurantId: currentRestoId,
+              orderId: updatedOrd.id,
+              orderNumber: updatedOrd.orderNumber,
+              tableNumber: updatedOrd.tableNumber || resolvedTableDisplay || tableNumber || 'Customer QR',
+              customerName: updatedOrd.customerName || 'Customer',
+              checkoutIntentId: intentId,
+              idempotencyKey,
+              paymentType: PAYMENT_TYPES.ONLINE_QR,
+              provider,
+              currency,
+              expectedAmount: additionalOrderPayableAmount,
+              customerPaymentNumber,
+              externalTransactionId,
+              paymentScreenshotUrl,
+              note: `Additional items (Payment #${nextPayIdx})`
+            });
+            setDirectOrderPayments((prev) => [...prev, payRec]);
+            return updatedOrd;
           }
 
           const placed = await placeDirectOrderCore({
@@ -7642,7 +7751,7 @@ export default function App() {
             externalTransactionId,
             paymentScreenshotUrl
           });
-          setDirectOrderPaymentRecord(payRec);
+          setDirectOrderPayments([payRec]);
           return placed;
         }}
       />

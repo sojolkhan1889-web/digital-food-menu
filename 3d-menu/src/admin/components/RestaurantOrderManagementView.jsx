@@ -341,106 +341,122 @@ export default function RestaurantOrderManagementView({
                   </span>
                 </div>
 
-                {/* Warm-Tinted Customer Payment Information Strip */}
+                {/* Warm-Tinted Customer Payment Information Strips (1st Payment, 2nd Payment, etc.) */}
                 {(() => {
-                  const ordPay = orderPaymentLookup.getForOrder(ord);
-                  if (!ordPay) return null;
-                  const provMeta = getProviderVisualMeta(ordPay.provider_name_snapshot);
-                  const isOnlinePending = ordPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
-                  const isCashAwaiting = ordPay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
-                  const isCash = ordPay.payment_type === PAYMENT_TYPES.CASH;
+                  const ordPayments = orderPaymentLookup.getAllForOrder(ord);
+                  if (!ordPayments || ordPayments.length === 0) return null;
 
                   return (
-                    <div
-                      className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2.5 ${
-                        isDark
-                          ? 'bg-[#35261E]/60 border-orange-500/30'
-                          : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0]'
-                      }`}
-                    >
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-2xs">
-                          {isCash ? (
-                            <Banknote className="w-5 h-5 text-emerald-600" />
-                          ) : ordPay.provider_logo_snapshot ? (
-                            <img
-                              src={resolveMediaUrl(ordPay.provider_logo_snapshot)}
-                              alt={ordPay.provider_name_snapshot}
-                              className="w-7 h-7 rounded-md object-contain"
-                            />
-                          ) : provMeta.logoDataUri ? (
-                            <img src={provMeta.logoDataUri} alt="" className="w-7 h-7 rounded-md" />
-                          ) : (
-                            <span
-                              className="w-7 h-7 rounded-md text-[10px] font-extrabold text-white flex items-center justify-center"
-                              style={{ backgroundColor: provMeta.color }}
-                            >
-                              {provMeta.initials}
-                            </span>
-                          )}
-                        </div>
-                        <div className="min-w-0">
-                          <div className={`text-[11px] font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                            {isCash ? 'Cash Payment' : 'Online Payment'}
-                          </div>
-                          <div className="text-xs font-extrabold truncate" style={{ color: provMeta.color }}>
-                            {ordPay.provider_name_snapshot}
-                          </div>
-                        </div>
-                      </div>
+                    <div className="space-y-2">
+                      {ordPayments.map((ordPay, payIdx) => {
+                        const provMeta = getProviderVisualMeta(ordPay.provider_name_snapshot);
+                        const isOnlinePending = ordPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
+                        const isCashAwaiting = ordPay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
+                        const isCash = ordPay.payment_type === PAYMENT_TYPES.CASH;
+                        const payAmt = Number(ordPay.verified_amount ?? ordPay.expected_amount ?? 0);
 
-                      <div className="flex items-center gap-2 flex-wrap ml-auto">
-                        <PaymentStatusPill status={ordPay.payment_status} />
-
-                        {isOnlinePending ? (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedPayment(ordPay)}
-                            className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                          >
-                            <ShieldCheck className="w-3.5 h-3.5" />
-                            <span>Verify Payment</span>
-                          </button>
-                        ) : isCashAwaiting ? (
-                          <button
-                            type="button"
-                            disabled={collectingPaymentId === ordPay.id}
-                            onClick={async () => {
-                              setCollectingPaymentId(ordPay.id);
-                              try {
-                                await markCashPaymentCollected({
-                                  paymentId: ordPay.id,
-                                  restaurantId: restaurantId || ordPay.restaurant_id,
-                                  collectedBy: actorName
-                                });
-                                onPaymentUpdated && onPaymentUpdated();
-                              } catch (err) {
-                                console.error(err);
-                                setSelectedPayment(ordPay);
-                              } finally {
-                                setCollectingPaymentId(null);
-                              }
-                            }}
-                            className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5" />
-                            <span>{collectingPaymentId === ordPay.id ? 'Collecting...' : 'Mark as Collected'}</span>
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedPayment(ordPay)}
-                            className={`px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                        return (
+                          <div
+                            key={ordPay.id}
+                            className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2.5 ${
                               isDark
-                                ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
-                                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                ? 'bg-[#35261E]/60 border-orange-500/30'
+                                : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0]'
                             }`}
                           >
-                            <Wallet className="w-3.5 h-3.5 text-[#EA580C]" />
-                            <span>Payment Details</span>
-                          </button>
-                        )}
-                      </div>
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-2xs">
+                                {isCash ? (
+                                  <Banknote className="w-5 h-5 text-emerald-600" />
+                                ) : ordPay.provider_logo_snapshot ? (
+                                  <img
+                                    src={resolveMediaUrl(ordPay.provider_logo_snapshot)}
+                                    alt={ordPay.provider_name_snapshot}
+                                    className="w-7 h-7 rounded-md object-contain"
+                                  />
+                                ) : provMeta.logoDataUri ? (
+                                  <img src={provMeta.logoDataUri} alt="" className="w-7 h-7 rounded-md" />
+                                ) : (
+                                  <span
+                                    className="w-7 h-7 rounded-md text-[10px] font-extrabold text-white flex items-center justify-center"
+                                    style={{ backgroundColor: provMeta.color }}
+                                  >
+                                    {provMeta.initials}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-1.5 flex-wrap">
+                                  {ordPayments.length > 1 && (
+                                    <span className="px-1.5 py-0.5 rounded bg-orange-600/15 text-[#EA580C] dark:text-orange-300 font-mono text-[10px] font-extrabold">
+                                      Payment #{payIdx + 1} · {currency}{payAmt.toFixed(2)}
+                                    </span>
+                                  )}
+                                  <span className={`text-[11px] font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                                    {isCash ? 'Cash Payment' : 'Online Payment'}
+                                  </span>
+                                </div>
+                                <div className="text-xs font-extrabold truncate" style={{ color: provMeta.color }}>
+                                  {ordPay.provider_name_snapshot}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-2 flex-wrap ml-auto">
+                              <PaymentStatusPill status={ordPay.payment_status} />
+
+                              {isOnlinePending ? (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedPayment(ordPay)}
+                                  className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                                >
+                                  <ShieldCheck className="w-3.5 h-3.5" />
+                                  <span>Verify Payment</span>
+                                </button>
+                              ) : isCashAwaiting ? (
+                                <button
+                                  type="button"
+                                  disabled={collectingPaymentId === ordPay.id}
+                                  onClick={async () => {
+                                    setCollectingPaymentId(ordPay.id);
+                                    try {
+                                      await markCashPaymentCollected({
+                                        paymentId: ordPay.id,
+                                        restaurantId: restaurantId || ordPay.restaurant_id,
+                                        collectedBy: actorName
+                                      });
+                                      onPaymentUpdated && onPaymentUpdated();
+                                    } catch (err) {
+                                      console.error(err);
+                                      setSelectedPayment(ordPay);
+                                    } finally {
+                                      setCollectingPaymentId(null);
+                                    }
+                                  }}
+                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
+                                >
+                                  <CheckCircle2 className="w-3.5 h-3.5" />
+                                  <span>{collectingPaymentId === ordPay.id ? 'Collecting...' : 'Mark as Collected'}</span>
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedPayment(ordPay)}
+                                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                                    isDark
+                                      ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                                  }`}
+                                >
+                                  <Wallet className="w-3.5 h-3.5 text-[#EA580C]" />
+                                  <span>Payment Details</span>
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   );
                 })()}
@@ -638,36 +654,45 @@ export default function RestaurantOrderManagementView({
               </div>
 
               {(() => {
-                const detailPay = orderPaymentLookup.getForOrder(selectedOrder);
-                if (!detailPay) return null;
+                const detailPays = orderPaymentLookup.getAllForOrder(selectedOrder);
+                if (!detailPays || detailPays.length === 0) return null;
                 return (
-                  <div
-                    className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
-                      isDark
-                        ? 'bg-[#35261E]/60 border-orange-500/30'
-                        : 'bg-[#FFF6E9] border-[#FFDBB0]'
-                    }`}
-                  >
-                    <div>
-                      <div className={`text-[11px] font-semibold ${subtleText}`}>
-                        Payment · {detailPay.provider_name_snapshot}
+                  <div className="space-y-2">
+                    {detailPays.map((detailPay, idx) => (
+                      <div
+                        key={detailPay.id}
+                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                          isDark
+                            ? 'bg-[#35261E]/60 border-orange-500/30'
+                            : 'bg-[#FFF6E9] border-[#FFDBB0]'
+                        }`}
+                      >
+                        <div>
+                          <div className={`text-[11px] font-semibold ${subtleText}`}>
+                            {detailPays.length > 1 ? `Payment #${idx + 1} · ` : 'Payment · '}
+                            {detailPay.provider_name_snapshot} ·{' '}
+                            <span className="font-mono font-bold text-[#EA580C]">
+                              {currency}{Number(detailPay.expected_amount || 0).toFixed(2)}
+                            </span>
+                          </div>
+                          <div className="mt-1">
+                            <PaymentStatusPill status={detailPay.payment_status} />
+                          </div>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedOrder(null);
+                            setSelectedPayment(detailPay);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-xs font-bold cursor-pointer"
+                        >
+                          {detailPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
+                            ? 'Verify Payment'
+                            : 'Payment Details'}
+                        </button>
                       </div>
-                      <div className="mt-1">
-                        <PaymentStatusPill status={detailPay.payment_status} />
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectedOrder(null);
-                        setSelectedPayment(detailPay);
-                      }}
-                      className="px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-xs font-bold cursor-pointer"
-                    >
-                      {detailPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
-                        ? 'Verify Payment'
-                        : 'Payment Details'}
-                    </button>
+                    ))}
                   </div>
                 );
               })()}

@@ -47,16 +47,20 @@ export default function CustomerPaymentModal({
   grandTotal = 0,
   settings = {},
   providers = [],
-  existingOrder = null, // non-null when resubmitting payment for a rejected order
+  existingOrder = null, // non-null for 'addon_update' or 'resubmit'
+  modalMode = 'checkout', // 'checkout' | 'addon_update' | 'resubmit'
   onCompleteCashOrder,
   onCompleteOnlinePayment
 }) {
+  const effectiveMode =
+    modalMode || (existingOrder ? 'resubmit' : 'checkout');
   const activeProviders = useMemo(
     () => (providers || []).filter((p) => p && p.is_active !== false && !p.is_archived),
     [providers]
   );
 
-  const cashEnabled = Boolean(settings?.cash_enabled) && !existingOrder;
+  // Cash is allowed on fresh checkout AND on additional item updates ('addon_update'), disabled only when resubmitting a rejected online proof
+  const cashEnabled = Boolean(settings?.cash_enabled) && effectiveMode !== 'resubmit';
   const onlineEnabled = Boolean(settings?.online_qr_enabled) && activeProviders.length > 0;
 
   const [step, setStep] = useState('select'); // 'select' | 'online_form' | 'success'
@@ -193,11 +197,15 @@ export default function CustomerPaymentModal({
     setIsSubmitting(true);
     try {
       const res = await onCompleteCashOrder({ idempotencyKey });
+      const ordNum = res?.orderNumber || existingOrder?.orderNumber || 'DGM Order';
       setSuccessResult({
-        orderNumber: res?.orderNumber || 'DGM Order',
+        orderNumber: ordNum,
         paymentLabel: 'Cash Payment',
         paymentStatus: PAYMENT_STATUS.AWAITING_COLLECTION,
-        summaryText: `Cash order ${res?.orderNumber || ''} confirmed. Please pay ${formatMoney(grandTotal, currency)} in cash at the restaurant.`
+        summaryText:
+          effectiveMode === 'addon_update'
+            ? `Added items confirmed on ${ordNum}. Please pay ${formatMoney(grandTotal, currency)} extra in cash at the restaurant.`
+            : `Cash order ${ordNum} confirmed. Please pay ${formatMoney(grandTotal, currency)} in cash at the restaurant.`
       });
       setStep('success');
     } catch (err) {
@@ -228,11 +236,15 @@ export default function CustomerPaymentModal({
         externalTransactionId: String(externalTransactionId || '').trim(),
         paymentScreenshotUrl: screenshotUrl || null
       });
+      const ordNum = res?.orderNumber || existingOrder?.orderNumber || 'DGM Order';
       setSuccessResult({
-        orderNumber: res?.orderNumber || existingOrder?.orderNumber || 'DGM Order',
+        orderNumber: ordNum,
         paymentLabel: selectedProvider?.provider_name || 'Online Payment',
         paymentStatus: PAYMENT_STATUS.PENDING_VERIFICATION,
-        summaryText: `Order ${res?.orderNumber || existingOrder?.orderNumber || ''} confirmed with ${selectedProvider?.provider_name}. Pending verification from the restaurant.`
+        summaryText:
+          effectiveMode === 'addon_update'
+            ? `Added items confirmed on ${ordNum} with ${selectedProvider?.provider_name}. Pending verification from the restaurant.`
+            : `Order ${ordNum} confirmed with ${selectedProvider?.provider_name}. Pending verification from the restaurant.`
       });
       setStep('success');
     } catch (err) {
@@ -279,15 +291,19 @@ export default function CustomerPaymentModal({
                 <h2 className="text-base sm:text-lg font-extrabold tracking-tight uppercase leading-tight">
                   {step === 'online_form'
                     ? `${selectedProvider?.provider_name || 'Online'} Payment`
-                    : existingOrder
+                    : effectiveMode === 'addon_update'
+                    ? 'Additional Payment'
+                    : effectiveMode === 'resubmit'
                     ? 'Resubmit Payment'
                     : 'Payment Method'}
                 </h2>
                 <p className="text-xs text-slate-300/80 truncate mt-0.5">
                   {step === 'online_form'
                     ? `Scan & pay then submit your ${selectedProvider?.provider_name || ''} details`
-                    : existingOrder
-                    ? `Submit updated payment proof for ${existingOrder.orderNumber}`
+                    : effectiveMode === 'addon_update'
+                    ? `Pay only for the newly added items on ${existingOrder?.orderNumber || 'your order'}`
+                    : effectiveMode === 'resubmit'
+                    ? `Submit updated payment proof for ${existingOrder?.orderNumber || ''}`
                     : 'How would you like to pay?'}
                 </p>
               </div>
@@ -439,7 +455,13 @@ export default function CustomerPaymentModal({
                     className="w-full mt-2 min-h-[48px] px-5 rounded-full bg-gradient-to-r from-[#FF7715] to-[#EC5607] hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_7px_24px_rgba(255,97,5,0.28)] cursor-pointer disabled:opacity-60"
                   >
                     <Send className="w-4 h-4" />
-                    <span>{isSubmitting ? 'Confirming Order...' : 'Confirm Cash Order'}</span>
+                    <span>
+                      {isSubmitting
+                        ? 'Confirming...'
+                        : effectiveMode === 'addon_update'
+                        ? 'Confirm Cash Payment'
+                        : 'Confirm Cash Order'}
+                    </span>
                   </button>
                 )}
 
@@ -620,7 +642,9 @@ export default function CustomerPaymentModal({
             <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-400/50 text-emerald-400 flex items-center justify-center mx-auto mb-4 shadow-[0_0_24px_rgba(16,185,129,0.28)]">
               <Check className="w-7 h-7 stroke-[2.5]" />
             </div>
-            <h2 className="text-xl font-extrabold text-white">Order Confirmed!</h2>
+            <h2 className="text-xl font-extrabold text-white">
+              {effectiveMode === 'addon_update' ? 'Order Updated!' : 'Order Confirmed!'}
+            </h2>
             <p className="text-xs sm:text-sm text-slate-300 mt-2 max-w-[290px] mx-auto leading-relaxed">
               {successResult?.summaryText}
             </p>
