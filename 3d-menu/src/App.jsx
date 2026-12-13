@@ -1203,18 +1203,25 @@ export default function App() {
       ? Boolean(activeRestaurant.features.enablePayments)
       : Boolean(activeRestaurant?.features?.enableOrderManagement);
 
+  const isPaymentSetupActiveForCheckout = (setup) => {
+    const activeProvs = (setup?.providers || []).filter(
+      (p) => p && p.is_active !== false && !p.is_archived
+    );
+    return Boolean(
+      hasSuperAdminPaymentsAccess &&
+        isDirectOrderManagementEnabled &&
+        setup?.settings?.enabled &&
+        (setup?.settings?.cash_enabled ||
+          (setup?.settings?.online_qr_enabled && activeProvs.length > 0))
+    );
+  };
+
   const activeCustomerPaymentProviders = useMemo(
     () => (customerPaymentSetup?.providers || []).filter((p) => p && p.is_active !== false && !p.is_archived),
     [customerPaymentSetup?.providers]
   );
 
-  const isCustomerPaymentCheckoutEnabled = Boolean(
-    hasSuperAdminPaymentsAccess &&
-      isDirectOrderManagementEnabled &&
-      customerPaymentSetup?.settings?.enabled &&
-      (customerPaymentSetup?.settings?.cash_enabled ||
-        (customerPaymentSetup?.settings?.online_qr_enabled && activeCustomerPaymentProviders.length > 0))
-  );
+  const isCustomerPaymentCheckoutEnabled = isPaymentSetupActiveForCheckout(customerPaymentSetup);
 
   // Direct Order Management: Placed order state + Realtime live status tracking
   const directOrderStorageKey = `dgm_direct_order_${currentRestoId}`;
@@ -2419,6 +2426,20 @@ export default function App() {
     }
   }, [currentRestoId]);
   const [isSelectedListOpen, setIsSelectedListOpen] = useState(false);
+
+  // Refresh latest restaurant payment setup whenever customer opens Your Order List
+  useEffect(() => {
+    if (!isSelectedListOpen || !currentRestoId) return;
+    let active = true;
+    fetchRestaurantPaymentSetup(currentRestoId)
+      .then((res) => {
+        if (active && res) setCustomerPaymentSetup(res);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isSelectedListOpen, currentRestoId]);
 
   // Realtime sync for customer's direct placed order status (Pending -> Preparing -> Completed)
   useEffect(() => {
@@ -3898,6 +3919,19 @@ export default function App() {
 
     setIsPlacingDirectOrder(true);
     try {
+      // Live-verify payment settings from Supabase before placing order directly (prevents race/stale cache bypass)
+      if (hasSuperAdminPaymentsAccess && isDirectOrderManagementEnabled && currentRestoId) {
+        const freshSetup = await fetchRestaurantPaymentSetup(currentRestoId);
+        if (freshSetup) {
+          setCustomerPaymentSetup(freshSetup);
+          if (isPaymentSetupActiveForCheckout(freshSetup)) {
+            setPaymentModalMode('checkout');
+            setResubmitTargetPayment(null);
+            setIsCustomerPaymentModalOpen(true);
+            return;
+          }
+        }
+      }
       await placeDirectOrderCore();
     } catch (err) {
       console.error('Failed placing direct order:', err);
@@ -4006,6 +4040,23 @@ export default function App() {
 
     setIsUpdatingDirectOrder(true);
     try {
+      if (
+        hasSuperAdminPaymentsAccess &&
+        isDirectOrderManagementEnabled &&
+        currentRestoId &&
+        additionalOrderPayableAmount > 0.01
+      ) {
+        const freshSetup = await fetchRestaurantPaymentSetup(currentRestoId);
+        if (freshSetup) {
+          setCustomerPaymentSetup(freshSetup);
+          if (isPaymentSetupActiveForCheckout(freshSetup)) {
+            setPaymentModalMode('addon_update');
+            setResubmitTargetPayment(null);
+            setIsCustomerPaymentModalOpen(true);
+            return;
+          }
+        }
+      }
       await updateDirectMenuOrderCore();
     } catch (err) {
       console.error('Failed updating direct order:', err);
