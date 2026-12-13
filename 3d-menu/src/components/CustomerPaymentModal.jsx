@@ -265,7 +265,7 @@ export default function CustomerPaymentModal({
       onClick={() => !isSubmitting && onClose && onClose()}
     >
       <div
-        className="w-full max-w-[410px] max-h-[92dvh] overflow-y-auto rounded-[24px] border border-white/20 text-white shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+        className="w-full max-w-[410px] max-h-[92dvh] overflow-y-auto no-scrollbar rounded-[24px] border border-white/20 text-white shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
         style={{
           background:
             'radial-gradient(ellipse at 0 4%, rgba(147, 62, 23, 0.16), transparent 34%), linear-gradient(135deg, #10111Bf2, #090B15f5)'

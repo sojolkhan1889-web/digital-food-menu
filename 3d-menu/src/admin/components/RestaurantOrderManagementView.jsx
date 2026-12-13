@@ -87,16 +87,20 @@ export default function RestaurantOrderManagementView({
   const [collectingPaymentId, setCollectingPaymentId] = useState(null);
   const pageSize = 6;
 
-  // Map food titles (lowercase) -> resolved image URL for crisp thumbnails on all order cards
-  const foodImageMap = useMemo(() => {
-    const map = {};
+  // Map food titles (lowercase) -> food record & resolved image URL for crisp thumbnails + legacy price lookup
+  const { foodImageMap, foodByTitleMap } = useMemo(() => {
+    const imgMap = {};
+    const byTitle = {};
     (foods || []).forEach((f) => {
       const key = String(f?.title || f?.name || '').trim().toLowerCase();
-      if (key && f?.image) {
-        map[key] = resolveMediaUrl(f.image);
+      if (key) {
+        byTitle[key] = f;
+        if (f?.image) {
+          imgMap[key] = resolveMediaUrl(f.image);
+        }
       }
     });
-    return map;
+    return { foodImageMap: imgMap, foodByTitleMap: byTitle };
   }, [foods]);
 
   const getOrderItemImage = (it) => {
@@ -108,6 +112,237 @@ export default function RestaurantOrderManagementView({
       (k) => rawName && (rawName.includes(k) || k.includes(rawName))
     );
     return matchedKey ? foodImageMap[matchedKey] : '/Food.gif';
+  };
+
+  // Normalize portion & extra add-on breakdown for both structured orders and legacy string-formatted orders
+  const getNormalizedItemBreakdown = (it) => {
+    const qty = Math.max(1, Number(it?.quantity || 1));
+    const lineTotal = Number(it?.price || 0);
+    const rawTitle = String(it?.name || it?.title || '').trim().toLowerCase();
+    const matchedFood =
+      foodByTitleMap[rawTitle] ||
+      Object.values(foodByTitleMap).find((f) => {
+        const ft = String(f?.title || f?.name || '').trim().toLowerCase();
+        return rawTitle && ft && (rawTitle.includes(ft) || ft.includes(rawTitle));
+      }) ||
+      null;
+
+    // Lookup map of addon name (lowercase) -> unit price from restaurant menu catalog (for legacy orders)
+    const catalogAddonPriceMap = {};
+    const registerAddons = (arr) => {
+      (arr || []).forEach((a) => {
+        const ak = String(a?.name || '').trim().toLowerCase();
+        if (ak && a?.price !== undefined) {
+          catalogAddonPriceMap[ak] = Number(a.price || 0);
+        }
+      });
+    };
+    if (matchedFood?.customizable) {
+      registerAddons(matchedFood.customizable.addons);
+      registerAddons(matchedFood.customizable.addonsConfig?.addons);
+      (matchedFood.customizable.portions || []).forEach((p) => {
+        registerAddons(p?.addonsConfig?.addons);
+      });
+    }
+
+    // Resolve add-ons list
+    let addons = [];
+    if (Array.isArray(it?.addonsList) && it.addonsList.length > 0) {
+      addons = it.addonsList.map((a) => {
+        const aQty = Math.max(1, Number(a?.quantity || 1)) * qty;
+        const unit = Number(a?.unitPrice ?? a?.price ?? 0);
+        const total = a?.totalPrice !== undefined ? Number(a.totalPrice) * qty : unit * aQty;
+        return {
+          name: a?.name || 'Add-on',
+          quantity: aQty,
+          totalPrice: total
+        };
+      });
+    } else if (typeof it?.addons === 'string' && it.addons.trim()) {
+      addons = it.addons
+        .split(',')
+        .map((part) => part.trim())
+        .filter(Boolean)
+        .map((part) => {
+          const m = part.match(/^(.*?)\s*\(x(\d+)\)\s*$/i);
+          const name = (m ? m[1] : part).trim();
+          const baseQty = m ? Math.max(1, Number(m[2])) : 1;
+          const aQty = baseQty * qty;
+          const unitPrice = catalogAddonPriceMap[name.toLowerCase()];
+          return {
+            name,
+            quantity: aQty,
+            totalPrice: unitPrice !== undefined ? unitPrice * aQty : null
+          };
+        });
+    }
+
+    const allAddonsPriced = addons.every((a) => a.totalPrice !== null && !Number.isNaN(a.totalPrice));
+    const addonsSum = allAddonsPriced
+      ? addons.reduce((sum, a) => sum + Number(a.totalPrice || 0), 0)
+      : 0;
+
+    // Resolve portions list
+    let portions = [];
+    if (Array.isArray(it?.portionsList) && it.portionsList.length > 0) {
+      portions = it.portionsList.map((p) => {
+        const pQty = Math.max(1, Number(p?.quantity || 1)) * qty;
+        const unit = Number(p?.unitPrice || 0);
+        const total = p?.totalPrice !== undefined ? Number(p.totalPrice) * qty : unit * pQty;
+        return {
+          name: p?.name || 'Standard Portion',
+          quantity: pQty,
+          totalPrice: total
+        };
+      });
+    } else {
+      const rawPortionStr = String(it?.portion || 'Standard Portion').trim();
+      const parts = rawPortionStr
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const parsedParts = (parts.length > 0 ? parts : ['Standard Portion']).map((part) => {
+        const m = part.match(/^(.*?)\s*\(x(\d+)\)\s*$/i);
+        const name = (m ? m[1] : part).trim() || 'Standard Portion';
+        const baseQty = m ? Math.max(1, Number(m[2])) : 1;
+        return { name, quantity: baseQty * qty };
+      });
+
+      if (parsedParts.length === 1 && (addons.length === 0 || allAddonsPriced)) {
+        portions = [{
+          ...parsedParts[0],
+          totalPrice: Math.max(0, lineTotal - addonsSum)
+        }];
+      } else {
+        const catalogPortions = matchedFood?.customizable?.portions || [];
+        portions = parsedParts.map((pp) => {
+          const matchedP = catalogPortions.find(
+            (cp) => String(cp?.name || '').trim().toLowerCase() === pp.name.toLowerCase()
+          );
+          if (matchedP) {
+            const pPrice = matchedP.price !== undefined
+              ? Number(matchedP.price)
+              : Number(matchedFood?.price || 0) + Number(matchedP.extra || 0);
+            return { ...pp, totalPrice: pPrice * pp.quantity };
+          }
+          if (parsedParts.length === 1 && matchedFood?.price !== undefined) {
+            return { ...pp, totalPrice: Number(matchedFood.price) * pp.quantity };
+          }
+          return { ...pp, totalPrice: null };
+        });
+      }
+    }
+
+    return { qty, lineTotal, portions, addons };
+  };
+
+  // Reusable Food Item sub-card (matches structured timeline design with SIZE / PORTION & EXTRA ADD-ONS)
+  const renderFoodItemSubCard = (it, idx) => {
+    const { qty, lineTotal, portions, addons } = getNormalizedItemBreakdown(it);
+    const dotRingClass = isDark ? 'ring-slate-900' : 'ring-white';
+
+    return (
+      <div
+        key={idx}
+        className={`rounded-xl border p-3.5 transition-colors ${
+          isDark
+            ? 'bg-slate-900/50 border-slate-800'
+            : 'bg-white border-slate-200/90'
+        }`}
+      >
+        <div className="flex items-start gap-3.5">
+          <img
+            src={getOrderItemImage(it)}
+            alt={it.name || it.title || 'Food item'}
+            loading="lazy"
+            onError={(e) => { e.currentTarget.src = '/Food.gif'; }}
+            className={`w-14 h-14 rounded-xl object-cover border shrink-0 shadow-2xs ${
+              isDark ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200/80'
+            }`}
+          />
+
+          <div className="flex-1 min-w-0">
+            {/* Title + Qty Badge + Item Total Price */}
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <span className={`font-extrabold text-[15px] leading-snug ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  {it.name || it.title || 'Item'}
+                </span>
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-extrabold whitespace-nowrap ${
+                    isDark
+                      ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
+                      : 'bg-[#FFF7ED] border-[#FDBA74]/80 text-[#EA580C]'
+                  }`}
+                >
+                  Qty {qty}
+                </span>
+              </div>
+              <span className={`font-mono font-extrabold text-[15px] shrink-0 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                {currency}{lineTotal.toFixed(2)}
+              </span>
+            </div>
+
+            {/* Orange Dotted Timeline Breakdown */}
+            <div className="mt-2.5 relative pl-4">
+              <span
+                aria-hidden="true"
+                className="absolute left-[4px] top-1.5 bottom-2 border-l-2 border-dotted border-orange-400/90"
+              />
+
+              {/* SIZE / PORTION */}
+              <div className={`text-[10px] font-extrabold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                SIZE / PORTION
+              </div>
+              {portions.map((p, pIdx) => (
+                <div key={pIdx} className="relative flex items-center justify-between gap-2 py-0.5">
+                  <span
+                    aria-hidden="true"
+                    className={`w-2.5 h-2.5 rounded-full bg-[#F97316] absolute -left-[16px] top-1/2 -translate-y-1/2 ring-2 ${dotRingClass}`}
+                  />
+                  <span className={`text-[13px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    {p.name}{p.quantity > 1 ? ` ×${p.quantity}` : ''}
+                  </span>
+                  {p.totalPrice !== null && (
+                    <span className={`font-mono font-bold text-[13px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                      {currency}{Number(p.totalPrice).toFixed(2)}
+                    </span>
+                  )}
+                </div>
+              ))}
+
+              {/* EXTRA ADD-ONS */}
+              {addons.length > 0 && (
+                <>
+                  <div className={`text-[10px] font-extrabold uppercase tracking-wider mt-2 mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    EXTRA ADD-ONS
+                  </div>
+                  {addons.map((addon, aIdx) => (
+                    <div key={aIdx} className="relative flex items-center justify-between gap-2 py-0.5">
+                      <span
+                        aria-hidden="true"
+                        className={`w-2.5 h-2.5 rounded-full bg-[#F97316] absolute -left-[16px] top-1/2 -translate-y-1/2 ring-2 ${dotRingClass}`}
+                      />
+                      <span className={`text-[13px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                        {addon.name}{' '}
+                        <span className={`font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                          ×{addon.quantity}
+                        </span>
+                      </span>
+                      {addon.totalPrice !== null && (
+                        <span className={`font-mono font-bold text-[13px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                          +{currency}{Number(addon.totalPrice).toFixed(2)}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    );
   };
 
   // Live counts per status tab
@@ -296,36 +531,10 @@ export default function RestaurantOrderManagementView({
                   </div>
                 </div>
 
-                {/* Items List with Food Thumbnails */}
-                <div className="space-y-2.5 text-sm sm:text-[15px] min-h-[52px]">
+                {/* Structured Food Item Sub-Cards */}
+                <div className="space-y-3 min-h-[52px]">
                   {Array.isArray(ord.items) && ord.items.length > 0 ? (
-                    ord.items.map((it, idx) => (
-                      <div key={idx} className="flex items-center justify-between gap-3">
-                        <div className="flex items-center gap-3 min-w-0">
-                          <img
-                            src={getOrderItemImage(it)}
-                            alt={it.name || it.title || 'Food item'}
-                            loading="lazy"
-                            onError={(e) => { e.currentTarget.src = '/Food.gif'; }}
-                            className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl object-cover border shrink-0 shadow-xs ${
-                              isDark ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'
-                            }`}
-                          />
-                          <div className="min-w-0 leading-snug">
-                            <span className="font-bold block truncate sm:whitespace-normal">
-                              {it.quantity || 1}x {it.name || it.title || 'Item'}
-                            </span>
-                            <span className={`text-xs sm:text-[13px] ${subtleText}`}>
-                              ({it.portion || 'Standard'})
-                              {it.addons ? ` · ${it.addons}` : ''}
-                            </span>
-                          </div>
-                        </div>
-                        <span className="font-mono font-extrabold text-sm sm:text-[15px] shrink-0">
-                          {currency}{Number(it.price || 0).toFixed(2)}
-                        </span>
-                      </div>
-                    ))
+                    ord.items.map((it, idx) => renderFoodItemSubCard(it, idx))
                   ) : (
                     <div className={`text-sm italic py-1 ${subtleText}`}>
                       QR session active — awaiting food item selection
@@ -599,36 +808,12 @@ export default function RestaurantOrderManagementView({
                 </select>
               </div>
 
-              <div className={`rounded-xl border p-3.5 space-y-2 ${isDark ? 'border-slate-800 bg-slate-900/50' : 'border-slate-200 bg-slate-50'}`}>
+              <div className="space-y-2.5">
                 <div className="text-[11px] font-bold uppercase tracking-wider text-[#EA580C]">
                   Ordered Dishes ({selectedOrder.items?.length || 0})
                 </div>
                 {Array.isArray(selectedOrder.items) && selectedOrder.items.length > 0 ? (
-                  selectedOrder.items.map((it, idx) => (
-                    <div key={idx} className="flex items-center justify-between gap-3 py-1.5 border-b last:border-b-0 border-slate-200/70 dark:border-slate-800">
-                      <div className="flex items-center gap-2.5 min-w-0">
-                        <img
-                          src={getOrderItemImage(it)}
-                          alt={it.name || it.title || 'Food item'}
-                          onError={(e) => { e.currentTarget.src = '/Food.gif'; }}
-                          className={`w-10 h-10 rounded-lg object-cover border shrink-0 ${
-                            isDark ? 'bg-slate-900 border-slate-700' : 'bg-white border-slate-200'
-                          }`}
-                        />
-                        <div className="min-w-0">
-                          <div className="font-bold">
-                            {it.quantity || 1}x {it.name || it.title || 'Item'}
-                          </div>
-                          <div className={`text-xs ${subtleText}`}>
-                            {it.portion || 'Standard'}{it.addons ? ` · ${it.addons}` : ''}
-                          </div>
-                        </div>
-                      </div>
-                      <span className="font-mono font-bold shrink-0">
-                        {currency}{Number(it.price || 0).toFixed(2)}
-                      </span>
-                    </div>
-                  ))
+                  selectedOrder.items.map((it, idx) => renderFoodItemSubCard(it, idx))
                 ) : (
                   <div className={`text-xs italic ${subtleText}`}>No food items recorded yet.</div>
                 )}

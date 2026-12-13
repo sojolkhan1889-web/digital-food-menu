@@ -3763,15 +3763,50 @@ export default function App() {
   };
 
   const buildDirectOrderItemsPayload = (list) =>
-    (list || []).map(item => ({
-      name: item.title,
-      title: item.title,
-      image: item.image || '',
-      portion: item.portion || 'Standard Portion',
-      addons: item.addons?.map(a => `${a.name} (x${a.quantity || 1})`).join(', ') || '',
-      quantity: item.quantity || 1,
-      price: (Number(item.totalPrice) || 0) * (item.quantity || 1)
-    }));
+    (list || []).map(item => {
+      const addonsList = Array.isArray(item.addons)
+        ? item.addons.map(a => {
+            const aQty = Number(a.quantity || 1);
+            const aUnit = Number(a.price || 0);
+            return {
+              name: a.name || '',
+              quantity: aQty,
+              unitPrice: aUnit,
+              totalPrice: aUnit * aQty
+            };
+          })
+        : [];
+      const addonsUnitSum = addonsList.reduce((sum, a) => sum + a.totalPrice, 0);
+      const portionsList = Array.isArray(item.portions) && item.portions.length > 0
+        ? item.portions.map(p => {
+            const pQty = Number(p.quantity || 1);
+            const pUnit = Number(p.unitPrice || 0);
+            return {
+              name: p.name || 'Standard Portion',
+              quantity: pQty,
+              unitPrice: pUnit,
+              totalPrice: Number(p.totalPrice ?? (pUnit * pQty))
+            };
+          })
+        : [{
+            name: String(item.portion || 'Standard Portion').replace(/\s*\(x\d+\)\s*$/i, '').trim() || 'Standard Portion',
+            quantity: 1,
+            unitPrice: Math.max(0, (Number(item.totalPrice) || 0) - addonsUnitSum),
+            totalPrice: Math.max(0, (Number(item.totalPrice) || 0) - addonsUnitSum)
+          }];
+
+      return {
+        name: item.title,
+        title: item.title,
+        image: item.image || '',
+        portion: item.portion || 'Standard Portion',
+        addons: item.addons?.map(a => `${a.name} (x${a.quantity || 1})`).join(', ') || '',
+        portionsList,
+        addonsList,
+        quantity: item.quantity || 1,
+        price: (Number(item.totalPrice) || 0) * (item.quantity || 1)
+      };
+    });
 
   const buildDirectOrderSignature = (itemsPayload) =>
     JSON.stringify(

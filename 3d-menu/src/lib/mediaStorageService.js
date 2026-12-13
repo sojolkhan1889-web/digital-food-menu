@@ -10,6 +10,12 @@
 // If VITE_CDN_URL is configured (e.g. 'https://cdn.myrestaurantmenu.com'), relative /uploads are prefixed with it.
 const CDN_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_CDN_URL) || '';
 
+// Only call an upload API in Vite dev (dev middleware) or when an explicit VITE_MEDIA_UPLOAD_URL is configured.
+// On static production deploys without a /api/media/upload backend, returning the Data URL directly prevents 405/522 console errors.
+const UPLOAD_API_URL =
+  (typeof import.meta !== 'undefined' && import.meta.env?.VITE_MEDIA_UPLOAD_URL) ||
+  (typeof import.meta !== 'undefined' && import.meta.env?.DEV ? '/api/media/upload' : '');
+
 /**
  * Resolves any image URL, adding CDN prefix if configured and handling placeholders.
  */
@@ -55,8 +61,17 @@ export async function uploadMediaFile(dataUrl, options = {}) {
     return { success: true, url: dataUrl, isLocalFallback: false };
   }
 
+  // If no upload backend is configured in production, safely store inline compressed Data URL without failing network calls
+  if (!UPLOAD_API_URL) {
+    return {
+      success: true,
+      url: dataUrl,
+      isLocalFallback: true
+    };
+  }
+
   try {
-    const response = await fetch('/api/media/upload', {
+    const response = await fetch(UPLOAD_API_URL, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
