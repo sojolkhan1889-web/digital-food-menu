@@ -6,6 +6,8 @@ import {
   X,
   Copy,
   Maximize2,
+  ZoomIn,
+  ZoomOut,
   Info,
   AlertCircle,
   Banknote,
@@ -97,6 +99,7 @@ export default function CustomerPaymentReviewModal({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
+  const [isZoomed, setIsZoomed] = useState(false);
 
   useEffect(() => {
     setCopiedKey('');
@@ -106,6 +109,7 @@ export default function CustomerPaymentReviewModal({
     setIsSubmitting(false);
     setErrorMsg('');
     setIsLightboxOpen(false);
+    setIsZoomed(false);
   }, [payment?.id, initialReviewMode]);
 
   if (!payment) return null;
@@ -304,10 +308,10 @@ export default function CustomerPaymentReviewModal({
                     <img
                       src={resolveMediaUrl(payment.provider_logo_snapshot)}
                       alt={payment.provider_name_snapshot}
-                      className="w-6 h-6 rounded-md object-contain bg-white border border-slate-200 p-0.5"
+                      className="w-7 h-7 rounded-md object-contain"
                     />
                   ) : provMeta.logoDataUri ? (
-                    <img src={provMeta.logoDataUri} alt="" className="w-6 h-6 rounded-md" />
+                    <img src={provMeta.logoDataUri} alt="" className="w-7 h-7 rounded-md" />
                   ) : (
                     <span
                       className="w-6 h-6 rounded-md text-[10px] font-extrabold text-white flex items-center justify-center"
@@ -587,36 +591,70 @@ export default function CustomerPaymentReviewModal({
         </div>
       </div>
 
-      {/* Full-Size Screenshot Lightbox */}
+      {/* Full-Size High-Resolution Screenshot Lightbox with Zoom */}
       {isLightboxOpen && payment.payment_screenshot_url && (
         <div
-          className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          className="fixed inset-0 z-[110] bg-black/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5"
           onClick={() => setIsLightboxOpen(false)}
         >
           <div
             onClick={(e) => e.stopPropagation()}
-            className={`w-full max-w-md rounded-2xl border p-4 shadow-2xl ${
+            className={`w-full max-w-2xl rounded-2xl border p-4 shadow-2xl flex flex-col max-h-[92dvh] ${
               isDark ? 'bg-[#111827] border-slate-700 text-white' : 'bg-white border-slate-200 text-slate-900'
             }`}
           >
-            <div className="flex items-center justify-between mb-3">
+            <div className="flex items-center justify-between gap-2 pb-3 mb-3 border-b border-slate-200 dark:border-slate-700 shrink-0">
               <div className="flex items-center gap-2">
                 <Receipt className="w-4 h-4 text-[#EA580C]" />
                 <h4 className="text-sm font-extrabold">Payment Screenshot</h4>
               </div>
-              <button
-                type="button"
-                onClick={() => setIsLightboxOpen(false)}
-                className="p-1.5 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setIsZoomed((z) => !z)}
+                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 cursor-pointer ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {isZoomed ? <ZoomOut className="w-3.5 h-3.5" /> : <ZoomIn className="w-3.5 h-3.5" />}
+                  <span>{isZoomed ? 'Reset Zoom' : 'Zoom In'}</span>
+                </button>
+                <a
+                  href={resolveMediaUrl(payment.payment_screenshot_url)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`px-2.5 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1 ${
+                    isDark
+                      ? 'border-slate-700 bg-slate-800 text-slate-200 hover:bg-slate-700'
+                      : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Original</span>
+                </a>
+                <button
+                  type="button"
+                  onClick={() => setIsLightboxOpen(false)}
+                  className="p-1.5 rounded-lg hover:bg-slate-200/50 dark:hover:bg-slate-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
             </div>
-            <img
-              src={resolveMediaUrl(payment.payment_screenshot_url)}
-              alt="Full payment receipt"
-              className="w-full max-h-[75dvh] object-contain rounded-xl bg-slate-100 dark:bg-slate-900"
-            />
+            <div className="flex-1 overflow-auto rounded-xl bg-slate-100 dark:bg-slate-900 p-2 flex items-start justify-center">
+              <img
+                src={resolveMediaUrl(payment.payment_screenshot_url)}
+                alt="Full payment receipt"
+                onClick={() => setIsZoomed((z) => !z)}
+                className={`rounded-lg transition-all cursor-zoom-in ${
+                  isZoomed
+                    ? 'w-[165%] max-w-none h-auto cursor-zoom-out'
+                    : 'w-auto max-w-full max-h-[78dvh] object-contain'
+                }`}
+              />
+            </div>
           </div>
         </div>
       )}

@@ -119,16 +119,20 @@ export default function RestaurantPaymentSetupSection({
     try {
       const rawDataUrl = await readFileAsDataUrl(file);
       let optimizedDataUrl = rawDataUrl;
-      try {
-        const compressed = await compressImage(rawDataUrl, {
-          maxWidth: 512,
-          maxHeight: 512,
-          quality: 0.92,
-          preferWebP: false
-        });
-        optimizedDataUrl = extractCompressedDataUrl(compressed, rawDataUrl);
-      } catch {
-        optimizedDataUrl = rawDataUrl;
+      // Preserve crisp original PNG edges & trim excess transparent margins
+      if (file.size > 350 * 1024) {
+        try {
+          const compressed = await compressImage(rawDataUrl, {
+            maxWidth: 512,
+            maxHeight: 512,
+            quality: 1.0,
+            autoTrimTransparency: true,
+            preferWebP: false
+          });
+          optimizedDataUrl = extractCompressedDataUrl(compressed, rawDataUrl);
+        } catch {
+          optimizedDataUrl = rawDataUrl;
+        }
       }
       const uploaded = await uploadMediaFile(optimizedDataUrl, {
         filename: `provider_logo_${Date.now()}`,
@@ -654,8 +658,8 @@ export default function RestaurantPaymentSetupSection({
                         <span>Important Note — Provider Logo Upload Guide:</span>
                       </div>
                       <ul className="list-disc pl-5 space-y-0.5 text-[11px] sm:text-xs">
-                        <li><strong>File Format:</strong> Strictly <strong>PNG (.png)</strong> with transparent or clean white background.</li>
-                        <li><strong>Recommended Logo Size:</strong> <strong>256 × 256 px</strong> or <strong>512 × 512 px</strong> (1:1 square icon, max <strong>1 MB</strong>) so it displays clearly on customer payment buttons.</li>
+                        <li><strong>File Format:</strong> Strictly <strong>PNG (.png)</strong> square app icon (no wide empty white borders).</li>
+                        <li><strong>Recommended Logo Size:</strong> <strong>256 × 256 px</strong> or <strong>512 × 512 px</strong> (1:1 full-bleed square icon, max <strong>1 MB</strong>) so it fills the customer payment button clearly without looking small or blurry.</li>
                       </ul>
                     </div>
                   </div>
@@ -817,10 +821,10 @@ export default function RestaurantPaymentSetupSection({
                                 <img
                                   src={resolveMediaUrl(prov.logo_url)}
                                   alt=""
-                                  className="w-5 h-5 rounded-xs object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                                  className="w-7 h-7 rounded-md object-contain bg-white border border-slate-200 shrink-0"
                                 />
                               ) : meta.logoDataUri ? (
-                                <img src={meta.logoDataUri} alt="" className="w-4 h-4 rounded-xs shrink-0" />
+                                <img src={meta.logoDataUri} alt="" className="w-6 h-6 rounded-md shrink-0" />
                               ) : (
                                 <span
                                   className="w-4 h-4 rounded-xs text-[9px] font-extrabold text-white inline-flex items-center justify-center shrink-0"

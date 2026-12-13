@@ -652,10 +652,10 @@ export default function RestaurantPaymentsView({
                                   <img
                                     src={resolveMediaUrl(r.provider_logo_snapshot)}
                                     alt=""
-                                    className="w-5 h-5 rounded-xs object-contain bg-white border border-slate-200 p-0.5"
+                                    className="w-7 h-7 rounded-md object-contain"
                                   />
                                 ) : provMeta.logoDataUri ? (
-                                  <img src={provMeta.logoDataUri} alt="" className="w-5 h-5 rounded-xs" />
+                                  <img src={provMeta.logoDataUri} alt="" className="w-6 h-6 rounded-md" />
                                 ) : (
                                   <span
                                     className="w-5 h-5 rounded-xs text-[9px] font-extrabold text-white inline-flex items-center justify-center"
@@ -1314,14 +1314,16 @@ function RecordManualPaymentModal({
     try {
       const raw = await readFileAsDataUrl(file);
       let optimizedDataUrl = raw;
-      try {
-        const compressed = await compressImage(raw, { maxWidth: 1080, maxHeight: 1600, quality: 0.85 });
-        optimizedDataUrl =
-          typeof compressed === 'string'
-            ? compressed || raw
-            : compressed?.dataUrl || raw;
-      } catch {
-        optimizedDataUrl = raw;
+      if (file.size > 2 * 1024 * 1024) {
+        try {
+          const compressed = await compressImage(raw, { maxWidth: 2000, maxHeight: 4000, quality: 0.96 });
+          optimizedDataUrl =
+            typeof compressed === 'string'
+              ? compressed || raw
+              : compressed?.dataUrl || raw;
+        } catch {
+          optimizedDataUrl = raw;
+        }
       }
       const res = await uploadMediaFile(optimizedDataUrl, {
         filename: `manual_pay_${Date.now()}`,

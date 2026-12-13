@@ -488,6 +488,8 @@ export default function RestaurantPanel({
     serviceChargeRate: restaurantProfile?.serviceChargeRate !== undefined ? restaurantProfile.serviceChargeRate : 2.0
   });
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState('');
+  const [isSettingsSaving, setIsSettingsSaving] = useState(false);
+  const [settingsJustSaved, setSettingsJustSaved] = useState(false);
   const [paymentSetupError, setPaymentSetupError] = useState('');
   const [isSavingPaymentSetup, setIsSavingPaymentSetup] = useState(false);
   const [paymentLastSavedAt, setPaymentLastSavedAt] = useState('');
@@ -1496,40 +1498,52 @@ export default function RestaurantPanel({
 
   const handleSaveSettings = async (e) => {
     e.preventDefault();
+    if (isSettingsSaving) return;
     setPaymentSetupError('');
+    setSettingsJustSaved(false);
+
     if (profileForm.password !== profileForm.confirmPassword) {
+      setPaymentSetupError('Passwords do not match. Please verify your new password.');
       alert('Passwords do not match. Please verify your new password.');
       return;
     }
 
-    if (hasPaymentsAccess && panelRestoId) {
-      try {
-        const saved = await saveRestaurantPaymentSetup(panelRestoId, {
-          settings: paymentSettingsDraft,
-          providers: paymentProvidersDraft,
-          archivedProviderIds: archivedPaymentProviderIds,
-          currency: profileForm.currency || currency || '৳',
-          country: restaurantProfile?.country || activeRestaurant?.country || null,
-          actor: profileForm.name || 'Restaurant Owner'
-        });
-        if (saved?.settings) setPaymentSettingsDraft(saved.settings);
-        if (saved?.providers) setPaymentProvidersDraft(saved.providers);
-        setArchivedPaymentProviderIds([]);
-      } catch (err) {
-        setPaymentSetupError(err.message || 'Could not save payment receiving settings.');
-        return;
+    setIsSettingsSaving(true);
+    try {
+      if (hasPaymentsAccess && panelRestoId) {
+        try {
+          const saved = await saveRestaurantPaymentSetup(panelRestoId, {
+            settings: paymentSettingsDraft,
+            providers: paymentProvidersDraft,
+            archivedProviderIds: archivedPaymentProviderIds,
+            currency: profileForm.currency || currency || '৳',
+            country: restaurantProfile?.country || activeRestaurant?.country || null,
+            actor: profileForm.name || 'Restaurant Owner'
+          });
+          if (saved?.settings) setPaymentSettingsDraft(saved.settings);
+          if (saved?.providers) setPaymentProvidersDraft(saved.providers);
+          setArchivedPaymentProviderIds([]);
+          setPaymentLastSavedAt(new Date().toISOString());
+        } catch (err) {
+          setPaymentSetupError(err.message || 'Could not save payment receiving settings.');
+          return;
+        }
       }
-    }
 
-    const cleanProfile = {
-      ...profileForm,
-      vatRate: Math.max(0, parseFloat(profileForm.vatRate) || 0),
-      serviceChargeRate: Math.max(0, parseFloat(profileForm.serviceChargeRate) || 0),
-      tableCount: parseInt(profileForm.tableCount, 10) || 12
-    };
-    onSaveRestaurantProfile && onSaveRestaurantProfile(cleanProfile);
-    setSettingsSuccessMessage('Restaurant settings, VAT, Service Charges & Payment methods updated successfully!');
-    setTimeout(() => setSettingsSuccessMessage(''), 4000);
+      const cleanProfile = {
+        ...profileForm,
+        vatRate: Math.max(0, parseFloat(profileForm.vatRate) || 0),
+        serviceChargeRate: Math.max(0, parseFloat(profileForm.serviceChargeRate) || 0),
+        tableCount: parseInt(profileForm.tableCount, 10) || 12
+      };
+      await Promise.resolve(onSaveRestaurantProfile && onSaveRestaurantProfile(cleanProfile));
+      setSettingsJustSaved(true);
+      setSettingsSuccessMessage('Restaurant settings, VAT, Service Charges & Payment methods updated successfully!');
+      setTimeout(() => setSettingsJustSaved(false), 3500);
+      setTimeout(() => setSettingsSuccessMessage(''), 5000);
+    } finally {
+      setIsSettingsSaving(false);
+    }
   };
 
   const handleSubmitTicket = (e) => {
@@ -4268,14 +4282,39 @@ export default function RestaurantPanel({
                   </div>
                 )}
 
+                {settingsSuccessMessage && (
+                  <div className="p-3 rounded-[5px] bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800/60 text-emerald-700 dark:text-emerald-300 text-xs sm:text-sm font-semibold flex items-center gap-2">
+                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    <span>{settingsSuccessMessage}</span>
+                  </div>
+                )}
+
                 <div className="flex justify-end">
                   <button
                     type="submit"
-                    disabled={isSavingPaymentSetup}
-                    className="px-6 py-2.5 rounded-[5px] bg-orange-600 hover:bg-orange-500 text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow disabled:opacity-60"
+                    disabled={isSavingPaymentSetup || isSettingsSaving}
+                    className={`px-6 py-2.5 rounded-[5px] text-white text-xs sm:text-sm font-bold flex items-center gap-2 cursor-pointer shadow transition-colors disabled:opacity-60 ${
+                      settingsJustSaved
+                        ? 'bg-emerald-600 hover:bg-emerald-500'
+                        : 'bg-orange-600 hover:bg-orange-500'
+                    }`}
                   >
-                    <Check className="w-4 h-4" />
-                    <span>{isSavingPaymentSetup ? 'Saving Settings...' : 'Save Restaurant Settings'}</span>
+                    {isSettingsSaving || isSavingPaymentSetup ? (
+                      <>
+                        <RefreshCw className="w-4 h-4 animate-spin" />
+                        <span>Saving Settings...</span>
+                      </>
+                    ) : settingsJustSaved ? (
+                      <>
+                        <CheckCircle2 className="w-4 h-4" />
+                        <span>Settings Saved Successfully!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Check className="w-4 h-4" />
+                        <span>Save Restaurant Settings</span>
+                      </>
+                    )}
                   </button>
                 </div>
               </form>
