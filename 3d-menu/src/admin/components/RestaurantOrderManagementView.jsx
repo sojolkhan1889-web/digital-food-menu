@@ -362,6 +362,12 @@ export default function RestaurantOrderManagementView({
                         <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-2xs">
                           {isCash ? (
                             <Banknote className="w-5 h-5 text-emerald-600" />
+                          ) : ordPay.provider_logo_snapshot ? (
+                            <img
+                              src={resolveMediaUrl(ordPay.provider_logo_snapshot)}
+                              alt={ordPay.provider_name_snapshot}
+                              className="w-7 h-7 rounded-md object-contain"
+                            />
                           ) : provMeta.logoDataUri ? (
                             <img src={provMeta.logoDataUri} alt="" className="w-7 h-7 rounded-md" />
                           ) : (

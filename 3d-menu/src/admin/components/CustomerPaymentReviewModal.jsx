@@ -300,7 +300,13 @@ export default function CustomerPaymentReviewModal({
               <div className="flex items-center justify-between gap-3 py-2.5">
                 <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>Payment Method</dt>
                 <dd className="font-bold flex items-center gap-2">
-                  {provMeta.logoDataUri ? (
+                  {payment.provider_logo_snapshot ? (
+                    <img
+                      src={resolveMediaUrl(payment.provider_logo_snapshot)}
+                      alt={payment.provider_name_snapshot}
+                      className="w-6 h-6 rounded-md object-contain bg-white border border-slate-200 p-0.5"
+                    />
+                  ) : provMeta.logoDataUri ? (
                     <img src={provMeta.logoDataUri} alt="" className="w-6 h-6 rounded-md" />
                   ) : (
                     <span

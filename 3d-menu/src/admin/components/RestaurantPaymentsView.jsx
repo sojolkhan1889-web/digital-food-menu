@@ -648,7 +648,13 @@ export default function RestaurantPaymentsView({
                             </td>
                             <td className="px-3.5 py-3 whitespace-nowrap">
                               <div className="inline-flex items-center gap-2 font-bold">
-                                {provMeta.logoDataUri ? (
+                                {r.provider_logo_snapshot ? (
+                                  <img
+                                    src={resolveMediaUrl(r.provider_logo_snapshot)}
+                                    alt=""
+                                    className="w-5 h-5 rounded-xs object-contain bg-white border border-slate-200 p-0.5"
+                                  />
+                                ) : provMeta.logoDataUri ? (
                                   <img src={provMeta.logoDataUri} alt="" className="w-5 h-5 rounded-xs" />
                                 ) : (
                                   <span
@@ -746,7 +752,13 @@ export default function RestaurantPaymentsView({
 
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
                       <div className="flex items-center gap-2 text-xs font-bold">
-                        {provMeta.logoDataUri ? (
+                        {r.provider_logo_snapshot ? (
+                          <img
+                            src={resolveMediaUrl(r.provider_logo_snapshot)}
+                            alt=""
+                            className="w-5 h-5 rounded-xs object-contain bg-white border border-slate-200 p-0.5"
+                          />
+                        ) : provMeta.logoDataUri ? (
                           <img src={provMeta.logoDataUri} alt="" className="w-5 h-5 rounded-xs" />
                         ) : (
                           <span
@@ -1301,13 +1313,17 @@ function RecordManualPaymentModal({
     setIsUploading(true);
     try {
       const raw = await readFileAsDataUrl(file);
-      let compressed = raw;
+      let optimizedDataUrl = raw;
       try {
-        compressed = await compressImage(raw, { maxWidth: 1080, maxHeight: 1600, quality: 0.85 });
+        const compressed = await compressImage(raw, { maxWidth: 1080, maxHeight: 1600, quality: 0.85 });
+        optimizedDataUrl =
+          typeof compressed === 'string'
+            ? compressed || raw
+            : compressed?.dataUrl || raw;
       } catch {
-        compressed = raw;
+        optimizedDataUrl = raw;
       }
-      const res = await uploadMediaFile(compressed, {
+      const res = await uploadMediaFile(optimizedDataUrl, {
         filename: `manual_pay_${Date.now()}`,
         folder: 'payment-evidence'
       });

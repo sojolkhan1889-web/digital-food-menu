@@ -153,17 +153,21 @@ export default function CustomerPaymentModal({
     setIsUploadingScreenshot(true);
     try {
       const rawDataUrl = await readFileAsDataUrl(file);
-      let compressed = rawDataUrl;
+      let optimizedDataUrl = rawDataUrl;
       try {
-        compressed = await compressImage(rawDataUrl, {
+        const compressed = await compressImage(rawDataUrl, {
           maxWidth: 1080,
           maxHeight: 1600,
           quality: 0.85
         });
+        optimizedDataUrl =
+          typeof compressed === 'string'
+            ? compressed || rawDataUrl
+            : compressed?.dataUrl || rawDataUrl;
       } catch {
-        compressed = rawDataUrl;
+        optimizedDataUrl = rawDataUrl;
       }
-      const uploaded = await uploadMediaFile(compressed, {
+      const uploaded = await uploadMediaFile(optimizedDataUrl, {
         filename: `pay_proof_${Date.now()}`,
         folder: 'payment-evidence'
       });
@@ -257,9 +261,19 @@ export default function CustomerPaymentModal({
           <div className="p-4 sm:p-5">
             {/* Modal Header */}
             <div className="flex items-center gap-3 pb-3.5 mb-3.5 border-b border-white/15">
-              <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
-                <Wallet className="w-5 h-5" />
-              </div>
+              {step === 'online_form' && selectedProvider?.logo_url ? (
+                <div className="w-10 h-10 rounded-xl bg-white border border-white/25 p-1 flex items-center justify-center shrink-0">
+                  <img
+                    src={resolveMediaUrl(selectedProvider.logo_url)}
+                    alt={selectedProvider.provider_name}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+              ) : (
+                <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-400/35 text-amber-400 flex items-center justify-center shrink-0">
+                  <Wallet className="w-5 h-5" />
+                </div>
+              )}
               <div className="min-w-0 flex-1">
                 <h2 className="text-base sm:text-lg font-extrabold tracking-tight uppercase leading-tight">
                   {step === 'online_form'
@@ -385,7 +399,13 @@ export default function CustomerPaymentModal({
                               className="min-h-[56px] px-3 py-2 rounded-xl bg-[#10121C] hover:bg-[#171B2A] border border-white/20 hover:border-orange-500/60 flex items-center justify-between gap-2 text-sm font-bold text-white cursor-pointer transition-all"
                             >
                               <div className="flex items-center gap-2 min-w-0">
-                                {meta.logoDataUri ? (
+                                {prov.logo_url ? (
+                                  <img
+                                    src={resolveMediaUrl(prov.logo_url)}
+                                    alt={prov.provider_name}
+                                    className="w-7 h-7 rounded-md object-contain bg-white p-0.5 shrink-0"
+                                  />
+                                ) : meta.logoDataUri ? (
                                   <img
                                     src={meta.logoDataUri}
                                     alt=""

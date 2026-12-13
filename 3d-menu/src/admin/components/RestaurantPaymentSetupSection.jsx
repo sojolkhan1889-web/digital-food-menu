@@ -13,20 +13,31 @@ import {
   Eye,
   ShieldCheck,
   ToggleLeft,
-  ToggleRight
+  ToggleRight,
+  Info,
+  Image as ImageIcon
 } from 'lucide-react';
 import { compressImage } from '../../lib/imageCompressor';
 import { resolveMediaUrl, uploadMediaFile } from '../../lib/mediaStorageService';
 import { generateId, getProviderVisualMeta } from '../../data/customerPaymentService';
 
 const MAX_QR_BYTES = 2 * 1024 * 1024; // 2 MB
+const MAX_LOGO_BYTES = 1 * 1024 * 1024; // 1 MB
 const ACCEPTED_QR_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+
+function extractCompressedDataUrl(compressed, fallback = '') {
+  if (typeof compressed === 'string') return compressed || fallback;
+  if (compressed && typeof compressed.dataUrl === 'string' && compressed.dataUrl) {
+    return compressed.dataUrl;
+  }
+  return fallback;
+}
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => resolve(String(reader.result || ''));
-    reader.onerror = () => reject(new Error('Could not read the selected QR image.'));
+    reader.onerror = () => reject(new Error('Could not read the selected image file.'));
     reader.readAsDataURL(file);
   });
 }
@@ -44,8 +55,10 @@ export default function RestaurantPaymentSetupSection({
   const [editingId, setEditingId] = useState(null);
   const [providerName, setProviderName] = useState('');
   const [merchantNumber, setMerchantNumber] = useState('');
+  const [logoUrl, setLogoUrl] = useState('');
   const [qrImageUrl, setQrImageUrl] = useState('');
   const [isActive, setIsActive] = useState(true);
+  const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isUploadingQr, setIsUploadingQr] = useState(false);
   const [formError, setFormError] = useState('');
   const [previewQr, setPreviewQr] = useState(null);
@@ -59,6 +72,7 @@ export default function RestaurantPaymentSetupSection({
     setEditingId(null);
     setProviderName('');
     setMerchantNumber('');
+    setLogoUrl('');
     setQrImageUrl('');
     setIsActive(true);
     setFormError('');
@@ -69,6 +83,7 @@ export default function RestaurantPaymentSetupSection({
     setEditingId(prov.id);
     setProviderName(prov.provider_name || '');
     setMerchantNumber(prov.merchant_number || '');
+    setLogoUrl(prov.logo_url || '');
     setQrImageUrl(prov.qr_image_url || '');
     setIsActive(prov.is_active !== false);
     setFormError('');
@@ -81,6 +96,54 @@ export default function RestaurantPaymentSetupSection({
     setFormError('');
   };
 
+  const handleLogoFileChange = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setFormError('');
+
+    const isPng = file.type === 'image/png' || String(file.name || '').toLowerCase().endsWith('.png');
+    if (!isPng) {
+      setFormError('Provider logo must be a PNG file (.png).');
+      e.target.value = '';
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      setFormError('Provider logo image must be 1 MB or smaller.');
+      e.target.value = '';
+      return;
+    }
+
+    setIsUploadingLogo(true);
+    try {
+      const rawDataUrl = await readFileAsDataUrl(file);
+      let optimizedDataUrl = rawDataUrl;
+      try {
+        const compressed = await compressImage(rawDataUrl, {
+          maxWidth: 512,
+          maxHeight: 512,
+          quality: 0.92,
+          preferWebP: false
+        });
+        optimizedDataUrl = extractCompressedDataUrl(compressed, rawDataUrl);
+      } catch {
+        optimizedDataUrl = rawDataUrl;
+      }
+      const uploaded = await uploadMediaFile(optimizedDataUrl, {
+        filename: `provider_logo_${Date.now()}`,
+        folder: 'payment-logos'
+      });
+      if (!uploaded?.url) {
+        throw new Error('Could not process provider logo image.');
+      }
+      setLogoUrl(uploaded.url);
+    } catch (err) {
+      setFormError(err.message || 'Failed to upload provider logo.');
+    } finally {
+      setIsUploadingLogo(false);
+      e.target.value = '';
+    }
+  };
+
   const handleQrFileChange = async (e) => {
     const file = e.target.files?.[0];
     if (!file) return;
@@ -88,27 +151,30 @@ export default function RestaurantPaymentSetupSection({
 
     if (!ACCEPTED_QR_TYPES.includes(file.type)) {
       setFormError('Invalid file format. Please upload a PNG, JPG, or WebP QR code image.');
+      e.target.value = '';
       return;
     }
     if (file.size > MAX_QR_BYTES) {
       setFormError('QR code image must be 2 MB or smaller.');
+      e.target.value = '';
       return;
     }
 
     setIsUploadingQr(true);
     try {
       const rawDataUrl = await readFileAsDataUrl(file);
-      let optimized = rawDataUrl;
+      let optimizedDataUrl = rawDataUrl;
       try {
-        optimized = await compressImage(rawDataUrl, {
-          maxWidth: 900,
-          maxHeight: 900,
-          quality: 0.9
+        const compressed = await compressImage(rawDataUrl, {
+          maxWidth: 1000,
+          maxHeight: 1000,
+          quality: 0.92
         });
+        optimizedDataUrl = extractCompressedDataUrl(compressed, rawDataUrl);
       } catch {
-        optimized = rawDataUrl;
+        optimizedDataUrl = rawDataUrl;
       }
-      const uploaded = await uploadMediaFile(optimized, {
+      const uploaded = await uploadMediaFile(optimizedDataUrl, {
         filename: `merchant_qr_${Date.now()}`,
         folder: 'payment-qr'
       });
@@ -128,6 +194,7 @@ export default function RestaurantPaymentSetupSection({
     setFormError('');
     const cleanName = String(providerName || '').trim();
     const cleanNumber = String(merchantNumber || '').trim();
+    const cleanLogo = String(logoUrl || '').trim() || null;
     const cleanQr = String(qrImageUrl || '').trim();
 
     if (!cleanName) {
@@ -164,6 +231,7 @@ export default function RestaurantPaymentSetupSection({
           ...p,
           provider_name: cleanName,
           merchant_number: cleanNumber,
+          logo_url: cleanLogo,
           qr_image_url: cleanQr,
           is_active: isActive,
           version: Number(p.version || 1) + (numberOrQrChanged ? 1 : 0)
@@ -176,6 +244,7 @@ export default function RestaurantPaymentSetupSection({
         payment_type: 'online_qr',
         provider_name: cleanName,
         merchant_number: cleanNumber,
+        logo_url: cleanLogo,
         qr_image_url: cleanQr,
         sort_order: (providers || []).length,
         is_active: isActive,
@@ -503,7 +572,79 @@ export default function RestaurantPaymentSetupSection({
                     </div>
                   </div>
 
-                  {/* QR Code Image Upload */}
+                  {/* 1. Provider Logo Image (PNG) — Shown Above Merchant QR Code Image */}
+                  <div className="mt-4">
+                    <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      Provider Logo Image (PNG){' '}
+                      <span className="text-[11px] font-normal text-slate-500">(PNG format only · Shown on Customer Menu)</span>
+                    </label>
+
+                    <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
+                      {logoUrl ? (
+                        <div className="relative shrink-0 flex flex-col items-center">
+                          <img
+                            src={resolveMediaUrl(logoUrl)}
+                            alt="Provider Logo Preview"
+                            className="w-20 h-20 rounded-[5px] object-contain bg-white border border-slate-300 p-1.5"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setLogoUrl('')}
+                            className="mt-1 text-[11px] font-semibold text-rose-500 hover:underline flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" />
+                            <span>Remove</span>
+                          </button>
+                        </div>
+                      ) : null}
+
+                      <label
+                        className={`flex-1 w-full sm:w-auto px-4 py-4 rounded-[5px] border-2 border-dashed flex flex-col items-center justify-center text-center cursor-pointer transition-colors ${
+                          isDark
+                            ? 'border-slate-700 hover:border-orange-500 bg-[#0B0F19] text-slate-300'
+                            : 'border-slate-300 hover:border-orange-500 bg-slate-50 text-slate-700'
+                        }`}
+                      >
+                        <ImageIcon className="w-5 h-5 text-orange-600 mb-1" />
+                        <span className="text-xs font-bold">
+                          {isUploadingLogo
+                            ? 'Uploading Provider Logo...'
+                            : logoUrl
+                            ? 'Click to replace Provider PNG Logo'
+                            : 'Click to upload Provider PNG Logo'}
+                        </span>
+                        <span className="text-[11px] text-slate-500 mt-0.5">
+                          PNG file only (.png) · Crisp icon for checkout cards
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/png,.png"
+                          onChange={handleLogoFileChange}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+
+                    {/* Simple Important Note for Provider Logo */}
+                    <div
+                      className={`mt-2.5 p-3 rounded-[5px] border text-xs leading-relaxed ${
+                        isDark
+                          ? 'bg-orange-950/20 border-orange-500/30 text-orange-200'
+                          : 'bg-orange-50/70 border-orange-200 text-slate-700'
+                      }`}
+                    >
+                      <div className="font-bold text-orange-600 dark:text-orange-400 flex items-center gap-1.5 mb-1">
+                        <Info className="w-3.5 h-3.5 shrink-0" />
+                        <span>Important Note — Provider Logo Upload Guide:</span>
+                      </div>
+                      <ul className="list-disc pl-5 space-y-0.5 text-[11px] sm:text-xs">
+                        <li><strong>File Format:</strong> Strictly <strong>PNG (.png)</strong> with transparent or clean white background.</li>
+                        <li><strong>Recommended Logo Size:</strong> <strong>256 × 256 px</strong> or <strong>512 × 512 px</strong> (1:1 square icon, max <strong>1 MB</strong>) so it displays clearly on customer payment buttons.</li>
+                      </ul>
+                    </div>
+                  </div>
+
+                  {/* 2. Merchant QR Code Image Upload */}
                   <div className="mt-4">
                     <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
                       Merchant QR Code Image <span className="text-orange-600">*</span>{' '}
@@ -555,6 +696,24 @@ export default function RestaurantPaymentSetupSection({
                         />
                       </label>
                     </div>
+
+                    {/* Simple Important Note for QR Code Image */}
+                    <div
+                      className={`mt-2.5 p-3 rounded-[5px] border text-xs leading-relaxed ${
+                        isDark
+                          ? 'bg-sky-950/20 border-sky-500/30 text-sky-200'
+                          : 'bg-sky-50/70 border-sky-200 text-slate-700'
+                      }`}
+                    >
+                      <div className="font-bold text-sky-600 dark:text-sky-400 flex items-center gap-1.5 mb-1">
+                        <Info className="w-3.5 h-3.5 shrink-0" />
+                        <span>Important Note — Merchant QR Code Upload Guide:</span>
+                      </div>
+                      <ul className="list-disc pl-5 space-y-0.5 text-[11px] sm:text-xs">
+                        <li><strong>Recommended QR Size:</strong> <strong>600 × 600 px</strong> to <strong>1000 × 1000 px</strong> (1:1 square, PNG/JPG/WebP, max <strong>2 MB</strong>).</li>
+                        <li><strong>Scanning Tip:</strong> Crop tightly around the QR box keeping a clean white margin. Avoid blurry screenshots, shadows, or tilted photos so customers can scan immediately.</li>
+                      </ul>
+                    </div>
                   </div>
 
                   <div className="mt-4 flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-200 dark:border-slate-800">
@@ -584,7 +743,7 @@ export default function RestaurantPaymentSetupSection({
                       </button>
                       <button
                         type="button"
-                        disabled={isUploadingQr}
+                        disabled={isUploadingQr || isUploadingLogo}
                         onClick={handleSaveProvider}
                         className="px-4 py-2 rounded-[5px] bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
                       >
@@ -638,7 +797,13 @@ export default function RestaurantPaymentSetupSection({
 
                           <div className="min-w-0">
                             <div className="flex items-center gap-2 flex-wrap">
-                              {meta.logoDataUri ? (
+                              {prov.logo_url ? (
+                                <img
+                                  src={resolveMediaUrl(prov.logo_url)}
+                                  alt=""
+                                  className="w-5 h-5 rounded-xs object-contain bg-white border border-slate-200 p-0.5 shrink-0"
+                                />
+                              ) : meta.logoDataUri ? (
                                 <img src={meta.logoDataUri} alt="" className="w-4 h-4 rounded-xs shrink-0" />
                               ) : (
                                 <span
