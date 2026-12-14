@@ -56,6 +56,19 @@ const getStatusPillClasses = (status) => {
   }
 };
 
+const getOrderCardBorderClasses = (status) => {
+  switch (String(status || '').toLowerCase()) {
+    case 'completed':
+      return 'border-2 border-emerald-500/85 dark:border-emerald-500/75';
+    case 'preparing':
+      return 'border-2 border-[#1D63D0] order-border-blink-preparing';
+    case 'cancelled':
+      return 'border-2 border-rose-500/85 dark:border-rose-500/75';
+    default:
+      return 'border-2 border-[#E57B00] order-border-blink-pending';
+  }
+};
+
 /**
  * Fixed-height scrollable food items box with subtle bottom fade and
  * floating "N more item(s)" indicator when content overflows.
@@ -104,7 +117,7 @@ function ScrollableOrderItemsBox({ items = [], renderItem, isDark = false, onVie
         <div
           ref={scrollRef}
           onScroll={checkScroll}
-          className="h-[232px] overflow-y-auto order-items-scroll pr-1.5 space-y-2.5"
+          className="h-[260px] overflow-y-auto order-items-scroll pr-1.5 space-y-2.5"
         >
           {Array.isArray(items) && items.length > 0 ? (
             items.map((it, idx) => renderItem(it, idx))
@@ -460,6 +473,16 @@ export default function RestaurantOrderManagementView({
                   ))}
                 </>
               )}
+            </div>
+
+            {/* Individual Item Total Summary Bar */}
+            <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
+              <span className={`text-xs sm:text-[13px] font-bold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                Item Total
+              </span>
+              <span className="font-mono font-extrabold text-[15px] sm:text-base text-[#EA580C]">
+                {currency}{lineTotal.toFixed(2)}
+              </span>
             </div>
           </div>
         </div>
@@ -897,7 +920,9 @@ export default function RestaurantOrderManagementView({
     return (
       <div
         key={ord.id}
-        className={`h-full rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-xs transition-all hover:shadow-md ${cardSurface}`}
+        className={`h-full rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-xs transition-all hover:shadow-md ${
+          isDark ? 'bg-[#111827] text-slate-100' : 'bg-white text-slate-900'
+        } ${getOrderCardBorderClasses(selectVal)}`}
       >
         <div className="space-y-3">
           {/* Card Top Header */}
@@ -1421,11 +1446,13 @@ export default function RestaurantOrderManagementView({
             className={`w-full max-w-lg rounded-2xl border shadow-2xl overflow-hidden ${cardSurface}`}
           >
             <div className={`px-5 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-              <div className="flex items-center gap-2.5">
-                <Receipt className="w-5 h-5 text-[#EA580C]" />
+              <div className="flex items-center gap-3">
+                <Receipt className="w-6 h-6 text-[#EA580C] shrink-0" />
                 <div>
-                  <h3 className="font-extrabold text-base font-mono">{selectedOrder.orderNumber}</h3>
-                  <p className={`text-xs ${subtleText}`}>
+                  <h3 className="font-extrabold text-lg sm:text-[19px] font-mono leading-tight">
+                    {selectedOrder.orderNumber}
+                  </h3>
+                  <p className={`text-sm mt-0.5 ${subtleText}`}>
                     {selectedOrder.tableNumber || 'Customer QR'} · {selectedOrder.displayTime || 'Recent'}
                   </p>
                 </div>
@@ -1433,19 +1460,19 @@ export default function RestaurantOrderManagementView({
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
-                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5" />
               </button>
             </div>
 
-            <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto text-xs sm:text-sm">
+            <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto text-sm sm:text-[15px]">
               <div className="flex items-center justify-between">
-                <span className={subtleText}>Workflow Status</span>
+                <span className={`font-semibold ${subtleText}`}>Workflow Status</span>
                 <select
                   value={String(selectedOrder.orderStatus || 'pending').toLowerCase() === 'confirmed' ? 'pending' : String(selectedOrder.orderStatus || 'pending').toLowerCase()}
                   onChange={(e) => handleStatusChange(selectedOrder.id, e.target.value)}
-                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${getStatusPillClasses(selectedOrder.orderStatus)}`}
+                  className={`px-3.5 py-2 rounded-lg border text-sm font-bold cursor-pointer ${getStatusPillClasses(selectedOrder.orderStatus)}`}
                 >
                   <option value="pending" className="bg-white text-slate-900">Pending</option>
                   <option value="preparing" className="bg-white text-slate-900">Preparing</option>
@@ -1455,17 +1482,17 @@ export default function RestaurantOrderManagementView({
               </div>
 
               <div className="space-y-2.5">
-                <div className="text-[11px] font-bold uppercase tracking-wider text-[#EA580C]">
+                <div className="text-xs sm:text-[13px] font-extrabold uppercase tracking-wider text-[#EA580C]">
                   Ordered Dishes ({selectedOrder.items?.length || 0})
                 </div>
                 {Array.isArray(selectedOrder.items) && selectedOrder.items.length > 0 ? (
                   selectedOrder.items.map((it, idx) => renderFoodItemSubCard(it, idx))
                 ) : (
-                  <div className={`text-xs italic ${subtleText}`}>No food items recorded yet.</div>
+                  <div className={`text-sm italic ${subtleText}`}>No food items recorded yet.</div>
                 )}
               </div>
 
-              <div className="space-y-1.5 pt-1 text-xs sm:text-sm">
+              <div className="space-y-2 pt-1 text-sm sm:text-[15px]">
                 <div className="flex justify-between">
                   <span className={subtleText}>Subtotal</span>
                   <span className="font-mono font-semibold">{currency}{Number(selectedOrder.subtotal || 0).toFixed(2)}</span>
@@ -1478,7 +1505,7 @@ export default function RestaurantOrderManagementView({
                   <span className={subtleText}>Service Fee</span>
                   <span className="font-mono font-semibold">{currency}{Number(selectedOrder.serviceFee || 0).toFixed(2)}</span>
                 </div>
-                <div className="flex justify-between pt-2 border-t border-slate-200 dark:border-slate-800 font-extrabold text-sm sm:text-base">
+                <div className="flex justify-between pt-2.5 border-t border-slate-200 dark:border-slate-800 font-extrabold text-base sm:text-lg">
                   <span>Total Amount</span>
                   <span className="font-mono text-[#EA580C]">{currency}{Number(selectedOrder.totalAmount || 0).toFixed(2)}</span>
                 </div>
@@ -1488,27 +1515,27 @@ export default function RestaurantOrderManagementView({
                 const detailPays = orderPaymentLookup.getAllForOrder(selectedOrder);
                 if (!detailPays || detailPays.length === 0) return null;
                 return (
-                  <div className="space-y-2">
+                  <div className="space-y-2.5">
                     {detailPays.map((detailPay, idx) => (
                       <div
                         key={detailPay.id}
-                        className={`p-3 rounded-xl border flex items-center justify-between gap-2 ${
+                        className={`p-3.5 rounded-xl border flex items-center justify-between gap-2.5 ${
                           isDark
                             ? 'bg-[#35261E]/60 border-orange-500/30'
                             : 'bg-[#FFF6E9] border-[#FFDBB0]'
                         }`}
                       >
-                        <div className="flex items-center gap-2.5 min-w-0">
-                          {renderProviderLogoBox(detailPay, 'w-9 h-9', 'w-6 h-6')}
+                        <div className="flex items-center gap-3 min-w-0">
+                          {renderProviderLogoBox(detailPay, 'w-10 h-10', 'w-7 h-7')}
                           <div className="min-w-0">
-                            <div className={`text-xs font-semibold ${subtleText}`}>
+                            <div className={`text-[13px] sm:text-sm font-semibold ${subtleText}`}>
                               {detailPays.length > 1 ? `Payment #${idx + 1} · ` : 'Payment · '}
                               {detailPay.provider_name_snapshot} ·{' '}
-                              <span className="font-mono font-bold text-[#EA580C]">
+                              <span className="font-mono font-extrabold text-[#EA580C]">
                                 {currency}{Number(detailPay.verified_amount ?? detailPay.expected_amount ?? 0).toFixed(2)}
                               </span>
                             </div>
-                            <div className="mt-1">
+                            <div className="mt-1.5">
                               <PaymentStatusPill status={detailPay.payment_status} />
                             </div>
                           </div>
@@ -1519,7 +1546,7 @@ export default function RestaurantOrderManagementView({
                             setSelectedOrder(null);
                             setSelectedPayment(detailPay);
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-xs sm:text-[13px] font-bold cursor-pointer shrink-0"
+                          className="px-3.5 py-2 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-[13px] sm:text-sm font-bold cursor-pointer shrink-0"
                         >
                           {detailPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
                             ? 'Verify Payment'
@@ -1536,7 +1563,7 @@ export default function RestaurantOrderManagementView({
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
-                className={`px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer ${
+                className={`px-5 py-2 rounded-xl border text-sm font-bold cursor-pointer ${
                   isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >

@@ -1696,3 +1696,10 @@ This file records all architectural specifications, resolved issues, feature imp
   - Bumped typography, badge, price, icon, status tab, search bar, and pagination sizes across `RestaurantOrderManagementView.jsx` & `PaymentStatusPill` (`CustomerPaymentReviewModal.jsx`), and added Desktop Refresh + Filter & Sort parity.
 - **Dynamic Provider Logo Sync Across Settings, Order Management, Payments & Review Modal (`customerPaymentService.js`, `RestaurantPanel.jsx`, `RestaurantOrderManagementView.jsx`, `RestaurantPaymentsView.jsx`, `CustomerPaymentReviewModal.jsx`):**
   - Added `resolveLiveProviderLogo(payment, configuredProviders)` matching live `configuredProviders` (`provider_id` or case-insensitive `provider_name_snapshot`) before falling back to `provider_logo_snapshot`, plus best-effort `customer_payments.provider_logo_snapshot` sync inside `saveRestaurantPaymentSetup`.
+
+### Update: Individual Item Total, Status Card Borders & Modal Typography Scale-Up (Dec 15, 2026)
+- **Individual `Item Total` Bar & Status-Indicated Card Borders (`RestaurantOrderManagementView.jsx`, `3d-menu/src/index.css`):**
+  - Added an explicit **`Item Total`** summary bar at the bottom of every food item sub-card (`renderFoodItemSubCard`) shown on both Order Cards and the `Order Details` modal's `Ordered Dishes` section, and expanded `ScrollableOrderItemsBox` height (`h-[260px]`) for comfortable single-item display.
+  - Added status-based Order Card borders (`getOrderCardBorderClasses`): `Completed` -> static solid green border (`border-emerald-500/85`), `Cancelled` -> static solid red border (`border-rose-500/85`), `Preparing` -> blinking blue border (`.order-border-blink-preparing`, `#1D63D0`), and `Pending` -> blinking amber border (`.order-border-blink-pending`, `#E57B00`).
+- **Order Details & Payment Details Modal Typography Scale-Up (`RestaurantOrderManagementView.jsx`, `CustomerPaymentReviewModal.jsx`):**
+  - Scaled up red-marked text labels, numbers, status pills, copy/view buttons, and icons (+1 step) across both the `Order Details` modal and the `Payment Details` modal while preserving all color tokens and workflows.
