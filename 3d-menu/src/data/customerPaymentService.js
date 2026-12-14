@@ -140,6 +140,26 @@ export function getProviderVisualMeta(providerName = '') {
   };
 }
 
+/**
+ * Resolve the latest configured logo URL for a payment record so updated provider logos
+ * in Restaurant Settings immediately reflect across Order Management, Payments, and Modals.
+ */
+export function resolveLiveProviderLogo(payment, configuredProviders = []) {
+  if (Array.isArray(configuredProviders) && configuredProviders.length > 0) {
+    const provId = payment?.provider_id ? String(payment.provider_id) : '';
+    const snapName = String(payment?.provider_name_snapshot || '').trim().toLowerCase();
+    const liveMatch =
+      configuredProviders.find((p) => provId && p?.id && String(p.id) === provId) ||
+      configuredProviders.find(
+        (p) => snapName && String(p?.provider_name || '').trim().toLowerCase() === snapName
+      );
+    if (liveMatch && liveMatch.logo_url) {
+      return liveMatch.logo_url;
+    }
+  }
+  return payment?.provider_logo_snapshot || '';
+}
+
 export function getPaymentStatusMeta(status) {
   switch (String(status || '').toLowerCase()) {
     case PAYMENT_STATUS.VERIFIED:
@@ -372,6 +392,29 @@ export async function saveRestaurantPaymentSetup(
       throw new Error(provUpsertErr.message || 'Failed to save Online QR payment providers.');
     }
     savedProviders = provData || rowsToUpsert;
+
+    // Best-effort sync of updated provider logo snapshots onto existing customer_payments rows
+    try {
+      for (const sp of savedProviders) {
+        if (!sp?.logo_url) continue;
+        if (sp.id) {
+          await supabase
+            .from('customer_payments')
+            .update({ provider_logo_snapshot: sp.logo_url, updated_at: nowIso })
+            .eq('restaurant_id', restaurantId)
+            .eq('provider_id', sp.id);
+        }
+        if (sp.provider_name) {
+          await supabase
+            .from('customer_payments')
+            .update({ provider_logo_snapshot: sp.logo_url, updated_at: nowIso })
+            .eq('restaurant_id', restaurantId)
+            .ilike('provider_name_snapshot', String(sp.provider_name).trim());
+        }
+      }
+    } catch (syncErr) {
+      console.warn('Provider logo snapshot sync warning:', syncErr?.message || syncErr);
+    }
   }
 
   // Record audit log (non-blocking)

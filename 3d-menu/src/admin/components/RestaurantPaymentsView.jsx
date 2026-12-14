@@ -31,6 +31,7 @@ import {
   exportCustomerPaymentsCsv,
   formatMoney,
   getProviderVisualMeta,
+  resolveLiveProviderLogo,
   isSuccessfulCollectionStatus,
   recordManualStaffPayment
 } from '../../data/customerPaymentService';
@@ -648,22 +649,29 @@ export default function RestaurantPaymentsView({
                             </td>
                             <td className="px-3.5 py-3 whitespace-nowrap">
                               <div className="inline-flex items-center gap-2 font-bold">
-                                {r.provider_logo_snapshot ? (
-                                  <img
-                                    src={resolveMediaUrl(r.provider_logo_snapshot)}
-                                    alt=""
-                                    className="w-7 h-7 rounded-md object-contain"
-                                  />
-                                ) : provMeta.logoDataUri ? (
-                                  <img src={provMeta.logoDataUri} alt="" className="w-6 h-6 rounded-md" />
-                                ) : (
-                                  <span
-                                    className="w-5 h-5 rounded-xs text-[9px] font-extrabold text-white inline-flex items-center justify-center"
-                                    style={{ backgroundColor: provMeta.color }}
-                                  >
-                                    {provMeta.initials}
-                                  </span>
-                                )}
+                                {(() => {
+                                  const liveLogo = resolveLiveProviderLogo(r, configuredProviders);
+                                  if (liveLogo) {
+                                    return (
+                                      <img
+                                        src={resolveMediaUrl(liveLogo)}
+                                        alt=""
+                                        className="w-7 h-7 rounded-md object-contain"
+                                      />
+                                    );
+                                  }
+                                  if (provMeta.logoDataUri) {
+                                    return <img src={provMeta.logoDataUri} alt="" className="w-6 h-6 rounded-md" />;
+                                  }
+                                  return (
+                                    <span
+                                      className="w-5 h-5 rounded-xs text-[9px] font-extrabold text-white inline-flex items-center justify-center"
+                                      style={{ backgroundColor: provMeta.color }}
+                                    >
+                                      {provMeta.initials}
+                                    </span>
+                                  );
+                                })()}
                                 <span>{r.provider_name_snapshot}</span>
                               </div>
                             </td>
@@ -752,22 +760,29 @@ export default function RestaurantPaymentsView({
 
                     <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200/70 dark:border-slate-800">
                       <div className="flex items-center gap-2 text-xs font-bold">
-                        {r.provider_logo_snapshot ? (
-                          <img
-                            src={resolveMediaUrl(r.provider_logo_snapshot)}
-                            alt=""
-                            className="w-5 h-5 rounded-xs object-contain bg-white border border-slate-200 p-0.5"
-                          />
-                        ) : provMeta.logoDataUri ? (
-                          <img src={provMeta.logoDataUri} alt="" className="w-5 h-5 rounded-xs" />
-                        ) : (
-                          <span
-                            className="w-5 h-5 rounded-xs text-[9px] font-extrabold text-white inline-flex items-center justify-center"
-                            style={{ backgroundColor: provMeta.color }}
-                          >
-                            {provMeta.initials}
-                          </span>
-                        )}
+                        {(() => {
+                          const liveLogo = resolveLiveProviderLogo(r, configuredProviders);
+                          if (liveLogo) {
+                            return (
+                              <img
+                                src={resolveMediaUrl(liveLogo)}
+                                alt=""
+                                className="w-5 h-5 rounded-xs object-contain bg-white border border-slate-200 p-0.5"
+                              />
+                            );
+                          }
+                          if (provMeta.logoDataUri) {
+                            return <img src={provMeta.logoDataUri} alt="" className="w-5 h-5 rounded-xs" />;
+                          }
+                          return (
+                            <span
+                              className="w-5 h-5 rounded-xs text-[9px] font-extrabold text-white inline-flex items-center justify-center"
+                              style={{ backgroundColor: provMeta.color }}
+                            >
+                              {provMeta.initials}
+                            </span>
+                          );
+                        })()}
                         <span>{r.provider_name_snapshot}</span>
                       </div>
                       <strong className="font-mono text-base font-extrabold">
@@ -902,6 +917,7 @@ export default function RestaurantPaymentsView({
         currency={currency}
         restaurantId={restaurantId}
         actorName={actorName}
+        configuredProviders={configuredProviders}
         onClose={() => setActiveReviewPayment(null)}
         onSuccess={async (_updated, action) => {
           onRefresh && (await onRefresh());

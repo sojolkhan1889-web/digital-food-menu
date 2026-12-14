@@ -4775,6 +4775,7 @@ export default function RestaurantPanel({
               currency={currency}
               isDark={isDark}
               customerPayments={customerPayments}
+              configuredProviders={paymentProvidersDraft}
               hasPaymentsAccess={hasPaymentsAccess}
               restaurantId={panelRestoId}
               actorName={profileForm?.name || 'Restaurant Staff'}

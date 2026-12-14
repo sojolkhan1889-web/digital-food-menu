@@ -71,6 +71,22 @@ body {
   scrollbar-width: none;
 }
 
+/* Orange sleek scrollbar for Fixed-Height Order Card food items container */
+.order-items-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: #EA580C transparent;
+}
+.order-items-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.order-items-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+.order-items-scroll::-webkit-scrollbar-thumb {
+  background: #EA580C;
+  border-radius: 9999px;
+}
+
 /* Glass Sheet & Full-Modal (Reduced opacity for authentic, see-through glassmorphism) */
 .glass-sheet {
   background: rgba(10, 16, 30, 0.52);

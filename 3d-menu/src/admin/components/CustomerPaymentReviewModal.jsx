@@ -21,6 +21,7 @@ import {
   formatMoney,
   getPaymentStatusMeta,
   getProviderVisualMeta,
+  resolveLiveProviderLogo,
   verifyOnlinePayment,
   rejectOnlinePayment,
   markCashPaymentCollected
@@ -47,7 +48,7 @@ export function PaymentStatusPill({ status, className = '' }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold border whitespace-nowrap ${toneClasses} ${className}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs sm:text-[13px] font-bold border whitespace-nowrap ${toneClasses} ${className}`}
     >
       <span
         className={`w-1.5 h-1.5 rounded-full shrink-0 ${
@@ -87,6 +88,7 @@ export default function CustomerPaymentReviewModal({
   currency = '৳',
   restaurantId,
   actorName = 'Restaurant Staff',
+  configuredProviders = [],
   initialReviewMode = false,
   onClose,
   onSuccess,
@@ -304,22 +306,29 @@ export default function CustomerPaymentReviewModal({
               <div className="flex items-center justify-between gap-3 py-2.5">
                 <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>Payment Method</dt>
                 <dd className="font-bold flex items-center gap-2">
-                  {payment.provider_logo_snapshot ? (
-                    <img
-                      src={resolveMediaUrl(payment.provider_logo_snapshot)}
-                      alt={payment.provider_name_snapshot}
-                      className="w-7 h-7 rounded-md object-contain"
-                    />
-                  ) : provMeta.logoDataUri ? (
-                    <img src={provMeta.logoDataUri} alt="" className="w-7 h-7 rounded-md" />
-                  ) : (
-                    <span
-                      className="w-6 h-6 rounded-md text-[10px] font-extrabold text-white flex items-center justify-center"
-                      style={{ backgroundColor: provMeta.color }}
-                    >
-                      {provMeta.initials}
-                    </span>
-                  )}
+                  {(() => {
+                    const liveLogo = resolveLiveProviderLogo(payment, configuredProviders);
+                    if (liveLogo) {
+                      return (
+                        <img
+                          src={resolveMediaUrl(liveLogo)}
+                          alt={payment.provider_name_snapshot}
+                          className="w-7 h-7 rounded-md object-contain"
+                        />
+                      );
+                    }
+                    if (provMeta.logoDataUri) {
+                      return <img src={provMeta.logoDataUri} alt="" className="w-7 h-7 rounded-md" />;
+                    }
+                    return (
+                      <span
+                        className="w-6 h-6 rounded-md text-[10px] font-extrabold text-white flex items-center justify-center"
+                        style={{ backgroundColor: provMeta.color }}
+                      >
+                        {provMeta.initials}
+                      </span>
+                    );
+                  })()}
                   <span>{payment.provider_name_snapshot}</span>
                 </dd>
               </div>

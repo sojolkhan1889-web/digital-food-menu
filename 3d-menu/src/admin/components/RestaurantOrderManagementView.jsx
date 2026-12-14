@@ -19,7 +19,8 @@ import {
   RefreshCw,
   SlidersHorizontal,
   ArrowRight,
-  Check
+  Check,
+  Maximize2
 } from 'lucide-react';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
 import {
@@ -27,6 +28,7 @@ import {
   PAYMENT_TYPES,
   buildOrderPaymentLookup,
   getProviderVisualMeta,
+  resolveLiveProviderLogo,
   markCashPaymentCollected
 } from '../../data/customerPaymentService';
 import CustomerPaymentReviewModal, { PaymentStatusPill } from './CustomerPaymentReviewModal';
@@ -54,12 +56,104 @@ const getStatusPillClasses = (status) => {
   }
 };
 
+/**
+ * Fixed-height scrollable food items box with subtle bottom fade and
+ * floating "N more item(s)" indicator when content overflows.
+ */
+function ScrollableOrderItemsBox({ items = [], renderItem, isDark = false, onViewAll }) {
+  const scrollRef = useRef(null);
+  const [hasMoreBelow, setHasMoreBelow] = useState(false);
+
+  const checkScroll = () => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const canScroll = el.scrollHeight > el.clientHeight + 8;
+    const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 10;
+    setHasMoreBelow(canScroll && !atBottom);
+  };
+
+  useEffect(() => {
+    const id = setTimeout(checkScroll, 30);
+    return () => clearTimeout(id);
+  }, [items?.length]);
+
+  const subtleText = isDark ? 'text-slate-400' : 'text-slate-500';
+  const moreCount = Math.max(1, (items?.length || 1) - 1);
+
+  return (
+    <div className="space-y-2">
+      {/* Sub-header row: Order items (N) + View all */}
+      <div className="flex items-center justify-between gap-2 pt-0.5">
+        <span className={`text-sm sm:text-[15px] font-extrabold ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+          Order items ({items?.length || 0})
+        </span>
+        {Array.isArray(items) && items.length > 0 && (
+          <button
+            type="button"
+            onClick={onViewAll}
+            className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-bold text-[#EA580C] hover:text-[#C2410C] cursor-pointer transition-colors"
+          >
+            <Maximize2 className="w-3.5 h-3.5" />
+            <span>View all</span>
+          </button>
+        )}
+      </div>
+
+      {/* Fixed-height Scrollable Container */}
+      <div className="relative">
+        <div
+          ref={scrollRef}
+          onScroll={checkScroll}
+          className="h-[232px] overflow-y-auto order-items-scroll pr-1.5 space-y-2.5"
+        >
+          {Array.isArray(items) && items.length > 0 ? (
+            items.map((it, idx) => renderItem(it, idx))
+          ) : (
+            <div className={`text-sm italic py-4 ${subtleText}`}>
+              QR session active — awaiting food item selection
+            </div>
+          )}
+        </div>
+
+        {/* Bottom fade & Floating "more item" indicator */}
+        {hasMoreBelow && (
+          <div
+            className={`pointer-events-none absolute inset-x-0 bottom-0 h-14 flex items-end justify-center pb-1.5 bg-gradient-to-t ${
+              isDark
+                ? 'from-[#111827] via-[#111827]/80 to-transparent'
+                : 'from-white via-white/85 to-transparent'
+            }`}
+          >
+            <button
+              type="button"
+              onClick={() => {
+                scrollRef.current?.scrollBy({ top: 140, behavior: 'smooth' });
+              }}
+              className={`pointer-events-auto inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs font-extrabold shadow-sm cursor-pointer transition-transform hover:scale-[1.02] ${
+                isDark
+                  ? 'bg-slate-800 border-slate-700 text-orange-300 hover:bg-slate-700'
+                  : 'bg-white border-slate-200 text-[#EA580C] hover:bg-orange-50'
+              }`}
+            >
+              <ChevronDown className="w-3.5 h-3.5" />
+              <span>
+                {moreCount} more item{moreCount > 1 ? 's' : ''}
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
 export default function RestaurantOrderManagementView({
   orders = [],
   foods = [],
   currency = '৳',
   isDark = false,
   customerPayments = [],
+  configuredProviders = [],
   hasPaymentsAccess = false,
   restaurantId = '',
   actorName = 'Restaurant Staff',
@@ -88,6 +182,7 @@ export default function RestaurantOrderManagementView({
   const [searchQuery, setSearchQuery] = useState('');
   const [page, setPage] = useState(1);
   const [selectedOrder, setSelectedOrder] = useState(null);
+  const [selectedOrderPayments, setSelectedOrderPayments] = useState(null);
   const [selectedPayment, setSelectedPayment] = useState(null);
   const [collectingPaymentId, setCollectingPaymentId] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -263,7 +358,7 @@ export default function RestaurantOrderManagementView({
     return { qty, lineTotal, portions, addons };
   };
 
-  // Reusable Food Item sub-card (matches structured timeline design with SIZE / PORTION & EXTRA ADD-ONS)
+  // Reusable Food Item sub-card (matches structured timeline design with SIZE / PORTION & EXTRA ADD-ONS + bumped readable typography)
   const renderFoodItemSubCard = (it, idx) => {
     const { qty, lineTotal, portions, addons } = getNormalizedItemBreakdown(it);
     const dotRingClass = isDark ? 'ring-slate-900' : 'ring-white';
@@ -292,11 +387,11 @@ export default function RestaurantOrderManagementView({
             {/* Title + Qty Badge + Item Total Price */}
             <div className="flex items-start justify-between gap-2">
               <div className="flex flex-wrap items-center gap-2 min-w-0">
-                <span className={`font-extrabold text-[15px] leading-snug ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                <span className={`font-extrabold text-[15px] sm:text-base leading-snug ${isDark ? 'text-white' : 'text-slate-900'}`}>
                   {it.name || it.title || 'Item'}
                 </span>
                 <span
-                  className={`inline-flex items-center px-2 py-0.5 rounded-md border text-[11px] font-extrabold whitespace-nowrap ${
+                  className={`inline-flex items-center px-2.5 py-0.5 rounded-md border text-xs sm:text-[13px] font-extrabold whitespace-nowrap ${
                     isDark
                       ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
                       : 'bg-[#FFF7ED] border-[#FDBA74]/80 text-[#EA580C]'
@@ -305,7 +400,7 @@ export default function RestaurantOrderManagementView({
                   Qty {qty}
                 </span>
               </div>
-              <span className={`font-mono font-extrabold text-[15px] shrink-0 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+              <span className={`font-mono font-extrabold text-base sm:text-[17px] shrink-0 ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 {currency}{lineTotal.toFixed(2)}
               </span>
             </div>
@@ -318,7 +413,7 @@ export default function RestaurantOrderManagementView({
               />
 
               {/* SIZE / PORTION */}
-              <div className={`text-[10px] font-extrabold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <div className={`text-[11px] sm:text-xs font-extrabold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                 SIZE / PORTION
               </div>
               {portions.map((p, pIdx) => (
@@ -327,11 +422,11 @@ export default function RestaurantOrderManagementView({
                     aria-hidden="true"
                     className={`w-2.5 h-2.5 rounded-full bg-[#F97316] absolute -left-[16px] top-1/2 -translate-y-1/2 ring-2 ${dotRingClass}`}
                   />
-                  <span className={`text-[13px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                  <span className={`text-sm sm:text-[15px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                     {p.name}{p.quantity > 1 ? ` ×${p.quantity}` : ''}
                   </span>
                   {p.totalPrice !== null && (
-                    <span className={`font-mono font-bold text-[13px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    <span className={`font-mono font-bold text-sm sm:text-[15px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                       {currency}{Number(p.totalPrice).toFixed(2)}
                     </span>
                   )}
@@ -341,7 +436,7 @@ export default function RestaurantOrderManagementView({
               {/* EXTRA ADD-ONS */}
               {addons.length > 0 && (
                 <>
-                  <div className={`text-[10px] font-extrabold uppercase tracking-wider mt-2 mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  <div className={`text-[11px] sm:text-xs font-extrabold uppercase tracking-wider mt-2 mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                     EXTRA ADD-ONS
                   </div>
                   {addons.map((addon, aIdx) => (
@@ -350,14 +445,14 @@ export default function RestaurantOrderManagementView({
                         aria-hidden="true"
                         className={`w-2.5 h-2.5 rounded-full bg-[#F97316] absolute -left-[16px] top-1/2 -translate-y-1/2 ring-2 ${dotRingClass}`}
                       />
-                      <span className={`text-[13px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                      <span className={`text-sm sm:text-[15px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         {addon.name}{' '}
                         <span className={`font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                           ×{addon.quantity}
                         </span>
                       </span>
                       {addon.totalPrice !== null && (
-                        <span className={`font-mono font-bold text-[13px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                        <span className={`font-mono font-bold text-sm sm:text-[15px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                           +{currency}{Number(addon.totalPrice).toFixed(2)}
                         </span>
                       )}
@@ -472,6 +567,428 @@ export default function RestaurantOrderManagementView({
 
   const subtleText = isDark ? 'text-slate-400' : 'text-slate-500';
 
+  const renderFilterPanel = () => {
+    if (!isFilterOpen) return null;
+    return (
+      <div className={`rounded-2xl border p-4 shadow-xs space-y-3 ${cardSurface}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-xs sm:text-sm font-extrabold uppercase tracking-wider text-[#EA580C]">
+            Filter &amp; Sort Orders
+          </span>
+          {activeFilterCount > 0 && (
+            <button
+              type="button"
+              onClick={() => {
+                setPaymentFilter('all');
+                setSortBy('newest');
+                setPage(1);
+              }}
+              className="text-xs sm:text-sm font-bold text-[#EA580C] hover:underline cursor-pointer"
+            >
+              Reset all
+            </button>
+          )}
+        </div>
+
+        <div className="space-y-1.5">
+          <div className={`text-xs font-bold uppercase tracking-wider ${subtleText}`}>
+            Payment Status
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { key: 'all', label: 'All' },
+              { key: 'pending_verification', label: 'Pending Verify' },
+              { key: 'awaiting_collection', label: 'Awaiting Cash' },
+              { key: 'verified', label: 'Verified / Collected' },
+              { key: 'unpaid', label: 'No Payment Yet' }
+            ].map((opt) => {
+              const active = paymentFilter === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => {
+                    setPaymentFilter(opt.key);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold border cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                      : isDark
+                      ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div className="space-y-1.5">
+          <div className={`text-xs font-bold uppercase tracking-wider ${subtleText}`}>
+            Sort By
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {[
+              { key: 'newest', label: 'Newest First' },
+              { key: 'oldest', label: 'Oldest First' },
+              { key: 'highest', label: 'Highest Amount' },
+              { key: 'lowest', label: 'Lowest Amount' }
+            ].map((opt) => {
+              const active = sortBy === opt.key;
+              return (
+                <button
+                  key={opt.key}
+                  type="button"
+                  onClick={() => {
+                    setSortBy(opt.key);
+                    setPage(1);
+                  }}
+                  className={`px-3 py-1.5 rounded-lg text-xs sm:text-[13px] font-bold border cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#EA580C] border-[#EA580C] text-white'
+                      : isDark
+                      ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
+                      : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  const renderProviderLogoBox = (ordPay, boxSizeClass = 'w-9 h-9', imgSizeClass = 'w-6 h-6') => {
+    const provMeta = getProviderVisualMeta(ordPay?.provider_name_snapshot);
+    const isCash = ordPay?.payment_type === PAYMENT_TYPES.CASH;
+    const liveLogo = resolveLiveProviderLogo(ordPay, configuredProviders);
+
+    return (
+      <div
+        className={`${boxSizeClass} rounded-xl bg-white dark:bg-slate-900 border border-slate-200/80 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-2xs`}
+      >
+        {isCash ? (
+          <Banknote className="w-4 h-4 text-emerald-600" />
+        ) : liveLogo ? (
+          <img
+            src={resolveMediaUrl(liveLogo)}
+            alt={ordPay.provider_name_snapshot || 'Provider'}
+            className={`${imgSizeClass} rounded-md object-contain`}
+          />
+        ) : provMeta.logoDataUri ? (
+          <img src={provMeta.logoDataUri} alt="" className={`${imgSizeClass} rounded-md`} />
+        ) : (
+          <span
+            className={`${imgSizeClass} rounded-md text-[10px] font-extrabold text-white flex items-center justify-center`}
+            style={{ backgroundColor: provMeta.color }}
+          >
+            {provMeta.initials}
+          </span>
+        )}
+      </div>
+    );
+  };
+
+  // Fixed-height compact payment strip supporting 0, 1, or 2+ payments on equal-height order cards
+  const renderCompactPaymentStrip = (ord, ordPayments) => {
+    if (!ordPayments || ordPayments.length === 0) {
+      return (
+        <div
+          className={`w-full min-h-[62px] px-3.5 py-2.5 rounded-xl border flex items-center gap-2.5 ${
+            isDark
+              ? 'bg-slate-900/60 border-slate-800 text-slate-400'
+              : 'bg-slate-50/90 border-slate-200/80 text-slate-500'
+          }`}
+        >
+          <Wallet className="w-[18px] h-[18px] shrink-0 opacity-70" />
+          <span className="text-[13px] sm:text-sm font-semibold">No payment details</span>
+        </div>
+      );
+    }
+
+    if (ordPayments.length === 1) {
+      const ordPay = ordPayments[0];
+      const provMeta = getProviderVisualMeta(ordPay.provider_name_snapshot);
+      const isOnlinePending = ordPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
+      const isCashAwaiting = ordPay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
+      const isCash = ordPay.payment_type === PAYMENT_TYPES.CASH;
+      const payAmt = Number(ordPay.verified_amount ?? ordPay.expected_amount ?? 0);
+
+      return (
+        <div
+          className={`w-full min-h-[62px] px-3 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+            isDark
+              ? 'bg-[#35261E]/60 border-orange-500/30'
+              : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0]'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            {renderProviderLogoBox(ordPay, 'w-9 h-9', 'w-6 h-6')}
+            <div className="min-w-0">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <span className={`text-[13px] font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                  {isCash ? 'Cash Payment' : 'Online Payment'}
+                </span>
+                <span className="font-mono font-extrabold text-[13px] text-[#EA580C]">
+                  · {currency}{payAmt.toFixed(2)}
+                </span>
+              </div>
+              <div className="text-[13px] sm:text-sm font-extrabold truncate" style={{ color: provMeta.color }}>
+                {ordPay.provider_name_snapshot}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap ml-auto">
+            <PaymentStatusPill status={ordPay.payment_status} />
+
+            {isOnlinePending ? (
+              <button
+                type="button"
+                onClick={() => setSelectedPayment(ordPay)}
+                className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-[13px] sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+              >
+                <ShieldCheck className="w-4 h-4" />
+                <span>Verify</span>
+              </button>
+            ) : isCashAwaiting ? (
+              <button
+                type="button"
+                disabled={collectingPaymentId === ordPay.id}
+                onClick={async () => {
+                  setCollectingPaymentId(ordPay.id);
+                  try {
+                    await markCashPaymentCollected({
+                      paymentId: ordPay.id,
+                      restaurantId: restaurantId || ordPay.restaurant_id,
+                      collectedBy: actorName
+                    });
+                    onPaymentUpdated && onPaymentUpdated();
+                  } catch (err) {
+                    console.error(err);
+                    setSelectedPayment(ordPay);
+                  } finally {
+                    setCollectingPaymentId(null);
+                  }
+                }}
+                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[13px] sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
+              >
+                <CheckCircle2 className="w-4 h-4" />
+                <span>{collectingPaymentId === ordPay.id ? '...' : 'Collect'}</span>
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setSelectedPayment(ordPay)}
+                className={`px-3 py-1.5 rounded-lg border text-[13px] sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                    : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                <Wallet className="w-4 h-4 text-[#EA580C]" />
+                <span>Payment Details</span>
+                <ChevronRight className="w-3.5 h-3.5 opacity-70" />
+              </button>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // 2+ Payments Compact Summary Strip (matches Reference Image 1)
+    const anyOnlinePending = ordPayments.some(
+      (p) => p.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
+    );
+    const anyCashAwaiting = ordPayments.some(
+      (p) => p.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION
+    );
+    const anyRejected = ordPayments.some((p) => p.payment_status === PAYMENT_STATUS.REJECTED);
+    const allSettled = ordPayments.every(
+      (p) =>
+        p.payment_status === PAYMENT_STATUS.VERIFIED ||
+        p.payment_status === PAYMENT_STATUS.COLLECTED
+    );
+    const providerSummaryNames = ordPayments
+      .map((p) => p.provider_name_snapshot)
+      .filter(Boolean)
+      .join(' + ');
+
+    return (
+      <div
+        className={`w-full min-h-[62px] px-3 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+          isDark
+            ? 'bg-[#35261E]/60 border-orange-500/30'
+            : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0]'
+        }`}
+      >
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="flex items-center gap-1 shrink-0">
+            {ordPayments.slice(0, 3).map((p) => (
+              <React.Fragment key={p.id}>
+                {renderProviderLogoBox(p, 'w-8 h-8', 'w-5 h-5')}
+              </React.Fragment>
+            ))}
+          </div>
+          <div className="min-w-0">
+            <div className={`text-[13px] sm:text-sm font-extrabold leading-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
+              {ordPayments.length} payments
+            </div>
+            <div className={`text-xs sm:text-[13px] font-semibold truncate max-w-[140px] sm:max-w-[175px] ${subtleText}`}>
+              {providerSummaryNames}
+            </div>
+          </div>
+        </div>
+
+        <div className="flex items-center gap-2 flex-wrap ml-auto">
+          {anyOnlinePending ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs sm:text-[13px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+              Pending Verify
+            </span>
+          ) : anyCashAwaiting ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs sm:text-[13px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+              Awaiting Cash
+            </span>
+          ) : allSettled ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs sm:text-[13px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300">
+              <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+              <span>Verified</span>
+            </span>
+          ) : anyRejected ? (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs sm:text-[13px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300">
+              Needs Action
+            </span>
+          ) : (
+            <PaymentStatusPill status={ordPayments[0].payment_status} />
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSelectedOrderPayments({ order: ord, payments: ordPayments })}
+            className={`px-3 py-1.5 rounded-lg border text-[13px] sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+              anyOnlinePending
+                ? 'bg-gradient-to-r from-[#FF7400] to-[#EE5200] border-transparent text-white shadow-xs'
+                : isDark
+                ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <Wallet className={`w-4 h-4 ${anyOnlinePending ? 'text-white' : 'text-[#EA580C]'}`} />
+            <span>Payment Details</span>
+            <ChevronRight className="w-3.5 h-3.5 opacity-80" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  // Equal Fixed-Height Order Card shared cleanly across Desktop, Tablet, and Mobile
+  const renderOrderCard = (ord) => {
+    const st = String(ord.orderStatus || 'pending').toLowerCase();
+    const selectVal = st === 'confirmed' ? 'pending' : st;
+    const ordPayments = orderPaymentLookup.getAllForOrder(ord) || [];
+
+    return (
+      <div
+        key={ord.id}
+        className={`h-full rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-xs transition-all hover:shadow-md ${cardSurface}`}
+      >
+        <div className="space-y-3">
+          {/* Card Top Header */}
+          <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="font-mono font-extrabold text-[#EA580C] text-base sm:text-[17px] tracking-tight">
+                {ord.orderNumber}
+              </span>
+              <span className="text-slate-300 dark:text-slate-700">|</span>
+              <span className={`inline-flex items-center gap-1.5 text-[13px] sm:text-sm font-medium ${subtleText}`}>
+                <User className="w-4 h-4 shrink-0" />
+                <span>{ord.tableNumber || 'Customer QR'}</span>
+              </span>
+              <span className={`inline-flex items-center gap-1.5 text-[13px] sm:text-sm font-medium ${subtleText}`}>
+                <Clock className="w-4 h-4 shrink-0" />
+                <span>{ord.displayTime || 'Recent'}</span>
+              </span>
+            </div>
+
+            {/* Status Pill Dropdown */}
+            <div className="relative inline-block shrink-0">
+              <select
+                value={selectVal}
+                onChange={(e) => handleStatusChange(ord.id, e.target.value)}
+                className={`appearance-none pl-3.5 pr-7 py-1.5 rounded-lg border text-xs sm:text-[13px] font-bold focus:outline-none cursor-pointer transition-colors ${getStatusPillClasses(selectVal)}`}
+              >
+                <option value="pending" className="bg-white text-slate-900">Pending</option>
+                <option value="preparing" className="bg-white text-slate-900">Preparing</option>
+                <option value="completed" className="bg-white text-slate-900">Completed</option>
+                <option value="cancelled" className="bg-white text-slate-900">Cancelled</option>
+              </select>
+              <ChevronDown className="w-3.5 h-3.5 text-white absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
+            </div>
+          </div>
+
+          {/* Scrollable Fixed-Height Food List */}
+          <ScrollableOrderItemsBox
+            items={ord.items}
+            renderItem={renderFoodItemSubCard}
+            isDark={isDark}
+            onViewAll={() => setSelectedOrder(ord)}
+          />
+        </div>
+
+        {/* Fixed Bottom Anchored Section: Total Amount + Payment Strip + Footer */}
+        <div className="space-y-3 pt-1">
+          <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
+            <span className="text-sm sm:text-[15px] font-extrabold">Total Amount</span>
+            <span className="text-[#EA580C] font-mono font-extrabold text-base sm:text-[17px]">
+              {currency}{Number(ord.totalAmount || 0).toFixed(2)}
+            </span>
+          </div>
+
+          {renderCompactPaymentStrip(ord, ordPayments)}
+
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+            <button
+              type="button"
+              onClick={() => setSelectedOrder(ord)}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-[13px] sm:text-sm font-bold transition-colors cursor-pointer ${
+                isDark
+                  ? 'border-slate-700 bg-slate-800/70 text-slate-200 hover:bg-slate-800'
+                  : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <Eye className="w-4 h-4" />
+              <span>View Details</span>
+            </button>
+
+            {selectVal === 'completed' ? (
+              <span className="inline-flex items-center gap-1.5 text-[13px] sm:text-sm font-semibold text-emerald-600 dark:text-emerald-400">
+                <CheckCircle2 className="w-[18px] h-[18px]" />
+                <span>Order completed &amp; fulfilled</span>
+              </span>
+            ) : selectVal === 'cancelled' ? (
+              <span className="inline-flex items-center gap-1.5 text-[13px] sm:text-sm font-semibold text-rose-500">
+                <XCircle className="w-[18px] h-[18px]" />
+                <span>Order cancelled</span>
+              </span>
+            ) : (
+              <span className={`inline-flex items-center gap-1.5 text-[13px] sm:text-sm italic ${subtleText}`}>
+                <Info className="w-[18px] h-[18px]" />
+                <span>Update status to continue workflow</span>
+              </span>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4">
       {/* ===================================================================== */}
@@ -554,99 +1071,7 @@ export default function RestaurantOrderManagementView({
         </div>
 
         {/* Collapsible Filter & Sort Panel */}
-        {isFilterOpen && (
-          <div className={`rounded-2xl border p-3.5 shadow-xs space-y-3 ${cardSurface}`}>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-extrabold uppercase tracking-wider text-[#EA580C]">
-                Filter &amp; Sort Orders
-              </span>
-              {activeFilterCount > 0 && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setPaymentFilter('all');
-                    setSortBy('newest');
-                    setPage(1);
-                  }}
-                  className="text-xs font-bold text-[#EA580C] hover:underline cursor-pointer"
-                >
-                  Reset all
-                </button>
-              )}
-            </div>
-
-            <div className="space-y-1.5">
-              <div className={`text-[11px] font-bold uppercase tracking-wider ${subtleText}`}>
-                Payment Status
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { key: 'all', label: 'All' },
-                  { key: 'pending_verification', label: 'Pending Verify' },
-                  { key: 'awaiting_collection', label: 'Awaiting Cash' },
-                  { key: 'verified', label: 'Verified / Collected' },
-                  { key: 'unpaid', label: 'No Payment Yet' }
-                ].map((opt) => {
-                  const active = paymentFilter === opt.key;
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => {
-                        setPaymentFilter(opt.key);
-                        setPage(1);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-[#EA580C] border-[#EA580C] text-white'
-                          : isDark
-                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="space-y-1.5">
-              <div className={`text-[11px] font-bold uppercase tracking-wider ${subtleText}`}>
-                Sort By
-              </div>
-              <div className="flex flex-wrap gap-1.5">
-                {[
-                  { key: 'newest', label: 'Newest First' },
-                  { key: 'oldest', label: 'Oldest First' },
-                  { key: 'highest', label: 'Highest Amount' },
-                  { key: 'lowest', label: 'Lowest Amount' }
-                ].map((opt) => {
-                  const active = sortBy === opt.key;
-                  return (
-                    <button
-                      key={opt.key}
-                      type="button"
-                      onClick={() => {
-                        setSortBy(opt.key);
-                        setPage(1);
-                      }}
-                      className={`px-2.5 py-1 rounded-lg text-xs font-bold border cursor-pointer transition-colors ${
-                        active
-                          ? 'bg-[#EA580C] border-[#EA580C] text-white'
-                          : isDark
-                          ? 'bg-slate-900 border-slate-700 text-slate-300 hover:bg-slate-800'
-                          : 'bg-slate-50 border-slate-200 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          </div>
-        )}
+        {renderFilterPanel()}
 
         {/* 5 Order Status Tabs: Mobile 5-Tile Count Grid */}
         <div className="grid grid-cols-5 gap-1.5 md:hidden">
@@ -718,340 +1143,18 @@ export default function RestaurantOrderManagementView({
           })}
         </div>
 
-        {/* Single-Column Mobile / Two-Column Tablet Order Cards Grid */}
+        {/* Single-Column Mobile / Two-Column Tablet Equal-Height Order Cards Grid */}
         {paginatedOrders.length === 0 ? (
           <div className={`rounded-2xl border p-10 text-center shadow-xs ${cardSurface}`}>
             <ShoppingBag className={`w-10 h-10 mx-auto mb-3 opacity-40 ${subtleText}`} />
             <p className="font-extrabold text-base">No orders match the selected filter.</p>
-            <p className={`text-xs mt-1.5 ${subtleText}`}>
+            <p className={`text-xs sm:text-sm mt-1.5 ${subtleText}`}>
               New customer table orders will appear here automatically in real time.
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 md:gap-4 items-start">
-            {paginatedOrders.map((ord) => {
-              const st = String(ord.orderStatus || 'pending').toLowerCase();
-              const selectVal = st === 'confirmed' ? 'pending' : st;
-              const ordPayments = orderPaymentLookup.getAllForOrder(ord) || [];
-
-              return (
-                <div
-                  key={ord.id}
-                  className={`rounded-2xl border p-3.5 shadow-xs space-y-3 ${cardSurface}`}
-                >
-                  {/* App Card Header: Order ID + Stacked Table/Time Meta + Status Pill */}
-                  <div className="flex items-start justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
-                    <div className="flex items-start gap-2.5 min-w-0">
-                      <span className="font-mono font-extrabold text-[#EA580C] text-[15px] tracking-tight shrink-0 pt-0.5">
-                        {ord.orderNumber}
-                      </span>
-                      <div className={`text-xs font-medium leading-tight space-y-0.5 min-w-0 ${subtleText}`}>
-                        <div className="flex items-center gap-1 truncate">
-                          <User className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{ord.tableNumber || 'Customer QR'}</span>
-                        </div>
-                        <div className="flex items-center gap-1 truncate">
-                          <Clock className="w-3.5 h-3.5 shrink-0" />
-                          <span className="truncate">{ord.displayTime || 'Recent'}</span>
-                        </div>
-                      </div>
-                    </div>
-
-                    <div className="relative inline-block shrink-0">
-                      <select
-                        value={selectVal}
-                        onChange={(e) => handleStatusChange(ord.id, e.target.value)}
-                        className={`appearance-none pl-3 pr-7 py-1.5 rounded-lg border text-xs font-bold focus:outline-none cursor-pointer transition-colors ${getStatusPillClasses(selectVal)}`}
-                      >
-                        <option value="pending" className="bg-white text-slate-900">Pending</option>
-                        <option value="preparing" className="bg-white text-slate-900">Preparing</option>
-                        <option value="completed" className="bg-white text-slate-900">Completed</option>
-                        <option value="cancelled" className="bg-white text-slate-900">Cancelled</option>
-                      </select>
-                      <ChevronDown className="w-3.5 h-3.5 text-white absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
-                  </div>
-
-                  {/* App Card Food Items List with Divider & Timeline */}
-                  <div className="divide-y divide-slate-100 dark:divide-slate-800/80">
-                    {Array.isArray(ord.items) && ord.items.length > 0 ? (
-                      ord.items.map((it, idx) => {
-                        const { qty, lineTotal, portions, addons } = getNormalizedItemBreakdown(it);
-                        const dotRingClass = isDark ? 'ring-[#111827]' : 'ring-white';
-
-                        return (
-                          <div key={idx} className="py-2.5 first:pt-0 last:pb-0 flex items-start gap-3">
-                            <img
-                              src={getOrderItemImage(it)}
-                              alt={it.name || it.title || 'Food item'}
-                              loading="lazy"
-                              onError={(e) => { e.currentTarget.src = '/Food.gif'; }}
-                              className={`w-12 h-12 rounded-xl object-cover border shrink-0 shadow-2xs ${
-                                isDark ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200/80'
-                              }`}
-                            />
-
-                            <div className="flex-1 min-w-0">
-                              {/* Food Title + Qty Badge + Item Total */}
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="flex flex-wrap items-center gap-1.5 min-w-0">
-                                  <span className={`font-extrabold text-[14px] leading-snug ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                                    {it.name || it.title || 'Item'}
-                                  </span>
-                                  <span
-                                    className={`inline-flex items-center px-1.5 py-0.5 rounded-md border text-[10.5px] font-extrabold whitespace-nowrap ${
-                                      isDark
-                                        ? 'bg-orange-500/15 border-orange-500/40 text-orange-300'
-                                        : 'bg-[#FFF7ED] border-[#FDBA74]/80 text-[#EA580C]'
-                                    }`}
-                                  >
-                                    Qty {qty}
-                                  </span>
-                                </div>
-                                <span className={`font-mono font-extrabold text-[14px] shrink-0 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                                  {currency}{lineTotal.toFixed(2)}
-                                </span>
-                              </div>
-
-                              {/* Orange Dotted Timeline */}
-                              <div className="mt-2 relative pl-4">
-                                <span
-                                  aria-hidden="true"
-                                  className="absolute left-[4px] top-1.5 bottom-1.5 border-l-2 border-dotted border-orange-400/90"
-                                />
-
-                                <div className={`text-[9.5px] font-extrabold uppercase tracking-wider mb-0.5 ${subtleText}`}>
-                                  SIZE / PORTION
-                                </div>
-                                {portions.map((p, pIdx) => (
-                                  <div key={pIdx} className="relative flex items-center justify-between gap-2 py-0.5">
-                                    <span
-                                      aria-hidden="true"
-                                      className={`w-2.5 h-2.5 rounded-full bg-[#F97316] absolute -left-[16px] top-1/2 -translate-y-1/2 ring-2 ${dotRingClass}`}
-                                    />
-                                    <span className={`text-[12.5px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                                      {p.name}{p.quantity > 1 ? ` ×${p.quantity}` : ''}
-                                    </span>
-                                    {p.totalPrice !== null && (
-                                      <span className={`font-mono font-bold text-[12.5px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                                        {currency}{Number(p.totalPrice).toFixed(2)}
-                                      </span>
-                                    )}
-                                  </div>
-                                ))}
-
-                                {addons.length > 0 && (
-                                  <>
-                                    <div className={`text-[9.5px] font-extrabold uppercase tracking-wider mt-1.5 mb-0.5 ${subtleText}`}>
-                                      EXTRA ADD-ONS
-                                    </div>
-                                    {addons.map((addon, aIdx) => (
-                                      <div key={aIdx} className="relative flex items-center justify-between gap-2 py-0.5">
-                                        <span
-                                          aria-hidden="true"
-                                          className={`w-2.5 h-2.5 rounded-full bg-[#F97316] absolute -left-[16px] top-1/2 -translate-y-1/2 ring-2 ${dotRingClass}`}
-                                        />
-                                        <span className={`text-[12.5px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                                          {addon.name}{' '}
-                                          <span className={`font-mono ${subtleText}`}>×{addon.quantity}</span>
-                                        </span>
-                                        {addon.totalPrice !== null && (
-                                          <span className={`font-mono font-bold text-[12.5px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
-                                            +{currency}{Number(addon.totalPrice).toFixed(2)}
-                                          </span>
-                                        )}
-                                      </div>
-                                    ))}
-                                  </>
-                                )}
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      })
-                    ) : (
-                      <div className={`text-xs italic py-1 ${subtleText}`}>
-                        QR session active — awaiting food item selection
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Total Amount Row */}
-                  <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
-                    <span className="text-sm font-extrabold">Total Amount:</span>
-                    <span className="text-[#EA580C] font-mono font-extrabold text-[15px]">
-                      {currency}{Number(ord.totalAmount || 0).toFixed(2)}
-                    </span>
-                  </div>
-
-                  {/* Compact Warm-Tinted Payment Strips */}
-                  {ordPayments.length > 0 && (
-                    <div className="space-y-1.5">
-                      {ordPayments.map((ordPay, payIdx) => {
-                        const provMeta = getProviderVisualMeta(ordPay.provider_name_snapshot);
-                        const isOnlinePending = ordPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
-                        const isCashAwaiting = ordPay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
-                        const isCash = ordPay.payment_type === PAYMENT_TYPES.CASH;
-                        const payAmt = Number(ordPay.verified_amount ?? ordPay.expected_amount ?? 0);
-                        const isVerifiedOrCollected =
-                          ordPay.payment_status === PAYMENT_STATUS.VERIFIED ||
-                          ordPay.payment_status === PAYMENT_STATUS.COLLECTED;
-                        const isRejected = ordPay.payment_status === PAYMENT_STATUS.REJECTED;
-
-                        return (
-                          <div
-                            key={ordPay.id}
-                            className={`px-2.5 py-2 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
-                              isDark
-                                ? 'bg-[#35261E]/60 border-orange-500/30'
-                                : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <div className="w-6 h-6 rounded-md bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0">
-                                {isCash ? (
-                                  <Banknote className="w-3.5 h-3.5 text-emerald-600" />
-                                ) : ordPay.provider_logo_snapshot ? (
-                                  <img
-                                    src={resolveMediaUrl(ordPay.provider_logo_snapshot)}
-                                    alt={ordPay.provider_name_snapshot}
-                                    className="w-4 h-4 rounded object-contain"
-                                  />
-                                ) : provMeta.logoDataUri ? (
-                                  <img src={provMeta.logoDataUri} alt="" className="w-4 h-4 rounded" />
-                                ) : (
-                                  <span
-                                    className="w-4 h-4 rounded text-[8px] font-extrabold text-white flex items-center justify-center"
-                                    style={{ backgroundColor: provMeta.color }}
-                                  >
-                                    {provMeta.initials}
-                                  </span>
-                                )}
-                              </div>
-
-                              <span className="text-xs font-extrabold truncate max-w-[90px]" style={{ color: provMeta.color }}>
-                                {ordPay.provider_name_snapshot}
-                              </span>
-
-                              <span className="font-mono font-extrabold text-xs text-[#EA580C]">
-                                {currency}{payAmt.toFixed(2)}
-                              </span>
-                            </div>
-
-                            <div className="flex items-center gap-1.5 ml-auto">
-                              <span
-                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-bold ${
-                                  isVerifiedOrCollected
-                                    ? 'bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300'
-                                    : isRejected
-                                    ? 'bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300'
-                                    : 'bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
-                                }`}
-                              >
-                                {isVerifiedOrCollected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                                <span>
-                                  {ordPay.payment_status === PAYMENT_STATUS.VERIFIED
-                                    ? 'Verified'
-                                    : ordPay.payment_status === PAYMENT_STATUS.COLLECTED
-                                    ? 'Collected'
-                                    : ordPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
-                                    ? 'Pending'
-                                    : ordPay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION
-                                    ? 'Awaiting'
-                                    : 'Rejected'}
-                                </span>
-                              </span>
-
-                              {isOnlinePending ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedPayment(ordPay)}
-                                  className="px-2.5 py-1 rounded-lg bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer shadow-2xs"
-                                >
-                                  <span>Verify</span>
-                                  <ArrowRight className="w-3 h-3" />
-                                </button>
-                              ) : isCashAwaiting ? (
-                                <button
-                                  type="button"
-                                  disabled={collectingPaymentId === ordPay.id}
-                                  onClick={async () => {
-                                    setCollectingPaymentId(ordPay.id);
-                                    try {
-                                      await markCashPaymentCollected({
-                                        paymentId: ordPay.id,
-                                        restaurantId: restaurantId || ordPay.restaurant_id,
-                                        collectedBy: actorName
-                                      });
-                                      onPaymentUpdated && onPaymentUpdated();
-                                    } catch (err) {
-                                      console.error(err);
-                                      setSelectedPayment(ordPay);
-                                    } finally {
-                                      setCollectingPaymentId(null);
-                                    }
-                                  }}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-extrabold inline-flex items-center gap-1 cursor-pointer disabled:opacity-60 shadow-2xs"
-                                >
-                                  <span>{collectingPaymentId === ordPay.id ? '...' : 'Collect'}</span>
-                                  <ArrowRight className="w-3 h-3" />
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedPayment(ordPay)}
-                                  className={`px-2 py-1 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 cursor-pointer ${
-                                    isDark
-                                      ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
-                                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                                  }`}
-                                >
-                                  <span>Payment Details</span>
-                                  <ArrowRight className="w-3 h-3" />
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* App Card Footer */}
-                  <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedOrder(ord)}
-                      className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                        isDark
-                          ? 'border-slate-700 bg-slate-800/70 text-slate-200 hover:bg-slate-800'
-                          : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                      }`}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      <span>View Details</span>
-                    </button>
-
-                    {selectVal === 'completed' ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400">
-                        <CheckCircle2 className="w-4 h-4" />
-                        <span>Fulfilled</span>
-                      </span>
-                    ) : selectVal === 'cancelled' ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-500">
-                        <XCircle className="w-4 h-4" />
-                        <span>Cancelled</span>
-                      </span>
-                    ) : (
-                      <span className={`inline-flex items-center gap-1 text-xs italic ${subtleText}`}>
-                        <Info className="w-3.5 h-3.5" />
-                        <span>Update status</span>
-                      </span>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 md:gap-4 items-stretch">
+            {paginatedOrders.map((ord) => renderOrderCard(ord))}
           </div>
         )}
 
@@ -1066,7 +1169,7 @@ export default function RestaurantOrderManagementView({
                 isDark ? 'border-slate-700 bg-[#111827] hover:bg-slate-800' : 'border-slate-200 bg-white hover:bg-slate-50'
               }`}
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-[18px] h-[18px]" />
             </button>
 
             {Array.from({ length: totalPages }).map((_, idx) => {
@@ -1077,7 +1180,7 @@ export default function RestaurantOrderManagementView({
                   key={pNum}
                   type="button"
                   onClick={() => setPage(pNum)}
-                  className={`w-9 h-9 rounded-xl text-xs font-extrabold cursor-pointer transition-colors ${
+                  className={`w-9 h-9 rounded-xl text-sm font-extrabold cursor-pointer transition-colors ${
                     active
                       ? 'bg-[#EA580C] text-white shadow-xs'
                       : isDark
@@ -1098,11 +1201,11 @@ export default function RestaurantOrderManagementView({
                 isDark ? 'border-slate-700 bg-[#111827] hover:bg-slate-800' : 'border-slate-200 bg-white hover:bg-slate-50'
               }`}
             >
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-[18px] h-[18px]" />
             </button>
           </div>
 
-          <div className={`text-center text-[11px] font-medium ${subtleText}`}>
+          <div className={`text-center text-xs sm:text-sm font-medium ${subtleText}`}>
             Showing{' '}
             <strong>
               {filteredOrders.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredOrders.length)}
@@ -1113,357 +1216,198 @@ export default function RestaurantOrderManagementView({
       </div>
 
       {/* ===================================================================== */}
-      {/* DESKTOP LAYOUT (>= 1280px) - PRESERVED INTACT                         */}
+      {/* DESKTOP LAYOUT (>= 1280px) - FIXED-HEIGHT CARDS + BUMPED TYPOGRAPHY   */}
       {/* ===================================================================== */}
       <div className="hidden xl:block space-y-4">
-      {/* Header Banner */}
-      <div className="flex items-center gap-3.5">
-        <div className="w-11 h-11 rounded-2xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 flex items-center justify-center text-orange-600 shrink-0 shadow-xs">
-          <ShoppingBag className="w-5 h-5" />
-        </div>
-        <div>
-          <h2 className="text-lg sm:text-xl font-extrabold tracking-tight leading-tight">
-            Order Management
-          </h2>
-          <p className={`text-xs sm:text-sm ${subtleText}`}>
-            Track, fulfill, and monitor customer table orders
-          </p>
-        </div>
-      </div>
+        {/* Header Banner */}
+        <div className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3.5">
+            <div className="w-11 h-11 rounded-2xl bg-orange-50 dark:bg-orange-950/40 border border-orange-200/80 dark:border-orange-800/60 flex items-center justify-center text-orange-600 shrink-0 shadow-xs">
+              <ShoppingBag className="w-[22px] h-[22px]" />
+            </div>
+            <div>
+              <h2 className="text-xl font-extrabold tracking-tight leading-tight">
+                Order Management
+              </h2>
+              <p className={`text-sm sm:text-[15px] mt-0.5 ${subtleText}`}>
+                Track, fulfill, and monitor customer table orders
+              </p>
+            </div>
+          </div>
 
-      {/* Status Tabs & Search Bar */}
-      <div className={`rounded-2xl border p-3 sm:p-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${cardSurface}`}>
-        <div className="flex flex-wrap items-center gap-1.5">
-          {STATUS_TABS.map((tab) => {
-            const isActive = statusFilter === tab.key;
-            const count = statusCounts[tab.key] ?? 0;
-            return (
-              <button
-                key={tab.key}
-                type="button"
-                onClick={() => {
-                  hasUserSelectedTabRef.current = true;
-                  setStatusFilter(tab.key);
+          <button
+            type="button"
+            onClick={handleRefresh}
+            disabled={isRefreshing}
+            title="Refresh orders"
+            aria-label="Refresh orders"
+            className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 cursor-pointer transition-colors shadow-xs ${
+              isDark
+                ? 'bg-[#111827] border-slate-800 text-slate-200 hover:bg-slate-800'
+                : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
+            }`}
+          >
+            <RefreshCw className={`w-[18px] h-[18px] ${isRefreshing ? 'animate-spin text-[#EA580C]' : ''}`} />
+          </button>
+        </div>
+
+        {/* Status Tabs & Search + Filter Bar */}
+        <div className={`rounded-2xl border p-3.5 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-3 ${cardSurface}`}>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {STATUS_TABS.map((tab) => {
+              const isActive = statusFilter === tab.key;
+              const count = statusCounts[tab.key] ?? 0;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => {
+                    hasUserSelectedTabRef.current = true;
+                    setStatusFilter(tab.key);
+                    setPage(1);
+                  }}
+                  className={`px-4 py-2 rounded-xl text-sm sm:text-[15px] font-bold transition-all cursor-pointer ${
+                    isActive
+                      ? 'bg-[#EA580C] text-white shadow-xs'
+                      : isDark
+                      ? 'text-slate-300 hover:bg-slate-800'
+                      : 'text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  {tab.label} ({count})
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="flex items-center gap-2 w-full lg:w-auto shrink-0">
+            <div className="relative w-full lg:w-72">
+              <Search className={`w-[18px] h-[18px] absolute left-3.5 top-1/2 -translate-y-1/2 ${subtleText}`} />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => {
+                  setSearchQuery(e.target.value);
                   setPage(1);
                 }}
-                className={`px-3.5 py-1.5 rounded-xl text-xs sm:text-[13px] font-bold transition-all cursor-pointer ${
-                  isActive
-                    ? 'bg-[#EA580C] text-white shadow-xs'
-                    : isDark
-                    ? 'text-slate-300 hover:bg-slate-800'
-                    : 'text-slate-700 hover:bg-slate-100'
+                placeholder="Search order ID, table, item name..."
+                className={`w-full pl-10 pr-8 py-2.5 rounded-xl border text-sm sm:text-[15px] outline-none focus:ring-2 focus:ring-orange-500/30 ${
+                  isDark
+                    ? 'bg-slate-900 border-slate-700 text-slate-100 placeholder:text-slate-500'
+                    : 'bg-slate-50/70 border-slate-200 text-slate-900 placeholder:text-slate-400'
                 }`}
-              >
-                {tab.label} ({count})
-              </button>
-            );
-          })}
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setPage(1);
+                  }}
+                  aria-label="Clear search"
+                  className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md cursor-pointer ${subtleText} hover:text-slate-900 dark:hover:text-white`}
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsFilterOpen((v) => !v)}
+              aria-label="Filter and sort orders"
+              title="Filter & sort orders"
+              className={`w-10 h-10 rounded-xl border flex items-center justify-center shrink-0 relative cursor-pointer transition-colors ${
+                isFilterOpen || activeFilterCount > 0
+                  ? 'bg-[#FFF7ED] dark:bg-orange-950/50 border-[#FDBA74] dark:border-orange-700 text-[#EA580C]'
+                  : isDark
+                  ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                  : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100'
+              }`}
+            >
+              <SlidersHorizontal className="w-[18px] h-[18px]" />
+              {activeFilterCount > 0 && (
+                <span className="absolute -top-1 -right-1 w-4 h-4 rounded-full bg-[#EA580C] text-white text-[10px] font-extrabold flex items-center justify-center">
+                  {activeFilterCount}
+                </span>
+              )}
+            </button>
+          </div>
         </div>
 
-        <div className="relative w-full lg:w-72 shrink-0">
-          <Search className={`w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 ${subtleText}`} />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setPage(1);
-            }}
-            placeholder="Search order ID, table, item name..."
-            className={`w-full pl-9 pr-3 py-2 rounded-xl border text-xs sm:text-sm outline-none focus:ring-2 focus:ring-orange-500/30 ${
-              isDark
-                ? 'bg-slate-900 border-slate-700 text-slate-100 placeholder:text-slate-500'
-                : 'bg-slate-50/70 border-slate-200 text-slate-900 placeholder:text-slate-400'
-            }`}
-          />
+        {/* Collapsible Filter & Sort Panel */}
+        {renderFilterPanel()}
+
+        {/* 2-Column Equal-Height Order Cards Grid */}
+        {paginatedOrders.length === 0 ? (
+          <div className={`rounded-2xl border p-12 text-center shadow-xs ${cardSurface}`}>
+            <ShoppingBag className={`w-11 h-11 mx-auto mb-3 opacity-40 ${subtleText}`} />
+            <p className="font-extrabold text-base sm:text-lg">No orders match the selected filter.</p>
+            <p className={`text-sm sm:text-[15px] mt-1.5 ${subtleText}`}>
+              New customer table orders will appear here automatically in real time.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+            {paginatedOrders.map((ord) => renderOrderCard(ord))}
+          </div>
+        )}
+
+        {/* Pagination Footer */}
+        <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-sm sm:text-[15px] ${subtleText}`}>
+          <div>
+            Showing{' '}
+            <strong>
+              {filteredOrders.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredOrders.length)}
+            </strong>{' '}
+            of <strong>{filteredOrders.length}</strong> orders
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              disabled={currentPage <= 1}
+              onClick={() => setPage((p) => Math.max(1, p - 1))}
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center disabled:opacity-40 cursor-pointer ${
+                isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-200 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <ChevronLeft className="w-[18px] h-[18px]" />
+            </button>
+
+            {Array.from({ length: totalPages }).map((_, idx) => {
+              const pNum = idx + 1;
+              const active = pNum === currentPage;
+              return (
+                <button
+                  key={pNum}
+                  type="button"
+                  onClick={() => setPage(pNum)}
+                  className={`w-9 h-9 rounded-xl text-sm font-extrabold cursor-pointer transition-colors ${
+                    active
+                      ? 'bg-[#EA580C] text-white shadow-xs'
+                      : isDark
+                      ? 'border border-slate-700 text-slate-300 hover:bg-slate-800'
+                      : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  {pNum}
+                </button>
+              );
+            })}
+
+            <button
+              type="button"
+              disabled={currentPage >= totalPages}
+              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+              className={`w-9 h-9 rounded-xl border flex items-center justify-center disabled:opacity-40 cursor-pointer ${
+                isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-200 bg-white hover:bg-slate-50'
+              }`}
+            >
+              <ChevronRight className="w-[18px] h-[18px]" />
+            </button>
+          </div>
         </div>
-      </div>
-
-      {/* 2-Column Order Cards Grid */}
-      {paginatedOrders.length === 0 ? (
-        <div className={`rounded-2xl border p-12 text-center shadow-xs ${cardSurface}`}>
-          <ShoppingBag className={`w-11 h-11 mx-auto mb-3 opacity-40 ${subtleText}`} />
-          <p className="font-extrabold text-base sm:text-lg">No orders match the selected filter.</p>
-          <p className={`text-sm sm:text-[15px] mt-1.5 ${subtleText}`}>
-            New customer table orders will appear here automatically in real time.
-          </p>
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-          {paginatedOrders.map((ord) => {
-            const st = String(ord.orderStatus || 'pending').toLowerCase();
-            const selectVal = st === 'confirmed' ? 'pending' : st;
-
-            return (
-              <div
-                key={ord.id}
-                className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between gap-3 shadow-xs transition-all hover:shadow-md ${cardSurface}`}
-              >
-                {/* Card Top Header */}
-                <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-100 dark:border-slate-800/80">
-                  <div className="flex flex-wrap items-center gap-2 min-w-0">
-                    <span className="font-mono font-extrabold text-[#EA580C] text-base tracking-tight">
-                      {ord.orderNumber}
-                    </span>
-                    <span className="text-slate-300 dark:text-slate-700">|</span>
-                    <span className={`inline-flex items-center gap-1.5 text-sm font-medium ${subtleText}`}>
-                      <User className="w-4 h-4" />
-                      <span>{ord.tableNumber || 'Customer QR'}</span>
-                    </span>
-                    <span className={`inline-flex items-center gap-1.5 text-sm font-medium ${subtleText}`}>
-                      <Clock className="w-4 h-4" />
-                      <span>{ord.displayTime || 'Recent'}</span>
-                    </span>
-                  </div>
-
-                  {/* Status Pill Dropdown */}
-                  <div className="relative inline-block shrink-0">
-                    <select
-                      value={selectVal}
-                      onChange={(e) => handleStatusChange(ord.id, e.target.value)}
-                      className={`appearance-none pl-3.5 pr-7 py-1.5 rounded-lg border text-xs font-bold focus:outline-none cursor-pointer transition-colors ${getStatusPillClasses(selectVal)}`}
-                    >
-                      <option value="pending" className="bg-white text-slate-900">Pending</option>
-                      <option value="preparing" className="bg-white text-slate-900">Preparing</option>
-                      <option value="completed" className="bg-white text-slate-900">Completed</option>
-                      <option value="cancelled" className="bg-white text-slate-900">Cancelled</option>
-                    </select>
-                    <ChevronDown className="w-3.5 h-3.5 text-white absolute right-2 top-1/2 -translate-y-1/2 pointer-events-none" />
-                  </div>
-                </div>
-
-                {/* Structured Food Item Sub-Cards */}
-                <div className="space-y-3 min-h-[52px]">
-                  {Array.isArray(ord.items) && ord.items.length > 0 ? (
-                    ord.items.map((it, idx) => renderFoodItemSubCard(it, idx))
-                  ) : (
-                    <div className={`text-sm italic py-1 ${subtleText}`}>
-                      QR session active — awaiting food item selection
-                    </div>
-                  )}
-                </div>
-
-                {/* Total Amount */}
-                <div className="flex items-center justify-between pt-2.5 border-t border-slate-100 dark:border-slate-800/80">
-                  <span className="text-xs sm:text-sm font-extrabold">Total Amount:</span>
-                  <span className="text-[#EA580C] font-mono font-extrabold text-base">
-                    {currency}{Number(ord.totalAmount || 0).toFixed(2)}
-                  </span>
-                </div>
-
-                {/* Warm-Tinted Customer Payment Information Strips (1st Payment, 2nd Payment, etc.) */}
-                {(() => {
-                  const ordPayments = orderPaymentLookup.getAllForOrder(ord);
-                  if (!ordPayments || ordPayments.length === 0) return null;
-
-                  return (
-                    <div className="space-y-2">
-                      {ordPayments.map((ordPay, payIdx) => {
-                        const provMeta = getProviderVisualMeta(ordPay.provider_name_snapshot);
-                        const isOnlinePending = ordPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
-                        const isCashAwaiting = ordPay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
-                        const isCash = ordPay.payment_type === PAYMENT_TYPES.CASH;
-                        const payAmt = Number(ordPay.verified_amount ?? ordPay.expected_amount ?? 0);
-
-                        return (
-                          <div
-                            key={ordPay.id}
-                            className={`p-3 rounded-xl border flex flex-wrap items-center justify-between gap-2.5 ${
-                              isDark
-                                ? 'bg-[#35261E]/60 border-orange-500/30'
-                                : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0]'
-                            }`}
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <div className="w-10 h-10 rounded-xl bg-white dark:bg-slate-900 border border-slate-200/70 dark:border-slate-700 flex items-center justify-center shrink-0 shadow-2xs">
-                                {isCash ? (
-                                  <Banknote className="w-5 h-5 text-emerald-600" />
-                                ) : ordPay.provider_logo_snapshot ? (
-                                  <img
-                                    src={resolveMediaUrl(ordPay.provider_logo_snapshot)}
-                                    alt={ordPay.provider_name_snapshot}
-                                    className="w-7 h-7 rounded-md object-contain"
-                                  />
-                                ) : provMeta.logoDataUri ? (
-                                  <img src={provMeta.logoDataUri} alt="" className="w-7 h-7 rounded-md" />
-                                ) : (
-                                  <span
-                                    className="w-7 h-7 rounded-md text-[10px] font-extrabold text-white flex items-center justify-center"
-                                    style={{ backgroundColor: provMeta.color }}
-                                  >
-                                    {provMeta.initials}
-                                  </span>
-                                )}
-                              </div>
-                              <div className="min-w-0">
-                                <div className="flex items-center gap-1.5 flex-wrap">
-                                  {ordPayments.length > 1 && (
-                                    <span className="px-1.5 py-0.5 rounded bg-orange-600/15 text-[#EA580C] dark:text-orange-300 font-mono text-[10px] font-extrabold">
-                                      Payment #{payIdx + 1} · {currency}{payAmt.toFixed(2)}
-                                    </span>
-                                  )}
-                                  <span className={`text-[11px] font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                                    {isCash ? 'Cash Payment' : 'Online Payment'}
-                                  </span>
-                                </div>
-                                <div className="text-xs font-extrabold truncate" style={{ color: provMeta.color }}>
-                                  {ordPay.provider_name_snapshot}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div className="flex items-center gap-2 flex-wrap ml-auto">
-                              <PaymentStatusPill status={ordPay.payment_status} />
-
-                              {isOnlinePending ? (
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedPayment(ordPay)}
-                                  className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
-                                >
-                                  <ShieldCheck className="w-3.5 h-3.5" />
-                                  <span>Verify Payment</span>
-                                </button>
-                              ) : isCashAwaiting ? (
-                                <button
-                                  type="button"
-                                  disabled={collectingPaymentId === ordPay.id}
-                                  onClick={async () => {
-                                    setCollectingPaymentId(ordPay.id);
-                                    try {
-                                      await markCashPaymentCollected({
-                                        paymentId: ordPay.id,
-                                        restaurantId: restaurantId || ordPay.restaurant_id,
-                                        collectedBy: actorName
-                                      });
-                                      onPaymentUpdated && onPaymentUpdated();
-                                    } catch (err) {
-                                      console.error(err);
-                                      setSelectedPayment(ordPay);
-                                    } finally {
-                                      setCollectingPaymentId(null);
-                                    }
-                                  }}
-                                  className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
-                                >
-                                  <CheckCircle2 className="w-3.5 h-3.5" />
-                                  <span>{collectingPaymentId === ordPay.id ? 'Collecting...' : 'Mark as Collected'}</span>
-                                </button>
-                              ) : (
-                                <button
-                                  type="button"
-                                  onClick={() => setSelectedPayment(ordPay)}
-                                  className={`px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                                    isDark
-                                      ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
-                                      : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
-                                  }`}
-                                >
-                                  <Wallet className="w-3.5 h-3.5 text-[#EA580C]" />
-                                  <span>Payment Details</span>
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  );
-                })()}
-
-                {/* Card Footer: View Details + Workflow Hint */}
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
-                  <button
-                    type="button"
-                    onClick={() => setSelectedOrder(ord)}
-                    className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
-                      isDark
-                        ? 'border-slate-700 bg-slate-800/70 text-slate-200 hover:bg-slate-800'
-                        : 'border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100'
-                    }`}
-                  >
-                    <Eye className="w-3.5 h-3.5" />
-                    <span>View Details</span>
-                  </button>
-
-                  {selectVal === 'completed' ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-semibold text-emerald-600 dark:text-emerald-400">
-                      <CheckCircle2 className="w-4 h-4" />
-                      <span>Order completed &amp; fulfilled</span>
-                    </span>
-                  ) : selectVal === 'cancelled' ? (
-                    <span className="inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-semibold text-rose-500">
-                      <XCircle className="w-4 h-4" />
-                      <span>Order cancelled</span>
-                    </span>
-                  ) : (
-                    <span className={`inline-flex items-center gap-1.5 text-xs sm:text-[13px] italic ${subtleText}`}>
-                      <Info className="w-4 h-4" />
-                      <span>Update status to continue workflow</span>
-                    </span>
-                  )}
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
-
-      {/* Pagination Footer */}
-      <div className={`flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-1 text-xs ${subtleText}`}>
-        <div>
-          Showing{' '}
-          <strong>
-            {filteredOrders.length === 0 ? 0 : (currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filteredOrders.length)}
-          </strong>{' '}
-          of <strong>{filteredOrders.length}</strong> orders
-        </div>
-
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            disabled={currentPage <= 1}
-            onClick={() => setPage((p) => Math.max(1, p - 1))}
-            className={`p-1.5 rounded-lg border disabled:opacity-40 cursor-pointer ${
-              isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-200 bg-white hover:bg-slate-50'
-            }`}
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
-
-          {Array.from({ length: totalPages }).map((_, idx) => {
-            const pNum = idx + 1;
-            const active = pNum === currentPage;
-            return (
-              <button
-                key={pNum}
-                type="button"
-                onClick={() => setPage(pNum)}
-                className={`w-7 h-7 rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                  active
-                    ? 'bg-[#EA580C] text-white'
-                    : isDark
-                    ? 'border border-slate-700 text-slate-300 hover:bg-slate-800'
-                    : 'border border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                {pNum}
-              </button>
-            );
-          })}
-
-          <button
-            type="button"
-            disabled={currentPage >= totalPages}
-            onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-            className={`p-1.5 rounded-lg border disabled:opacity-40 cursor-pointer ${
-              isDark ? 'border-slate-700 hover:bg-slate-800' : 'border-slate-200 bg-white hover:bg-slate-50'
-            }`}
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
       </div>
 
       {/* Order Details Modal */}
@@ -1554,16 +1498,19 @@ export default function RestaurantOrderManagementView({
                             : 'bg-[#FFF6E9] border-[#FFDBB0]'
                         }`}
                       >
-                        <div>
-                          <div className={`text-[11px] font-semibold ${subtleText}`}>
-                            {detailPays.length > 1 ? `Payment #${idx + 1} · ` : 'Payment · '}
-                            {detailPay.provider_name_snapshot} ·{' '}
-                            <span className="font-mono font-bold text-[#EA580C]">
-                              {currency}{Number(detailPay.expected_amount || 0).toFixed(2)}
-                            </span>
-                          </div>
-                          <div className="mt-1">
-                            <PaymentStatusPill status={detailPay.payment_status} />
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          {renderProviderLogoBox(detailPay, 'w-9 h-9', 'w-6 h-6')}
+                          <div className="min-w-0">
+                            <div className={`text-xs font-semibold ${subtleText}`}>
+                              {detailPays.length > 1 ? `Payment #${idx + 1} · ` : 'Payment · '}
+                              {detailPay.provider_name_snapshot} ·{' '}
+                              <span className="font-mono font-bold text-[#EA580C]">
+                                {currency}{Number(detailPay.verified_amount ?? detailPay.expected_amount ?? 0).toFixed(2)}
+                              </span>
+                            </div>
+                            <div className="mt-1">
+                              <PaymentStatusPill status={detailPay.payment_status} />
+                            </div>
                           </div>
                         </div>
                         <button
@@ -1572,7 +1519,7 @@ export default function RestaurantOrderManagementView({
                             setSelectedOrder(null);
                             setSelectedPayment(detailPay);
                           }}
-                          className="px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-xs font-bold cursor-pointer"
+                          className="px-3 py-1.5 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-xs sm:text-[13px] font-bold cursor-pointer shrink-0"
                         >
                           {detailPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
                             ? 'Verify Payment'
@@ -1589,7 +1536,154 @@ export default function RestaurantOrderManagementView({
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
-                className={`px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer ${
+                className={`px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer ${
+                  isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                }`}
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Multi-Payment Breakdown Modal (opened from compact multi-payment summary strip) */}
+      {selectedOrderPayments && (
+        <div
+          className="fixed inset-0 z-[82] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4"
+          onClick={() => setSelectedOrderPayments(null)}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className={`w-full max-w-md rounded-2xl border shadow-2xl overflow-hidden ${cardSurface}`}
+          >
+            <div className={`px-5 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+              <div className="flex items-center gap-2.5">
+                <Wallet className="w-5 h-5 text-[#EA580C]" />
+                <div>
+                  <h3 className="font-extrabold text-base">
+                    Order Payments ({selectedOrderPayments.payments.length})
+                  </h3>
+                  <p className={`text-xs ${subtleText}`}>
+                    {selectedOrderPayments.order.orderNumber} · Total {currency}
+                    {Number(selectedOrderPayments.order.totalAmount || 0).toFixed(2)}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedOrderPayments(null)}
+                className="p-1.5 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="p-4 space-y-2.5 max-h-[65vh] overflow-y-auto">
+              {selectedOrderPayments.payments.map((pay, idx) => {
+                const provMeta = getProviderVisualMeta(pay.provider_name_snapshot);
+                const isOnlinePending = pay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
+                const isCashAwaiting = pay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
+                const isCash = pay.payment_type === PAYMENT_TYPES.CASH;
+                const payAmt = Number(pay.verified_amount ?? pay.expected_amount ?? 0);
+
+                return (
+                  <div
+                    key={pay.id}
+                    className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-2.5 ${
+                      isDark
+                        ? 'bg-[#35261E]/60 border-orange-500/30'
+                        : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0]'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {renderProviderLogoBox(pay, 'w-10 h-10', 'w-6 h-6')}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
+                          <span className="px-2 py-0.5 rounded bg-orange-600/15 text-[#EA580C] dark:text-orange-300 font-mono text-xs font-extrabold">
+                            Payment #{idx + 1} · {currency}{payAmt.toFixed(2)}
+                          </span>
+                          <span className={`text-xs font-bold ${subtleText}`}>
+                            {isCash ? 'Cash' : 'Online'}
+                          </span>
+                        </div>
+                        <div className="text-sm font-extrabold mt-0.5 truncate" style={{ color: provMeta.color }}>
+                          {pay.provider_name_snapshot}
+                        </div>
+                        <div className="mt-1">
+                          <PaymentStatusPill status={pay.payment_status} />
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="ml-auto">
+                      {isOnlinePending ? (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedOrderPayments(null);
+                            setSelectedPayment(pay);
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-xs sm:text-[13px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                        >
+                          <ShieldCheck className="w-4 h-4" />
+                          <span>Verify Payment</span>
+                        </button>
+                      ) : isCashAwaiting ? (
+                        <button
+                          type="button"
+                          disabled={collectingPaymentId === pay.id}
+                          onClick={async () => {
+                            setCollectingPaymentId(pay.id);
+                            try {
+                              await markCashPaymentCollected({
+                                paymentId: pay.id,
+                                restaurantId: restaurantId || pay.restaurant_id,
+                                collectedBy: actorName
+                              });
+                              onPaymentUpdated && onPaymentUpdated();
+                              setSelectedOrderPayments(null);
+                            } catch (err) {
+                              console.error(err);
+                              setSelectedOrderPayments(null);
+                              setSelectedPayment(pay);
+                            } finally {
+                              setCollectingPaymentId(null);
+                            }
+                          }}
+                          className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-[13px] font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
+                        >
+                          <CheckCircle2 className="w-4 h-4" />
+                          <span>{collectingPaymentId === pay.id ? 'Collecting...' : 'Mark Collected'}</span>
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedOrderPayments(null);
+                            setSelectedPayment(pay);
+                          }}
+                          className={`px-3 py-1.5 rounded-lg border text-xs sm:text-[13px] font-bold inline-flex items-center gap-1.5 cursor-pointer ${
+                            isDark
+                              ? 'bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <Wallet className="w-4 h-4 text-[#EA580C]" />
+                          <span>Payment Details</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className={`px-5 py-3.5 border-t flex justify-end ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+              <button
+                type="button"
+                onClick={() => setSelectedOrderPayments(null)}
+                className={`px-4 py-2 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer ${
                   isDark ? 'border-slate-700 text-slate-200 hover:bg-slate-800' : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                 }`}
               >
@@ -1607,6 +1701,7 @@ export default function RestaurantOrderManagementView({
         currency={currency}
         restaurantId={restaurantId}
         actorName={actorName}
+        configuredProviders={configuredProviders}
         onClose={() => setSelectedPayment(null)}
         onSuccess={() => {
           onPaymentUpdated && onPaymentUpdated();
