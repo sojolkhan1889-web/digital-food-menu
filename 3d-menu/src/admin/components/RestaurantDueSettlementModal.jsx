@@ -28,7 +28,7 @@ import {
 /**
  * Redesigned Platform Fee Due Settlement Modal (Traditional Professional SaaS UI)
  * Supports both Method 01 (Restaurant Panel QR) & Method 02 (Physical QR Stand proof submission)
- * with mandatory Payment Mobile, Transaction ID, Paid Amount, Payment Date & Time, and Screenshot.
+ * with mandatory Payment Mobile, Transaction ID, Paid Amount, Payment Date & Time, and optional Screenshot.
  */
 export default function RestaurantDueSettlementModal({
   isOpen,
@@ -60,9 +60,16 @@ export default function RestaurantDueSettlementModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [copiedNumber, setCopiedNumber] = useState(false);
   const fileInputRef = useRef(null);
+  const wasOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      wasOpenRef.current = false;
+      return;
+    }
+    if (wasOpenRef.current) return;
+    wasOpenRef.current = true;
+
     const defaultCycle =
       (initialCycleId && unpaidCycles.find(c => c.id === initialCycleId)) ||
       unpaidCycles[0] ||
@@ -119,38 +126,25 @@ export default function RestaurantDueSettlementModal({
 
   const handleFileSelected = async (e) => {
     const file = e.target.files?.[0];
+    // Reset input value so picking/replacing the same image again always fires onChange
+    e.target.value = '';
     if (!file) return;
     setErrorMsg('');
 
     const maxBytes = 5 * 1024 * 1024;
     if (file.size > maxBytes) {
-      setErrorMsg('Screenshot file exceeds 5 MB limit. Please upload a smaller image or PDF.');
+      setErrorMsg('Screenshot file exceeds 5 MB limit. Please upload a smaller image.');
       return;
     }
 
-    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'];
-    if (!allowedTypes.includes(file.type)) {
-      setErrorMsg('Only JPG, PNG, WebP or PDF files are accepted.');
+    const isImageFile = file.type ? file.type.startsWith('image/') : /\.(jpe?g|png|webp|heic|heif)$/i.test(file.name || '');
+    if (!isImageFile) {
+      setErrorMsg('Only image files (JPG, PNG, WebP) are accepted.');
       return;
     }
 
     setIsUploadingProof(true);
     try {
-      if (file.type === 'application/pdf') {
-        const reader = new FileReader();
-        reader.onload = () => {
-          setScreenshotUrl(String(reader.result || ''));
-          setScreenshotName(file.name);
-          setIsUploadingProof(false);
-        };
-        reader.onerror = () => {
-          setErrorMsg('Failed reading PDF file.');
-          setIsUploadingProof(false);
-        };
-        reader.readAsDataURL(file);
-        return;
-      }
-
       // Compress receipt screenshot cleanly before uploading to server/fallback
       const reader = new FileReader();
       reader.onload = async () => {
@@ -567,18 +561,18 @@ export default function RestaurantDueSettlementModal({
 
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                         <div>
-                          <label className="block text-sm font-semibold mb-1">
+                          <label className="block text-sm font-semibold mb-1.5">
                             Payment mobile number <span className="text-red-500">*</span>
                           </label>
                           <div className="relative">
-                            <Smartphone className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <Smartphone className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
                               type="tel"
                               value={paymentMobile}
                               onChange={e => setPaymentMobile(e.target.value)}
                               placeholder="01XXXXXXXXX"
                               required
-                              className={`w-full pl-9 pr-3 py-2 rounded-[8px] border text-sm ${
+                              className={`w-full h-[56px] pl-11 pr-3.5 rounded-[10px] border text-[15px] ${
                                 isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                               }`}
                             />
@@ -589,18 +583,18 @@ export default function RestaurantDueSettlementModal({
                         </div>
 
                         <div>
-                          <label className="block text-sm font-semibold mb-1">
+                          <label className="block text-sm font-semibold mb-1.5">
                             Transaction ID <span className="text-red-500">*</span>
                           </label>
                           <div className="relative">
-                            <FileText className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                            <FileText className="w-5 h-5 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             <input
                               type="text"
                               value={transactionRef}
                               onChange={e => setTransactionRef(e.target.value.toUpperCase())}
                               placeholder="e.g. 9X8K7D3P6Q"
                               required
-                              className={`w-full pl-9 pr-3 py-2 rounded-[8px] border text-sm font-mono ${
+                              className={`w-full h-[56px] pl-11 pr-3.5 rounded-[10px] border text-[15px] font-mono ${
                                 isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                               }`}
                             />
@@ -608,11 +602,11 @@ export default function RestaurantDueSettlementModal({
                         </div>
 
                         <div>
-                          <label className="block text-sm font-semibold mb-1">
+                          <label className="block text-sm font-semibold mb-1.5">
                             Paid amount <span className="text-red-500">*</span>
                           </label>
                           <div className="relative">
-                            <span className="text-sm font-bold text-slate-500 absolute left-3 top-1/2 -translate-y-1/2">৳</span>
+                            <span className="text-base font-extrabold text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none">৳</span>
                             <input
                               type="number"
                               step="0.01"
@@ -621,7 +615,7 @@ export default function RestaurantDueSettlementModal({
                               value={paidAmount}
                               onChange={e => setPaidAmount(e.target.value)}
                               required
-                              className={`w-full pl-7 pr-3 py-2 rounded-[8px] border text-sm font-bold ${
+                              className={`w-full h-[56px] pl-9 pr-3.5 rounded-[10px] border text-[15px] font-bold ${
                                 isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                               }`}
                             />
@@ -629,7 +623,7 @@ export default function RestaurantDueSettlementModal({
                         </div>
 
                         <div>
-                          <label className="block text-sm font-semibold mb-1">
+                          <label className="block text-sm font-semibold mb-1.5">
                             Payment date &amp; time <span className="text-red-500">*</span>
                           </label>
                           <input
@@ -637,59 +631,55 @@ export default function RestaurantDueSettlementModal({
                             value={paymentDate}
                             onChange={e => setPaymentDate(e.target.value)}
                             required
-                            className={`w-full px-3 py-2 rounded-[8px] border text-sm ${
+                            className={`w-full h-[56px] px-3.5 rounded-[10px] border text-[15px] ${
                               isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                             }`}
                           />
                         </div>
                       </div>
 
-                      {/* Payment Screenshot Upload Box */}
+                      {/* Payment Screenshot Upload Box (Optional - Opens Mobile Photo Gallery) */}
                       <div>
-                        <label className="block text-sm font-semibold mb-1">
-                          Payment screenshot <span className="text-red-500">*</span>
+                        <label className="block text-sm font-semibold mb-1.5">
+                          Payment screenshot <span className="text-slate-400 font-normal">(optional)</span>
                         </label>
                         <input
                           ref={fileInputRef}
                           type="file"
-                          accept="image/jpeg,image/png,image/webp,application/pdf"
+                          accept="image/*"
                           onChange={handleFileSelected}
                           className="hidden"
                         />
 
                         {screenshotUrl ? (
                           <div
-                            className={`rounded-[10px] border p-3 flex items-center justify-between gap-3 ${
+                            className={`rounded-[10px] border p-3.5 flex items-center justify-between gap-3 ${
                               isDark ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'
                             }`}
                           >
                             <div className="flex items-center gap-3 min-w-0">
-                              {screenshotUrl.startsWith('data:application/pdf') ? (
-                                <FileText className="w-8 h-8 text-red-500 shrink-0" />
-                              ) : (
-                                <img
-                                  src={screenshotUrl}
-                                  alt="Receipt preview"
-                                  className="w-14 h-14 rounded object-cover border border-slate-300 dark:border-slate-600 shrink-0"
-                                />
-                              )}
+                              <img
+                                src={screenshotUrl}
+                                alt="Receipt preview"
+                                className="w-16 h-16 rounded-lg object-cover border border-slate-300 dark:border-slate-600 shrink-0"
+                              />
                               <div className="min-w-0">
-                                <div className="text-xs font-bold truncate">{screenshotName || 'Payment Receipt Attached'}</div>
-                                <div className="text-[11px] text-[#16A34A] font-semibold">✓ Ready for verification</div>
+                                <div className="text-xs sm:text-sm font-bold truncate">{screenshotName || 'Payment Receipt Attached'}</div>
+                                <div className="text-xs text-[#16A34A] font-semibold mt-0.5">✓ Ready for verification</div>
                               </div>
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
                               <button
                                 type="button"
                                 onClick={() => fileInputRef.current?.click()}
-                                className="px-2.5 py-1 rounded border border-slate-300 dark:border-slate-600 text-[11px] font-semibold cursor-pointer"
+                                className="px-3 py-1.5 rounded-lg border border-slate-300 dark:border-slate-600 text-xs font-semibold cursor-pointer"
                               >
                                 Change
                               </button>
                               <button
                                 type="button"
                                 onClick={() => { setScreenshotUrl(''); setScreenshotName(''); }}
-                                className="p-1.5 rounded text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                                className="p-2 rounded-lg text-red-500 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
                                 title="Remove file"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -705,17 +695,17 @@ export default function RestaurantDueSettlementModal({
                                 : 'border-slate-300 hover:border-[#F97316] bg-[#FAFAFA]'
                             }`}
                           >
-                            <UploadCloud className="w-6 h-6 text-slate-400 mx-auto mb-1.5" />
-                            <div className="text-xs font-bold">
+                            <UploadCloud className="w-8 h-8 text-slate-400 mx-auto mb-2" />
+                            <div className="text-sm font-bold">
                               {isUploadingProof ? 'Compressing & uploading screenshot...' : 'Upload payment receipt'}
                             </div>
-                            <div className="text-[11px] text-slate-500 mt-0.5">JPG, PNG or PDF · Max 5 MB</div>
+                            <div className="text-xs text-slate-500 mt-0.5">JPG, PNG or WebP · Max 5 MB</div>
                             <span
-                              className={`inline-block mt-2.5 px-3 py-1 rounded-[6px] border text-xs font-semibold ${
+                              className={`inline-block mt-3 px-3.5 py-1.5 rounded-[8px] border text-xs sm:text-sm font-semibold ${
                                 isDark ? 'border-slate-700 bg-slate-800 text-slate-200' : 'border-slate-300 bg-white text-slate-700'
                               }`}
                             >
-                              Choose file
+                              Choose photo
                             </span>
                           </div>
                         )}
@@ -723,15 +713,15 @@ export default function RestaurantDueSettlementModal({
 
                       {/* Optional Note */}
                       <div>
-                        <label className="block text-sm font-semibold mb-1">
+                        <label className="block text-sm font-semibold mb-1.5">
                           Payment note <span className="text-slate-400 font-normal">(optional)</span>
                         </label>
                         <textarea
-                          rows={2}
+                          rows={3}
                           value={paymentNote}
                           onChange={e => setPaymentNote(e.target.value)}
                           placeholder="Add a note about this payment"
-                          className={`w-full px-3 py-2 rounded-[8px] border text-sm ${
+                          className={`w-full px-3.5 py-3 rounded-[10px] border text-[15px] ${
                             isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                           }`}
                         />
@@ -739,13 +729,13 @@ export default function RestaurantDueSettlementModal({
 
                       {/* Verification Notice Strip */}
                       <div
-                        className={`rounded-[8px] border px-3 py-2 text-sm flex items-center gap-2 ${
+                        className={`rounded-[10px] border px-3.5 py-2.5 text-sm flex items-center gap-2.5 ${
                           isDark
                             ? 'bg-blue-950/30 border-blue-800/50 text-blue-300'
                             : 'bg-[#EFF6FF] border-[#BFDBFE] text-[#1D4ED8]'
                         }`}
                       >
-                        <Info className="w-4 h-4 shrink-0" />
+                        <Info className="w-5 h-5 shrink-0" />
                         <span>Your payment will be verified by our admin. You&apos;ll be notified once confirmed.</span>
                       </div>
                     </>

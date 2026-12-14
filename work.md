@@ -1714,3 +1714,11 @@ This file records all architectural specifications, resolved issues, feature imp
     4. Action Footer: `View Details`, contextual `Verify`/`Collect`/`Payment Details`, and `✓ Fulfilled` / `Cancelled` / `Update status`.
 - **High-Contrast Pure White / Black Text & Mobile Toolbar Scaling (`RestaurantOrderManagementView.jsx`):**
   - Bumped Mobile & Tablet search input (`text-[15px] md:text-base`, `w-[18px]` icon), 5-tile mobile status grid (`text-base` count, `text-xs` label), and tablet horizontal pills (`text-[15px]`), applying pure white (`text-white`) in Dark Mode and pure black (`text-black`) in Light Mode across Search, Status Tabs, `Order Details` modal metadata/totals, `Workflow Status` chevron icon, `SIZE / PORTION`, `EXTRA ADD-ONS`, `×qty`, and `Item Total`.
+
+### Update: Platform Fee Due Settlement Modal Mobile Fixes & Optional Screenshot (Dec 15, 2026)
+- **Preserved Form Inputs During Mobile Gallery Switch (`RestaurantDueSettlementModal.jsx`):**
+  - Guarded the initialization `useEffect` with `wasOpenRef` so switching to mobile photo gallery / tab-focus re-renders updating `unpaidCycles` no longer clears entered `Payment mobile number` or `Transaction ID`.
+- **Native Gallery Picker, Optional Screenshot & 1.5x Input Box Height (`RestaurantDueSettlementModal.jsx`, `revenueSettlementService.js`):**
+  - Updated `<input type="file">` to `accept="image/*"` (removing `application/pdf` so mobile browsers launch the Photo Gallery / Photo Picker directly) and reset `e.target.value = ''` after selection.
+  - Removed the mandatory screenshot validation check in `submitRestaurantPaymentProof` (`revenueSettlementService.js`) and marked **`Payment screenshot (optional)`** in the modal UI.
+  - Scaled `Submit payment details` input boxes (`h-[56px]`, `text-[15px]`, proportional `w-5 h-5` icons, larger `w-8 h-8` `UploadCloud` icon, and `rows={3}` note box).

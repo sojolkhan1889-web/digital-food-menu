@@ -673,9 +673,6 @@ export const submitRestaurantPaymentProof = async ({
   if (!paymentDate) {
     return { success: false, error: 'Payment date & time is required.' };
   }
-  if (!screenshotUrl) {
-    return { success: false, error: 'Payment screenshot / receipt is required.' };
-  }
 
   // Prevent duplicate active/verified Transaction ID submission
   try {
