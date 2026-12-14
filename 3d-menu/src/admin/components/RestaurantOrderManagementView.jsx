@@ -20,7 +20,8 @@ import {
   SlidersHorizontal,
   ArrowRight,
   Check,
-  Maximize2
+  Maximize2,
+  ArrowUpRight
 } from 'lucide-react';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
 import {
@@ -91,6 +92,7 @@ function ScrollableOrderItemsBox({ items = [], renderItem, isDark = false, onVie
   }, [items?.length]);
 
   const subtleText = isDark ? 'text-slate-400' : 'text-slate-500';
+  const highContrastText = isDark ? 'text-white' : 'text-black';
   const moreCount = Math.max(1, (items?.length || 1) - 1);
 
   return (
@@ -426,7 +428,7 @@ export default function RestaurantOrderManagementView({
               />
 
               {/* SIZE / PORTION */}
-              <div className={`text-[11px] sm:text-xs font-extrabold uppercase tracking-wider mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <div className={`text-[11px] sm:text-xs font-extrabold uppercase tracking-wider mb-1 ${highContrastText}`}>
                 SIZE / PORTION
               </div>
               {portions.map((p, pIdx) => (
@@ -435,11 +437,11 @@ export default function RestaurantOrderManagementView({
                     aria-hidden="true"
                     className={`w-2.5 h-2.5 rounded-full bg-[#F97316] absolute -left-[16px] top-1/2 -translate-y-1/2 ring-2 ${dotRingClass}`}
                   />
-                  <span className={`text-sm sm:text-[15px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                  <span className={`text-sm sm:text-[15px] font-semibold truncate ${highContrastText}`}>
                     {p.name}{p.quantity > 1 ? ` ×${p.quantity}` : ''}
                   </span>
                   {p.totalPrice !== null && (
-                    <span className={`font-mono font-bold text-sm sm:text-[15px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                    <span className={`font-mono font-bold text-sm sm:text-[15px] shrink-0 ${highContrastText}`}>
                       {currency}{Number(p.totalPrice).toFixed(2)}
                     </span>
                   )}
@@ -449,7 +451,7 @@ export default function RestaurantOrderManagementView({
               {/* EXTRA ADD-ONS */}
               {addons.length > 0 && (
                 <>
-                  <div className={`text-[11px] sm:text-xs font-extrabold uppercase tracking-wider mt-2 mb-1 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  <div className={`text-[11px] sm:text-xs font-extrabold uppercase tracking-wider mt-2 mb-1 ${highContrastText}`}>
                     EXTRA ADD-ONS
                   </div>
                   {addons.map((addon, aIdx) => (
@@ -458,14 +460,14 @@ export default function RestaurantOrderManagementView({
                         aria-hidden="true"
                         className={`w-2.5 h-2.5 rounded-full bg-[#F97316] absolute -left-[16px] top-1/2 -translate-y-1/2 ring-2 ${dotRingClass}`}
                       />
-                      <span className={`text-sm sm:text-[15px] font-semibold truncate ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                      <span className={`text-sm sm:text-[15px] font-semibold truncate ${highContrastText}`}>
                         {addon.name}{' '}
-                        <span className={`font-mono ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                        <span className={`font-mono ${highContrastText}`}>
                           ×{addon.quantity}
                         </span>
                       </span>
                       {addon.totalPrice !== null && (
-                        <span className={`font-mono font-bold text-sm sm:text-[15px] shrink-0 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                        <span className={`font-mono font-bold text-sm sm:text-[15px] shrink-0 ${highContrastText}`}>
                           +{currency}{Number(addon.totalPrice).toFixed(2)}
                         </span>
                       )}
@@ -477,7 +479,7 @@ export default function RestaurantOrderManagementView({
 
             {/* Individual Item Total Summary Bar */}
             <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-slate-800/80 flex items-center justify-between gap-2">
-              <span className={`text-xs sm:text-[13px] font-bold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+              <span className={`text-xs sm:text-[13px] font-bold ${highContrastText}`}>
                 Item Total
               </span>
               <span className="font-mono font-extrabold text-[15px] sm:text-base text-[#EA580C]">
@@ -589,6 +591,7 @@ export default function RestaurantOrderManagementView({
     : 'bg-white border-slate-200/90 text-slate-900';
 
   const subtleText = isDark ? 'text-slate-400' : 'text-slate-500';
+  const highContrastText = isDark ? 'text-white' : 'text-black';
 
   const renderFilterPanel = () => {
     if (!isFilterOpen) return null;
@@ -1014,6 +1017,257 @@ export default function RestaurantOrderManagementView({
     );
   };
 
+  // Compact Mobile & Tablet Order Card (matches concise single/two-column app design)
+  const renderCompactMobileOrderCard = (ord) => {
+    const st = String(ord.orderStatus || 'pending').toLowerCase();
+    const selectVal = st === 'confirmed' ? 'pending' : st;
+    const ordPayments = orderPaymentLookup.getAllForOrder(ord) || [];
+    const items = Array.isArray(ord.items) ? ord.items : [];
+    const firstItemTitle = items[0]?.name || items[0]?.title || 'Order item';
+
+    const anyOnlinePending = ordPayments.some(
+      (p) => p.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
+    );
+    const anyCashAwaiting = ordPayments.some(
+      (p) => p.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION
+    );
+    const anyRejected = ordPayments.some((p) => p.payment_status === PAYMENT_STATUS.REJECTED);
+    const allCollected =
+      ordPayments.length > 0 &&
+      ordPayments.every((p) => p.payment_status === PAYMENT_STATUS.COLLECTED);
+    const allSettled =
+      ordPayments.length > 0 &&
+      ordPayments.every(
+        (p) =>
+          p.payment_status === PAYMENT_STATUS.VERIFIED ||
+          p.payment_status === PAYMENT_STATUS.COLLECTED
+      );
+
+    const singlePay = ordPayments.length === 1 ? ordPayments[0] : null;
+    const providerLabel = ordPayments
+      .map((p) => p.provider_name_snapshot)
+      .filter(Boolean)
+      .join(' + ');
+
+    return (
+      <div
+        key={ord.id}
+        className={`rounded-2xl p-3 sm:p-3.5 flex flex-col justify-between gap-2.5 shadow-xs transition-all ${
+          isDark ? 'bg-[#111827] text-white' : 'bg-white text-black'
+        } ${getOrderCardBorderClasses(selectVal)}`}
+      >
+        {/* Row 1: Compact Single-Line Header */}
+        <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-100 dark:border-slate-800/80">
+          <div className="flex items-center gap-1.5 min-w-0 flex-wrap">
+            <span className="font-mono font-extrabold text-[#EA580C] text-[15px] tracking-tight shrink-0">
+              {ord.orderNumber}
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span className={`inline-flex items-center gap-1 text-xs sm:text-[13px] font-semibold truncate ${highContrastText}`}>
+              <User className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">{ord.tableNumber || 'Customer QR'}</span>
+            </span>
+            <span className="text-slate-300 dark:text-slate-700">|</span>
+            <span className={`inline-flex items-center gap-1 text-xs sm:text-[13px] font-semibold shrink-0 ${highContrastText}`}>
+              <Clock className="w-3.5 h-3.5 shrink-0" />
+              <span>{ord.displayTime || 'Recent'}</span>
+            </span>
+          </div>
+
+          <div className="relative inline-block shrink-0">
+            <select
+              value={selectVal}
+              onChange={(e) => handleStatusChange(ord.id, e.target.value)}
+              className={`appearance-none pl-2.5 pr-6 py-1 rounded-lg border text-xs font-extrabold focus:outline-none cursor-pointer transition-colors ${getStatusPillClasses(selectVal)}`}
+            >
+              <option value="pending" className="bg-white text-slate-900">Pending</option>
+              <option value="preparing" className="bg-white text-slate-900">Preparing</option>
+              <option value="completed" className="bg-white text-slate-900">Completed</option>
+              <option value="cancelled" className="bg-white text-slate-900">Cancelled</option>
+            </select>
+            <ChevronDown className="w-3.5 h-3.5 text-white absolute right-1.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+          </div>
+        </div>
+
+        {/* Row 2: Compact Food Thumbnails + Items Count Summary + View All */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <div className="flex items-center shrink-0">
+              {items.slice(0, 2).map((it, idx) => (
+                <img
+                  key={idx}
+                  src={getOrderItemImage(it)}
+                  alt={it.name || it.title || 'Food item'}
+                  loading="lazy"
+                  onError={(e) => { e.currentTarget.src = '/Food.gif'; }}
+                  className={`w-9 h-9 rounded-lg object-cover border shadow-2xs ${
+                    idx > 0 ? '-ml-1.5' : ''
+                  } ${
+                    isDark ? 'bg-slate-900 border-slate-700' : 'bg-slate-50 border-slate-200'
+                  }`}
+                />
+              ))}
+            </div>
+            <div className={`text-[13px] sm:text-sm font-extrabold truncate ${highContrastText}`}>
+              {items.length} {items.length === 1 ? 'item' : 'items'} · {firstItemTitle}
+              {items.length > 1 ? ` +${items.length - 1}` : ''}
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setSelectedOrder(ord)}
+            className="inline-flex items-center gap-0.5 text-xs sm:text-[13px] font-extrabold text-[#EA580C] hover:text-[#C2410C] shrink-0 cursor-pointer"
+          >
+            <span>View All</span>
+            <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Row 3: Compact Payment Provider(s) + Status Pill + Total Amount */}
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-2 min-w-0 flex-wrap">
+            {ordPayments.length === 0 ? (
+              <span className={`inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-semibold ${subtleText}`}>
+                <Wallet className="w-4 h-4 opacity-70 shrink-0" />
+                <span>No payment details</span>
+              </span>
+            ) : (
+              <>
+                <div className="flex items-center gap-1 shrink-0">
+                  {ordPayments.slice(0, 2).map((p) => (
+                    <React.Fragment key={p.id}>
+                      {renderProviderLogoBox(p, 'w-6 h-6', 'w-4 h-4')}
+                    </React.Fragment>
+                  ))}
+                </div>
+                <span className={`text-xs sm:text-[13px] font-bold truncate max-w-[125px] ${highContrastText}`}>
+                  {providerLabel}
+                </span>
+                {anyOnlinePending ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60">
+                    Pending
+                  </span>
+                ) : anyCashAwaiting ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-200 dark:border-amber-700/60">
+                    Awaiting
+                  </span>
+                ) : allSettled ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-700/60">
+                    <CheckCircle2 className="w-3 h-3 shrink-0" />
+                    <span>{allCollected ? 'Collected' : 'Verified'}</span>
+                  </span>
+                ) : anyRejected ? (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-100 text-rose-700 dark:bg-rose-950/60 dark:text-rose-300 border border-rose-200 dark:border-rose-700/60">
+                    Rejected
+                  </span>
+                ) : null}
+              </>
+            )}
+          </div>
+
+          <span className="font-mono font-extrabold text-[15px] sm:text-base text-[#EA580C] shrink-0">
+            {currency}{Number(ord.totalAmount || 0).toFixed(2)}
+          </span>
+        </div>
+
+        {/* Row 4: Action Buttons Footer */}
+        <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-100 dark:border-slate-800/80">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={() => setSelectedOrder(ord)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                isDark
+                  ? 'border-slate-700 bg-slate-800/80 text-white hover:bg-slate-800'
+                  : 'border-slate-200 bg-slate-50 text-black hover:bg-slate-100'
+              }`}
+            >
+              <Eye className="w-3.5 h-3.5" />
+              <span>View Details</span>
+            </button>
+
+            {ordPayments.length > 0 && (
+              singlePay && singlePay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION ? (
+                <button
+                  type="button"
+                  onClick={() => setSelectedPayment(singlePay)}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-gradient-to-r from-[#FF7400] to-[#EE5200] text-white text-xs font-extrabold cursor-pointer shadow-2xs"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" />
+                  <span>Verify</span>
+                </button>
+              ) : singlePay && singlePay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION ? (
+                <button
+                  type="button"
+                  disabled={collectingPaymentId === singlePay.id}
+                  onClick={async () => {
+                    setCollectingPaymentId(singlePay.id);
+                    try {
+                      await markCashPaymentCollected({
+                        paymentId: singlePay.id,
+                        restaurantId: restaurantId || singlePay.restaurant_id,
+                        collectedBy: actorName
+                      });
+                      onPaymentUpdated && onPaymentUpdated();
+                    } catch (err) {
+                      console.error(err);
+                      setSelectedPayment(singlePay);
+                    } finally {
+                      setCollectingPaymentId(null);
+                    }
+                  }}
+                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer disabled:opacity-60"
+                >
+                  <CheckCircle2 className="w-3.5 h-3.5" />
+                  <span>{collectingPaymentId === singlePay.id ? '...' : 'Collect'}</span>
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (ordPayments.length > 1) {
+                      setSelectedOrderPayments({ order: ord, payments: ordPayments });
+                    } else {
+                      setSelectedPayment(ordPayments[0]);
+                    }
+                  }}
+                  className={`inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border text-xs font-bold transition-colors cursor-pointer ${
+                    anyOnlinePending
+                      ? 'bg-gradient-to-r from-[#FF7400] to-[#EE5200] border-transparent text-white shadow-2xs'
+                      : isDark
+                      ? 'border-slate-700 bg-slate-800/80 text-white hover:bg-slate-800'
+                      : 'border-slate-200 bg-slate-50 text-black hover:bg-slate-100'
+                  }`}
+                >
+                  <Wallet className={`w-3.5 h-3.5 ${anyOnlinePending ? 'text-white' : 'text-[#EA580C]'}`} />
+                  <span>Payment Details</span>
+                </button>
+              )
+            )}
+          </div>
+
+          {selectVal === 'completed' ? (
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-emerald-600 dark:text-emerald-400 shrink-0">
+              <CheckCircle2 className="w-4 h-4" />
+              <span>Fulfilled</span>
+            </span>
+          ) : selectVal === 'cancelled' ? (
+            <span className="inline-flex items-center gap-1 text-xs font-bold text-rose-500 shrink-0">
+              <XCircle className="w-4 h-4" />
+              <span>Cancelled</span>
+            </span>
+          ) : (
+            <span className={`inline-flex items-center gap-1 text-xs font-semibold italic shrink-0 ${subtleText}`}>
+              <Info className="w-3.5 h-3.5" />
+              <span>Update status</span>
+            </span>
+          )}
+        </div>
+      </div>
+    );
+  };
+
   return (
     <div className="space-y-4">
       {/* ===================================================================== */}
@@ -1044,7 +1298,7 @@ export default function RestaurantOrderManagementView({
         {/* Search Input + Filter Button Row */}
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
-            <Search className={`w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 ${subtleText}`} />
+            <Search className={`w-[18px] h-[18px] absolute left-3.5 top-1/2 -translate-y-1/2 ${highContrastText}`} />
             <input
               type="text"
               value={searchQuery}
@@ -1053,10 +1307,10 @@ export default function RestaurantOrderManagementView({
                 setPage(1);
               }}
               placeholder="Search order ID, table or item"
-              className={`w-full pl-9 pr-8 py-2.5 rounded-xl border text-[13px] md:text-sm outline-none focus:ring-2 focus:ring-orange-500/30 shadow-2xs ${
+              className={`w-full pl-10 pr-8 py-2.5 rounded-xl border text-[15px] md:text-base font-medium outline-none focus:ring-2 focus:ring-orange-500/30 shadow-2xs ${
                 isDark
-                  ? 'bg-[#111827] border-slate-800 text-slate-100 placeholder:text-slate-500'
-                  : 'bg-white border-slate-200/90 text-slate-900 placeholder:text-slate-400'
+                  ? 'bg-[#111827] border-slate-800 text-white placeholder:text-white'
+                  : 'bg-white border-slate-200/90 text-black placeholder:text-black'
               }`}
             />
             {searchQuery && (
@@ -1067,9 +1321,9 @@ export default function RestaurantOrderManagementView({
                   setPage(1);
                 }}
                 aria-label="Clear search"
-                className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md cursor-pointer ${subtleText} hover:text-slate-900 dark:hover:text-white`}
+                className={`absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-md cursor-pointer ${highContrastText}`}
               >
-                <X className="w-3.5 h-3.5" />
+                <X className="w-4 h-4" />
               </button>
             )}
           </div>
@@ -1082,8 +1336,8 @@ export default function RestaurantOrderManagementView({
               isFilterOpen || activeFilterCount > 0
                 ? 'bg-[#FFF7ED] dark:bg-orange-950/50 border-[#FDBA74] dark:border-orange-700 text-[#EA580C]'
                 : isDark
-                ? 'bg-[#111827] border-slate-800 text-slate-200 hover:bg-slate-800'
-                : 'bg-white border-slate-200/90 text-slate-700 hover:bg-slate-50'
+                ? 'bg-[#111827] border-slate-800 text-white hover:bg-slate-800'
+                : 'bg-white border-slate-200/90 text-black hover:bg-slate-50'
             }`}
           >
             <SlidersHorizontal className="w-4 h-4" />
@@ -1112,16 +1366,18 @@ export default function RestaurantOrderManagementView({
                   setStatusFilter(tab.key);
                   setPage(1);
                 }}
-                className={`rounded-xl py-2 px-1 text-center transition-all cursor-pointer border ${
+                className={`rounded-xl py-2.5 px-1 text-center transition-all cursor-pointer border ${
                   isActive
                     ? 'bg-[#EA580C] border-[#EA580C] text-white shadow-xs'
                     : isDark
-                    ? 'bg-[#111827] border-slate-800 text-slate-200 hover:bg-slate-800'
-                    : 'bg-white border-slate-200/90 text-slate-800 hover:bg-slate-50'
+                    ? 'bg-[#111827] border-slate-800 text-white hover:bg-slate-800'
+                    : 'bg-white border-slate-200/90 text-black hover:bg-slate-50'
                 }`}
               >
-                <div className="text-sm font-extrabold leading-none tabular-nums">{count}</div>
-                <div className={`text-[10.5px] font-bold mt-1 truncate ${isActive ? 'text-white' : subtleText}`}>
+                <div className={`text-base font-extrabold leading-none tabular-nums ${isActive ? 'text-white' : highContrastText}`}>
+                  {count}
+                </div>
+                <div className={`text-xs font-bold mt-1 truncate ${isActive ? 'text-white' : highContrastText}`}>
                   {tab.label}
                 </div>
               </button>
@@ -1143,22 +1399,22 @@ export default function RestaurantOrderManagementView({
                   setStatusFilter(tab.key);
                   setPage(1);
                 }}
-                className={`px-3.5 py-1.5 rounded-full text-sm font-extrabold inline-flex items-center gap-2 transition-all cursor-pointer ${
+                className={`px-3.5 py-1.5 rounded-full text-[15px] font-extrabold inline-flex items-center gap-2 transition-all cursor-pointer ${
                   isActive
                     ? 'bg-[#EA580C] text-white shadow-xs'
                     : isDark
-                    ? 'text-slate-300 hover:bg-slate-800'
-                    : 'text-slate-700 hover:bg-slate-100'
+                    ? 'text-white hover:bg-slate-800'
+                    : 'text-black hover:bg-slate-100'
                 }`}
               >
                 <span>{tab.label}</span>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-xs font-extrabold tabular-nums ${
+                  className={`px-2 py-0.5 rounded-full text-[13px] font-extrabold tabular-nums ${
                     isActive
                       ? 'bg-white/25 text-white'
                       : isDark
-                      ? 'bg-slate-800 text-slate-300'
-                      : 'bg-slate-200/80 text-slate-700'
+                      ? 'bg-slate-800 text-white'
+                      : 'bg-slate-200/80 text-black'
                   }`}
                 >
                   {count}
@@ -1168,7 +1424,7 @@ export default function RestaurantOrderManagementView({
           })}
         </div>
 
-        {/* Single-Column Mobile / Two-Column Tablet Equal-Height Order Cards Grid */}
+        {/* Single-Column Mobile / Two-Column Tablet Compact Order Cards Grid */}
         {paginatedOrders.length === 0 ? (
           <div className={`rounded-2xl border p-10 text-center shadow-xs ${cardSurface}`}>
             <ShoppingBag className={`w-10 h-10 mx-auto mb-3 opacity-40 ${subtleText}`} />
@@ -1178,8 +1434,8 @@ export default function RestaurantOrderManagementView({
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 md:gap-4 items-stretch">
-            {paginatedOrders.map((ord) => renderOrderCard(ord))}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-stretch">
+            {paginatedOrders.map((ord) => renderCompactMobileOrderCard(ord))}
           </div>
         )}
 
@@ -1449,10 +1705,10 @@ export default function RestaurantOrderManagementView({
               <div className="flex items-center gap-3">
                 <Receipt className="w-6 h-6 text-[#EA580C] shrink-0" />
                 <div>
-                  <h3 className="font-extrabold text-lg sm:text-[19px] font-mono leading-tight">
+                  <h3 className={`font-extrabold text-lg sm:text-[19px] font-mono leading-tight ${highContrastText}`}>
                     {selectedOrder.orderNumber}
                   </h3>
-                  <p className={`text-sm mt-0.5 ${subtleText}`}>
+                  <p className={`text-sm mt-0.5 font-medium ${highContrastText}`}>
                     {selectedOrder.tableNumber || 'Customer QR'} · {selectedOrder.displayTime || 'Recent'}
                   </p>
                 </div>
@@ -1460,7 +1716,7 @@ export default function RestaurantOrderManagementView({
               <button
                 type="button"
                 onClick={() => setSelectedOrder(null)}
-                className="p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
+                className={`p-2 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer ${highContrastText}`}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -1468,17 +1724,20 @@ export default function RestaurantOrderManagementView({
 
             <div className="p-5 space-y-4 max-h-[70vh] overflow-y-auto text-sm sm:text-[15px]">
               <div className="flex items-center justify-between">
-                <span className={`font-semibold ${subtleText}`}>Workflow Status</span>
-                <select
-                  value={String(selectedOrder.orderStatus || 'pending').toLowerCase() === 'confirmed' ? 'pending' : String(selectedOrder.orderStatus || 'pending').toLowerCase()}
-                  onChange={(e) => handleStatusChange(selectedOrder.id, e.target.value)}
-                  className={`px-3.5 py-2 rounded-lg border text-sm font-bold cursor-pointer ${getStatusPillClasses(selectedOrder.orderStatus)}`}
-                >
-                  <option value="pending" className="bg-white text-slate-900">Pending</option>
-                  <option value="preparing" className="bg-white text-slate-900">Preparing</option>
-                  <option value="completed" className="bg-white text-slate-900">Completed</option>
-                  <option value="cancelled" className="bg-white text-slate-900">Cancelled</option>
-                </select>
+                <span className={`font-semibold ${highContrastText}`}>Workflow Status</span>
+                <div className="relative inline-block">
+                  <select
+                    value={String(selectedOrder.orderStatus || 'pending').toLowerCase() === 'confirmed' ? 'pending' : String(selectedOrder.orderStatus || 'pending').toLowerCase()}
+                    onChange={(e) => handleStatusChange(selectedOrder.id, e.target.value)}
+                    className={`appearance-none pl-3.5 pr-8 py-2 rounded-lg border text-sm font-bold cursor-pointer focus:outline-none ${getStatusPillClasses(selectedOrder.orderStatus)}`}
+                  >
+                    <option value="pending" className="bg-white text-slate-900">Pending</option>
+                    <option value="preparing" className="bg-white text-slate-900">Preparing</option>
+                    <option value="completed" className="bg-white text-slate-900">Completed</option>
+                    <option value="cancelled" className="bg-white text-slate-900">Cancelled</option>
+                  </select>
+                  <ChevronDown className="w-4 h-4 text-white absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                </div>
               </div>
 
               <div className="space-y-2.5">
@@ -1488,25 +1747,25 @@ export default function RestaurantOrderManagementView({
                 {Array.isArray(selectedOrder.items) && selectedOrder.items.length > 0 ? (
                   selectedOrder.items.map((it, idx) => renderFoodItemSubCard(it, idx))
                 ) : (
-                  <div className={`text-sm italic ${subtleText}`}>No food items recorded yet.</div>
+                  <div className={`text-sm italic ${highContrastText}`}>No food items recorded yet.</div>
                 )}
               </div>
 
               <div className="space-y-2 pt-1 text-sm sm:text-[15px]">
                 <div className="flex justify-between">
-                  <span className={subtleText}>Subtotal</span>
-                  <span className="font-mono font-semibold">{currency}{Number(selectedOrder.subtotal || 0).toFixed(2)}</span>
+                  <span className={highContrastText}>Subtotal</span>
+                  <span className={`font-mono font-semibold ${highContrastText}`}>{currency}{Number(selectedOrder.subtotal || 0).toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className={subtleText}>VAT</span>
-                  <span className="font-mono font-semibold">{currency}{Number(selectedOrder.vat || 0).toFixed(2)}</span>
+                  <span className={highContrastText}>VAT</span>
+                  <span className={`font-mono font-semibold ${highContrastText}`}>{currency}{Number(selectedOrder.vat || 0).toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span className={subtleText}>Service Fee</span>
-                  <span className="font-mono font-semibold">{currency}{Number(selectedOrder.serviceFee || 0).toFixed(2)}</span>
+                  <span className={highContrastText}>Service Fee</span>
+                  <span className={`font-mono font-semibold ${highContrastText}`}>{currency}{Number(selectedOrder.serviceFee || 0).toFixed(2)}</span>
                 </div>
                 <div className="flex justify-between pt-2.5 border-t border-slate-200 dark:border-slate-800 font-extrabold text-base sm:text-lg">
-                  <span>Total Amount</span>
+                  <span className={highContrastText}>Total Amount</span>
                   <span className="font-mono text-[#EA580C]">{currency}{Number(selectedOrder.totalAmount || 0).toFixed(2)}</span>
                 </div>
               </div>
@@ -1528,7 +1787,7 @@ export default function RestaurantOrderManagementView({
                         <div className="flex items-center gap-3 min-w-0">
                           {renderProviderLogoBox(detailPay, 'w-10 h-10', 'w-7 h-7')}
                           <div className="min-w-0">
-                            <div className={`text-[13px] sm:text-sm font-semibold ${subtleText}`}>
+                            <div className={`text-[13px] sm:text-sm font-semibold ${highContrastText}`}>
                               {detailPays.length > 1 ? `Payment #${idx + 1} · ` : 'Payment · '}
                               {detailPay.provider_name_snapshot} ·{' '}
                               <span className="font-mono font-extrabold text-[#EA580C]">

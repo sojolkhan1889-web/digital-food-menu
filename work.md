@@ -1703,3 +1703,14 @@ This file records all architectural specifications, resolved issues, feature imp
   - Added status-based Order Card borders (`getOrderCardBorderClasses`): `Completed` -> static solid green border (`border-emerald-500/85`), `Cancelled` -> static solid red border (`border-rose-500/85`), `Preparing` -> blinking blue border (`.order-border-blink-preparing`, `#1D63D0`), and `Pending` -> blinking amber border (`.order-border-blink-pending`, `#E57B00`).
 - **Order Details & Payment Details Modal Typography Scale-Up (`RestaurantOrderManagementView.jsx`, `CustomerPaymentReviewModal.jsx`):**
   - Scaled up red-marked text labels, numbers, status pills, copy/view buttons, and icons (+1 step) across both the `Order Details` modal and the `Payment Details` modal while preserving all color tokens and workflows.
+
+### Update: Compact Mobile & Tablet Order Cards + High-Contrast Typography (Dec 15, 2026)
+- **Compact Mobile (<768px) & Tablet (768px–1279px) Order Cards (`RestaurantOrderManagementView.jsx`):**
+  - Added `renderCompactMobileOrderCard(ord)` for the `xl:hidden` responsive grid (`1-col` Mobile, `2-col` Tablet), keeping the Desktop (`hidden xl:block`) scrollable full card untouched.
+  - Each compact Mobile/Tablet card renders 4 concise rows while preserving status-indicated borders (`getOrderCardBorderClasses`):
+    1. Header: `Order ID` + `Table` + `Time` + colored Status `<select>` pill.
+    2. Food Summary: overlapping mini food thumbnails + `{N} items · {First Item} +{N-1}` + orange `View All ↗` opening `Order Details`.
+    3. Payment & Total: live provider logo chips + provider names + compact payment status pill (`Verified`/`Collected`/`Pending`/`Awaiting`/`Rejected`) + right-aligned bold orange Total Amount.
+    4. Action Footer: `View Details`, contextual `Verify`/`Collect`/`Payment Details`, and `✓ Fulfilled` / `Cancelled` / `Update status`.
+- **High-Contrast Pure White / Black Text & Mobile Toolbar Scaling (`RestaurantOrderManagementView.jsx`):**
+  - Bumped Mobile & Tablet search input (`text-[15px] md:text-base`, `w-[18px]` icon), 5-tile mobile status grid (`text-base` count, `text-xs` label), and tablet horizontal pills (`text-[15px]`), applying pure white (`text-white`) in Dark Mode and pure black (`text-black`) in Light Mode across Search, Status Tabs, `Order Details` modal metadata/totals, `Workflow Status` chevron icon, `SIZE / PORTION`, `EXTRA ADD-ONS`, `×qty`, and `Item Total`.
