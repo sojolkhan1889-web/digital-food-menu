@@ -1679,3 +1679,12 @@ This file records all architectural specifications, resolved issues, feature imp
   - Updated the `Original` button in `CustomerPaymentReviewModal.jsx` Lightbox to convert `data:` URLs into `Blob` URLs before opening in a new tab so browsers do not block top-level `data:` URI navigation.
 - **Payment Modal Scrollbar Removal (`CustomerPaymentModal.jsx`):**
   - Applied the `.no-scrollbar` utility class to `CustomerPaymentModal.jsx`'s scrollable container (`max-h-[92dvh] overflow-y-auto no-scrollbar`) so the visible scrollbar bar is hidden while keeping mouse/wheel/touch scrolling fully functional.
+
+### Update: Order Management Mobile & Tablet App Layout (Dec 14, 2026)
+- **App-Style Mobile (<768px) & Tablet (768px–1279px) UI (`RestaurantOrderManagementView.jsx`, `RestaurantPanel.jsx`):**
+  - Added `onRefreshOrders` live Supabase re-fetch + payment refresh callback from `RestaurantPanel.jsx` into `RestaurantOrderManagementView`.
+  - Built a dedicated responsive App Layout (`xl:hidden`, keeping Desktop `xl:block` and sidebar/header navigation completely untouched):
+    - Compact App Header with **`Order Management`** title and live **`RefreshCw`** button.
+    - Full-width Search input (`Search order ID, table or item`) with clear button + **Filter & Sort** toggle button (`SlidersHorizontal`) expanding Payment Status (`All`, `Pending Verify`, `Awaiting Cash`, `Verified / Collected`, `No Payment Yet`) and Sort (`Newest`, `Oldest`, `Highest Amount`, `Lowest Amount`) controls.
+    - **5 Order Status Tabs** rendered as a 5-tile count grid on Mobile (`grid-cols-5`) and pill badges on Tablet (`md:flex`).
+    - **Single-Column (Mobile) / Two-Column (Tablet)** compact Order Cards featuring stacked Table/Time meta, Status Dropdown pill, divider-separated Food Items with thumbnail + inline `Qty N` badge + orange dotted `SIZE / PORTION` & `EXTRA ADD-ONS` timeline, Total Amount, compact single-strip Payment details (`Provider · Amount · Status · Action →`), `View Details` + `Fulfilled` footer, and centered square app pagination controls.

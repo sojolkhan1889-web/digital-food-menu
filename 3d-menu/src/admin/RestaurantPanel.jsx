@@ -4778,6 +4778,17 @@ export default function RestaurantPanel({
               hasPaymentsAccess={hasPaymentsAccess}
               restaurantId={panelRestoId}
               actorName={profileForm?.name || 'Restaurant Staff'}
+              onRefreshOrders={async () => {
+                if (panelRestoId) {
+                  const { data } = await supabase
+                    .from('orders')
+                    .select('*')
+                    .eq('restaurant_id', panelRestoId)
+                    .order('created_at', { ascending: false });
+                  if (Array.isArray(data)) setLiveRestoOrders(data);
+                }
+                await refreshCustomerPayments();
+              }}
               onPaymentUpdated={refreshCustomerPayments}
               onUpdateOrderStatus={(orderId, newStatus) => {
                 setLiveRestoOrders(prev =>
