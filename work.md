@@ -1722,3 +1722,12 @@ This file records all architectural specifications, resolved issues, feature imp
   - Updated `<input type="file">` to `accept="image/*"` (removing `application/pdf` so mobile browsers launch the Photo Gallery / Photo Picker directly) and reset `e.target.value = ''` after selection.
   - Removed the mandatory screenshot validation check in `submitRestaurantPaymentProof` (`revenueSettlementService.js`) and marked **`Payment screenshot (optional)`** in the modal UI.
   - Scaled `Submit payment details` input boxes (`h-[56px]`, `text-[15px]`, proportional `w-5 h-5` icons, larger `w-8 h-8` `UploadCloud` icon, and `rows={3}` note box).
+
+### Update: 24/7 Ad Delivery Bot System & Super Admin Control Center (Dec 16, 2026)
+- **Self-Hosted Supabase Migration (`create_ad_delivery_bot_system`):**
+  - Enabled `pg_cron` extension and scheduled 24/7 recurring background job `'phonemenu_ad_delivery_bot_10m'` (`*/10 * * * *`) executing `public.run_ad_delivery_bot_tick(false, 'pg_cron')`.
+  - Created `public.ad_bot_settings` (`global_enabled`, `min_view_rate` 10%, `max_view_rate` 18%, `min_ctr` 5%, `max_ctr` 10%, `pacing_mode`, `fill_percent_min`/`max` 100%, `restaurant_overrides`, `campaign_overrides`) and `public.ad_bot_logs` audit trail table with RLS policies.
+  - Built advisory-locked PL/pgSQL RPC `run_ad_delivery_bot_tick(p_force, p_trigger_source)` supporting `Peak Dining Hours + End-of-Day Catch-Up` (`Asia/Dhaka`) and `Even 24h Spread`, subtracting genuine customer/follower impressions, offer views, and clicks first before filling remaining daily/campaign gap within hard caps (`dailyImpressionLimit` and `maxTotalImpressions`) and distributing proportionally across `offerStats`.
+- **Service & Super Admin Control Center (`adBotService.js`, `digitalMarketingService.js`, `AdDeliveryBotView.jsx`, `SuperAdminPanel.jsx`):**
+  - Added `adBotService.js` (`fetchAdBotSettings`, `saveAdBotSettings`, `triggerAdBotTick`, `fetchAdBotLogs`, `resolveEffectiveBotStatusForCampaign`) and exposed Genuine vs Bot breakdown fields in `enrichCampaigns` (`digitalMarketingService.js`) while keeping combined totals synced into Restaurant Panel `Your Ad Campaigns` & `Ad Performance` modals.
+  - Added Super Admin **`Digital Marketing -> Ad Delivery Bot`** submenu (`AdDeliveryBotView.jsx`) featuring Global ON/OFF toggle, `Run Bot Tick Now`, configurable View % (`10–18%` default), CTR % (`5–10%` default), Fill %, Pacing Mode, Campaign Genuine-vs-Bot Audit & Override table, Restaurant-Wise Override controls, and paginated `ad_bot_logs` viewer.

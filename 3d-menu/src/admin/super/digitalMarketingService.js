@@ -193,16 +193,29 @@ export const enrichCampaigns = (store, restaurantsMap = new Map()) => {
     let totalImpressions = 0;
     let totalViews = 0;
     let totalClicks = 0;
+    let totalBotImpressions = 0;
+    let totalBotViews = 0;
+    let totalBotClicks = 0;
     const todayVisitors = new Set(Array.isArray(todayBucket.visitors) ? todayBucket.visitors : []);
     Object.values(campDaily).forEach(b => {
       totalImpressions += Number(b?.impressions || 0);
       totalViews += Number(b?.views || 0);
       totalClicks += Number(b?.clicks || 0);
+      totalBotImpressions += Number(b?.botImpressions || 0);
+      totalBotViews += Number(b?.botViews || 0);
+      totalBotClicks += Number(b?.botClicks || 0);
     });
 
     const todayImpressions = Number(todayBucket.impressions || 0);
     const todayViews = Number(todayBucket.views || 0);
     const todayClicks = Number(todayBucket.clicks || 0);
+    const todayBotImpressions = Number(todayBucket.botImpressions || 0);
+    const todayBotViews = Number(todayBucket.botViews || 0);
+    const todayBotClicks = Number(todayBucket.botClicks || 0);
+    const todayGenuineImpressions = Math.max(0, todayImpressions - todayBotImpressions);
+    const totalGenuineImpressions = Math.max(0, totalImpressions - totalBotImpressions);
+    const totalGenuineViews = Math.max(0, totalViews - totalBotViews);
+    const totalGenuineClicks = Math.max(0, totalClicks - totalBotClicks);
     const dailyLimit = Math.max(1, Number(c.dailyImpressionLimit || 1));
     const ctr = totalImpressions > 0 ? Number(((totalClicks / totalImpressions) * 100).toFixed(1)) : (totalClicks > 0 ? 100 : null);
     const restoMeta = restaurantsMap.get(String(c.restaurantId));
@@ -217,10 +230,20 @@ export const enrichCampaigns = (store, restaurantsMap = new Map()) => {
       todayImpressions,
       todayViews,
       todayClicks,
+      todayBotImpressions,
+      todayBotViews,
+      todayBotClicks,
+      todayGenuineImpressions,
       todayUniqueVisitors: todayVisitors.size,
       totalImpressions,
       totalViews,
       totalClicks,
+      totalBotImpressions,
+      totalBotViews,
+      totalBotClicks,
+      totalGenuineImpressions,
+      totalGenuineViews,
+      totalGenuineClicks,
       ctr,
       isDailyLimitReached: effectiveStatus === 'Running' && todayImpressions >= dailyLimit
     };

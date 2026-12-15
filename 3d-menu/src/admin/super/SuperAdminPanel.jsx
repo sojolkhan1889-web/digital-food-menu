@@ -51,6 +51,7 @@ import PaymentTransactionsView from './PaymentTransactionsView';
 import DigitalMarketingView from './DigitalMarketingView';
 import AdsPricingSettingsView from './AdsPricingSettingsView';
 import NotificationAdsSettingsView from './NotificationAdsSettingsView';
+import AdDeliveryBotView from './AdDeliveryBotView';
 import { fetchSuperAdminDGMMetrics, fetchDGMBillingLedger } from '../../data/dgmSessionStore';
 import { isSameCalendarDay } from '../../data/menuStore';
 import { supabase } from '../../lib/supabaseClient';
@@ -64,7 +65,7 @@ const NAV = [
   { name: 'Design & Themes', icon: Paintbrush, routes: ['Theme Library', 'Festival Campaigns'] },
   { name: 'Media & 3D Library', icon: ImageIcon, routes: ['Food Photos', '3D Models', 'Media Library'] },
   { name: 'Reports & Analytics', icon: ChartNoAxesCombined, routes: ['Menu Engagement', 'Business Reports'] },
-  { name: 'Digital Marketing', icon: Megaphone, routes: ['Marketing Overview', 'Ads Pricing Settings', 'Notification Ads Settings'] },
+  { name: 'Digital Marketing', icon: Megaphone, routes: ['Marketing Overview', 'Ads Pricing Settings', 'Notification Ads Settings', 'Ad Delivery Bot'] },
   { name: 'Support Center', icon: Headset, routes: [] },
   { name: 'Users & Roles', icon: Users, routes: ['Admins', 'Roles & Permissions'] },
   { name: 'Platform Settings', icon: Settings, routes: ['Service Fee Rules', 'Security & Audit Logs', 'System Configuration'] },
@@ -957,6 +958,12 @@ export default function SuperAdminPanel({ onLogout, onGoToCustomerMenu, onGoToRe
               />
             ) : current === 'Notification Ads Settings' ? (
               <NotificationAdsSettingsView
+                restaurants={restaurants}
+                onShowToast={showToast}
+                onNavigateDigitalMarketing={() => setCurrent('Marketing Overview')}
+              />
+            ) : current === 'Ad Delivery Bot' ? (
+              <AdDeliveryBotView
                 restaurants={restaurants}
                 onShowToast={showToast}
                 onNavigateDigitalMarketing={() => setCurrent('Marketing Overview')}
