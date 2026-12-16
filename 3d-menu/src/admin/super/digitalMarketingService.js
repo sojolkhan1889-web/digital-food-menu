@@ -598,6 +598,7 @@ export const recordAdImpression = async ({
     if (visitorToken) nextVisitors.add(String(visitorToken).slice(0, 48));
 
     campDaily[dateKey] = {
+      ...bucket,
       impressions: Number(bucket.impressions || 0) + 1,
       views: Number(bucket.views || 0),
       clicks: Number(bucket.clicks || 0),
