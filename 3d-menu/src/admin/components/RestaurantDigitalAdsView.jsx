@@ -22,6 +22,11 @@ import {
   Save,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  Share2,
+  UserPlus,
   MessageSquare,
   ClipboardList,
   Zap,
@@ -175,6 +180,15 @@ export default function RestaurantDigitalAdsView({
   const [requestSuccessRecord, setRequestSuccessRecord] = useState(null);
   const [detailsCampaign, setDetailsCampaign] = useState(null);
   const [detailsRequest, setDetailsRequest] = useState(null);
+  const perfKpiSliderRef = useRef(null);
+
+  const slidePerfKpiCards = (dir) => {
+    if (!perfKpiSliderRef.current) return;
+    perfKpiSliderRef.current.scrollBy({
+      left: dir * 320,
+      behavior: 'smooth'
+    });
+  };
 
   // Request Modal Form State
   const [editingRequestId, setEditingRequestId] = useState(null);
@@ -3201,60 +3215,132 @@ export default function RestaurantDigitalAdsView({
                 </span>
               </div>
 
-              {/* 4 Core Performance Boxes */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className={`rounded-xl border p-3.5 ${subSurface}`}>
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <Eye className="w-3.5 h-3.5 text-[#F97316]" />
-                    <span>{detailsCampaign.channel === 'more_offers' ? 'Ad Impressions' : 'Notifications Sent'}</span>
+              {/* Horizontal KPI Cards Slider (7 Cards on More Offers / 4 Cards on Others) */}
+              <div className="space-y-2">
+                {detailsCampaign.channel === 'more_offers' && (
+                  <div className="flex items-center justify-between">
+                    <span className={`text-[11px] font-bold uppercase tracking-wider ${mutedText}`}>
+                      Campaign Metrics (Slide for Likes, Shares &amp; Follows)
+                    </span>
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => slidePerfKpiCards(-1)}
+                        className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${isDark ? 'border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'}`}
+                        aria-label="Previous KPI cards"
+                      >
+                        <ChevronLeft className="w-4 h-4" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => slidePerfKpiCards(1)}
+                        className={`w-7 h-7 rounded-lg border flex items-center justify-center transition-colors cursor-pointer ${isDark ? 'border-slate-700 bg-slate-800/80 hover:bg-slate-700 text-slate-200' : 'border-slate-200 bg-white hover:bg-slate-50 text-slate-700'}`}
+                        aria-label="Next KPI cards"
+                      >
+                        <ChevronRight className="w-4 h-4" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="text-xl font-black tabular-nums mt-2">
-                    {Number(detailsCampaign.primaryVolume || 0).toLocaleString('en-US')}
-                  </div>
-                  <div className={`text-[11px] mt-1 ${mutedText}`}>
-                    {detailsCampaign.channel === 'more_offers' ? 'Times your ad appeared' : 'Accepted by push engine'}
-                  </div>
-                </div>
+                )}
 
-                <div className={`rounded-xl border p-3.5 ${subSurface}`}>
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <MousePointerClick className="w-3.5 h-3.5 text-amber-500" />
-                    <span>Total Clicks</span>
+                <div
+                  ref={perfKpiSliderRef}
+                  className={
+                    detailsCampaign.channel === 'more_offers'
+                      ? 'flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden'
+                      : 'grid grid-cols-2 sm:grid-cols-4 gap-3'
+                  }
+                >
+                  <div className={`rounded-xl border p-3.5 ${subSurface} ${detailsCampaign.channel === 'more_offers' ? 'min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start' : ''}`}>
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Eye className="w-3.5 h-3.5 text-[#F97316]" />
+                      <span>{detailsCampaign.channel === 'more_offers' ? 'Ad Impressions' : 'Notifications Sent'}</span>
+                    </div>
+                    <div className="text-xl font-black tabular-nums mt-2">
+                      {Number(detailsCampaign.primaryVolume || 0).toLocaleString('en-US')}
+                    </div>
+                    <div className={`text-[11px] mt-1 ${mutedText}`}>
+                      {detailsCampaign.channel === 'more_offers' ? 'Times your ad appeared' : 'Accepted by push engine'}
+                    </div>
                   </div>
-                  <div className="text-xl font-black tabular-nums mt-2">
-                    {Number(detailsCampaign.clicks || 0).toLocaleString('en-US')}
-                  </div>
-                  <div className={`text-[11px] mt-1 ${mutedText}`}>Valid interactions</div>
-                </div>
 
-                <div className={`rounded-xl border p-3.5 ${subSurface}`}>
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <Tag className="w-3.5 h-3.5 text-[#F97316]" />
-                    <span>{detailsCampaign.channel === 'notification' ? 'Opened / Views' : 'Offer Views'}</span>
+                  <div className={`rounded-xl border p-3.5 ${subSurface} ${detailsCampaign.channel === 'more_offers' ? 'min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start' : ''}`}>
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <MousePointerClick className="w-3.5 h-3.5 text-amber-500" />
+                      <span>Total Clicks</span>
+                    </div>
+                    <div className="text-xl font-black tabular-nums mt-2">
+                      {Number(detailsCampaign.clicks || 0).toLocaleString('en-US')}
+                    </div>
+                    <div className={`text-[11px] mt-1 ${mutedText}`}>Valid interactions</div>
                   </div>
-                  <div className="text-xl font-black tabular-nums mt-2">
-                    {Number(detailsCampaign.offerViews || 0).toLocaleString('en-US')}
-                  </div>
-                  <div className={`text-[11px] mt-1 ${mutedText}`}>Offer details opened</div>
-                </div>
 
-                <div className={`rounded-xl border p-3.5 ${subSurface}`}>
-                  <div className="flex items-center gap-1.5 text-xs font-bold">
-                    <BarChart3 className="w-3.5 h-3.5 text-emerald-600" />
-                    <span>Click-Through Rate</span>
+                  <div className={`rounded-xl border p-3.5 ${subSurface} ${detailsCampaign.channel === 'more_offers' ? 'min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start' : ''}`}>
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <Tag className="w-3.5 h-3.5 text-[#F97316]" />
+                      <span>{detailsCampaign.channel === 'notification' ? 'Opened / Views' : 'Offer Views'}</span>
+                    </div>
+                    <div className="text-xl font-black tabular-nums mt-2">
+                      {Number(detailsCampaign.offerViews || 0).toLocaleString('en-US')}
+                    </div>
+                    <div className={`text-[11px] mt-1 ${mutedText}`}>Offer details opened</div>
                   </div>
-                  <div className="text-xl font-black tabular-nums mt-2 text-emerald-600">
-                    {detailsCampaign.ctr !== null ? `${detailsCampaign.ctr}%` : '—'}
+
+                  <div className={`rounded-xl border p-3.5 ${subSurface} ${detailsCampaign.channel === 'more_offers' ? 'min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start' : ''}`}>
+                    <div className="flex items-center gap-1.5 text-xs font-bold">
+                      <BarChart3 className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>Click-Through Rate</span>
+                    </div>
+                    <div className="text-xl font-black tabular-nums mt-2 text-emerald-600">
+                      {detailsCampaign.ctr !== null ? `${detailsCampaign.ctr}%` : '—'}
+                    </div>
+                    <div className={`text-[11px] mt-1 ${mutedText}`}>{detailsCampaign.ctrLabel}</div>
                   </div>
-                  <div className={`text-[11px] mt-1 ${mutedText}`}>{detailsCampaign.ctrLabel}</div>
+
+                  {detailsCampaign.channel === 'more_offers' && (
+                    <>
+                      <div className={`rounded-xl border p-3.5 min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start ${subSurface}`}>
+                        <div className="flex items-center gap-1.5 text-xs font-bold">
+                          <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+                          <span>Total Likes</span>
+                        </div>
+                        <div className="text-xl font-black tabular-nums mt-2 text-rose-500">
+                          {Number(detailsCampaign.likes || 0).toLocaleString('en-US')}
+                        </div>
+                        <div className={`text-[11px] mt-1 ${mutedText}`}>Offer reactions</div>
+                      </div>
+
+                      <div className={`rounded-xl border p-3.5 min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start ${subSurface}`}>
+                        <div className="flex items-center gap-1.5 text-xs font-bold">
+                          <Share2 className="w-3.5 h-3.5 text-sky-500" />
+                          <span>Total Shares</span>
+                        </div>
+                        <div className="text-xl font-black tabular-nums mt-2 text-sky-500">
+                          {Number(detailsCampaign.shares || 0).toLocaleString('en-US')}
+                        </div>
+                        <div className={`text-[11px] mt-1 ${mutedText}`}>Offer link shares</div>
+                      </div>
+
+                      <div className={`rounded-xl border p-3.5 min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start ${subSurface}`}>
+                        <div className="flex items-center gap-1.5 text-xs font-bold">
+                          <UserPlus className="w-3.5 h-3.5 text-amber-500" />
+                          <span>New Followers</span>
+                        </div>
+                        <div className="text-xl font-black tabular-nums mt-2 text-amber-500">
+                          {Number(detailsCampaign.follows || 0).toLocaleString('en-US')}
+                        </div>
+                        <div className={`text-[11px] mt-1 ${mutedText}`}>From this campaign</div>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
 
               {/* Performance Over Time Bar Chart */}
               <div className={`rounded-2xl border p-4 space-y-3 ${subSurface}`}>
-                <div className="flex items-center justify-between">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="text-xs sm:text-sm font-extrabold">Performance Over Time</div>
-                  <div className="flex items-center gap-4 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-3 text-[11px]">
                     <span className="inline-flex items-center gap-1.5">
                       <span className="w-2.5 h-2.5 rounded-full bg-[#F97316]" />
                       {detailsCampaign.channel === 'more_offers' ? 'Ad Impressions' : 'Notifications Sent'}
@@ -3263,6 +3349,18 @@ export default function RestaurantDigitalAdsView({
                       <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
                       Offer Views
                     </span>
+                    {detailsCampaign.channel === 'more_offers' && (
+                      <>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
+                          Likes
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                          <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
+                          Shares
+                        </span>
+                      </>
+                    )}
                   </div>
                 </div>
 
@@ -3272,25 +3370,41 @@ export default function RestaurantDigitalAdsView({
                   </div>
                 ) : (() => {
                   const series = detailsCampaign.analytics.dailySeries.slice(-10);
-                  const maxVal = Math.max(1, ...series.map(d => Math.max(d.impressions || 0, d.views || 0)));
+                  const maxVal = Math.max(1, ...series.map(d => Math.max(d.impressions || 0, d.views || 0, d.likes || 0, d.shares || 0)));
                   return (
                     <div className="h-40 flex items-end justify-around gap-2 pt-4 px-2 border-b border-slate-200 dark:border-slate-700">
                       {series.map(d => {
                         const impH = Math.max(d.impressions > 0 ? 8 : 0, Math.round(((d.impressions || 0) / maxVal) * 100));
                         const viewH = Math.max(d.views > 0 ? 8 : 0, Math.round(((d.views || 0) / maxVal) * 100));
+                        const likeH = Math.max((d.likes || 0) > 0 ? 8 : 0, Math.round(((d.likes || 0) / maxVal) * 100));
+                        const shareH = Math.max((d.shares || 0) > 0 ? 8 : 0, Math.round(((d.shares || 0) / maxVal) * 100));
                         return (
-                          <div key={d.dateKey} className="flex-1 flex flex-col items-center gap-1.5 max-w-[54px]">
-                            <div className="w-full h-28 flex items-end justify-center gap-1.5">
+                          <div key={d.dateKey} className="flex-1 flex flex-col items-center gap-1.5 max-w-[58px]">
+                            <div className="w-full h-28 flex items-end justify-center gap-1">
                               <div
-                                className="w-3.5 sm:w-4 rounded-t-md bg-[#F97316] transition-all"
+                                className="w-2.5 sm:w-3 rounded-t-md bg-[#F97316] transition-all"
                                 style={{ height: `${impH}%` }}
                                 title={`${d.impressions} ${detailsCampaign.primaryVolumeLabel}`}
                               />
                               <div
-                                className="w-3.5 sm:w-4 rounded-t-md bg-emerald-500 transition-all"
+                                className="w-2.5 sm:w-3 rounded-t-md bg-emerald-500 transition-all"
                                 style={{ height: `${viewH}%` }}
                                 title={`${d.views} Offer Views`}
                               />
+                              {detailsCampaign.channel === 'more_offers' && (
+                                <>
+                                  <div
+                                    className="w-2 sm:w-2.5 rounded-t-md bg-rose-500 transition-all"
+                                    style={{ height: `${likeH}%` }}
+                                    title={`${d.likes || 0} Likes`}
+                                  />
+                                  <div
+                                    className="w-2 sm:w-2.5 rounded-t-md bg-sky-500 transition-all"
+                                    style={{ height: `${shareH}%` }}
+                                    title={`${d.shares || 0} Shares`}
+                                  />
+                                </>
+                              )}
                             </div>
                             <span className={`text-[10px] font-semibold whitespace-nowrap ${mutedText}`}>{d.label}</span>
                           </div>
@@ -3310,24 +3424,30 @@ export default function RestaurantDigitalAdsView({
                   {(!detailsCampaign.analytics?.whereAppeared || detailsCampaign.analytics.whereAppeared.length === 0) ? (
                     <div className={`p-4 text-xs ${mutedText}`}>No partner restaurant impressions recorded yet.</div>
                   ) : (
-                    <table className="w-full text-left text-xs">
-                      <thead className={`${isDark ? 'text-slate-400' : 'text-slate-500'} border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
-                        <tr>
-                          <th className="px-4 py-2.5">Restaurant</th>
-                          <th className="px-4 py-2.5 text-right">Impressions</th>
-                          <th className="px-4 py-2.5 text-right">Views</th>
-                        </tr>
-                      </thead>
-                      <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200/70'}`}>
-                        {detailsCampaign.analytics.whereAppeared.map(src => (
-                          <tr key={src.restaurantId}>
-                            <td className="px-4 py-2.5 font-semibold">{src.name}</td>
-                            <td className="px-4 py-2.5 text-right font-bold tabular-nums">{Number(src.impressions || 0).toLocaleString('en-US')}</td>
-                            <td className="px-4 py-2.5 text-right font-bold tabular-nums">{Number(src.views || 0).toLocaleString('en-US')}</td>
+                    <div className="overflow-x-auto">
+                      <table className="w-full text-left text-xs">
+                        <thead className={`${isDark ? 'text-slate-400' : 'text-slate-500'} border-b ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
+                          <tr>
+                            <th className="px-4 py-2.5">Restaurant</th>
+                            <th className="px-3 py-2.5 text-right">Impressions</th>
+                            <th className="px-3 py-2.5 text-right">Views</th>
+                            <th className="px-3 py-2.5 text-right">Total Likes</th>
+                            <th className="px-4 py-2.5 text-right">Total Shares</th>
                           </tr>
-                        ))}
-                      </tbody>
-                    </table>
+                        </thead>
+                        <tbody className={`divide-y ${isDark ? 'divide-slate-800' : 'divide-slate-200/70'}`}>
+                          {detailsCampaign.analytics.whereAppeared.map(src => (
+                            <tr key={src.restaurantId}>
+                              <td className="px-4 py-2.5 font-semibold whitespace-nowrap">{src.name}</td>
+                              <td className="px-3 py-2.5 text-right font-bold tabular-nums">{Number(src.impressions || 0).toLocaleString('en-US')}</td>
+                              <td className="px-3 py-2.5 text-right font-bold tabular-nums">{Number(src.views || 0).toLocaleString('en-US')}</td>
+                              <td className="px-3 py-2.5 text-right font-bold tabular-nums text-rose-500">{Number(src.likes || 0).toLocaleString('en-US')}</td>
+                              <td className="px-4 py-2.5 text-right font-bold tabular-nums text-sky-500">{Number(src.shares || 0).toLocaleString('en-US')}</td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
                   )}
                 </div>
               )}

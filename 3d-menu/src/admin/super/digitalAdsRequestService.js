@@ -945,6 +945,9 @@ export const getRestaurantDigitalAdsOverview = async (restaurantId, forceRefresh
       primaryVolume: isScheduled ? 0 : c.totalImpressions,
       offerViews: isScheduled ? 0 : c.totalViews,
       clicks: isScheduled ? 0 : c.totalClicks,
+      likes: isScheduled ? 0 : Number(c.totalLikes || 0),
+      shares: isScheduled ? 0 : Number(c.totalShares || 0),
+      follows: isScheduled ? 0 : Number(c.totalFollows || 0),
       ctr: isScheduled ? null : c.ctr,
       ctrLabel: 'Clicks / Impressions',
       campaignFee: Number(c.campaignFee || 0),
@@ -960,7 +963,9 @@ export const getRestaurantDigitalAdsOverview = async (restaurantId, forceRefresh
           restaurantId: s.restaurantId,
           name: s.name,
           impressions: s.impressions,
-          views: s.views
+          views: s.views,
+          likes: Number(s.likes || 0),
+          shares: Number(s.shares || 0)
         }))
       },
       createdAt: c.createdAt

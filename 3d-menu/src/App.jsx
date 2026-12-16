@@ -41,7 +41,9 @@ import {
   Send,
   Clock,
   FileText,
-  Tag
+  Tag,
+  Heart,
+  Share2
 } from 'lucide-react';
 
 import foodGif from './assets/Food.gif';
@@ -141,6 +143,9 @@ import {
   getEligibleMoreOffers,
   recordAdImpression,
   recordAdClick,
+  recordAdLike,
+  recordAdShare,
+  recordAdFollow,
   getRestaurantFeaturedSliders
 } from './admin/super/digitalMarketingService';
 import {
@@ -1733,6 +1738,203 @@ export default function App() {
 
   const modalImpressionRecordedRef = useRef(new Set());
   const moreOffersSessionIdRef = useRef('');
+  const [likedOffersMap, setLikedOffersMap] = useState(() => {
+    try {
+      const saved = localStorage.getItem('dgm_liked_offers_v1');
+      return saved ? JSON.parse(saved) : {};
+    } catch {
+      return {};
+    }
+  });
+  const [bouncingHeartKey, setBouncingHeartKey] = useState(null);
+  const [followedRestaurantsMap, setFollowedRestaurantsMap] = useState({});
+  const [socialDeltaMap, setSocialDeltaMap] = useState({});
+  const [shareToastMsg, setShareToastMsg] = useState('');
+  const shareToastTimerRef = useRef(null);
+
+  const showShareFeedbackToast = (msg) => {
+    setShareToastMsg(msg);
+    if (shareToastTimerRef.current) clearTimeout(shareToastTimerRef.current);
+    shareToastTimerRef.current = setTimeout(() => setShareToastMsg(''), 3200);
+  };
+
+  const handleReactOffer = async (campaignId, isSponsored, rMeta, primaryOffer) => {
+    if (!rMeta?.id) return;
+    const actionKey = `${isSponsored && campaignId ? campaignId : 'org_' + rMeta.id}_${primaryOffer?.id || 'main'}`;
+    setBouncingHeartKey(actionKey);
+    setTimeout(() => {
+      setBouncingHeartKey((cur) => (cur === actionKey ? null : cur));
+    }, 2600);
+
+    if (likedOffersMap[actionKey]) return;
+
+    const nextLiked = { ...likedOffersMap, [actionKey]: true };
+    setLikedOffersMap(nextLiked);
+    try {
+      localStorage.setItem('dgm_liked_offers_v1', JSON.stringify(nextLiked));
+    } catch {}
+
+    setSocialDeltaMap((prev) => ({
+      ...prev,
+      [actionKey]: {
+        likes: (prev[actionKey]?.likes || 0) + 1,
+        shares: prev[actionKey]?.shares || 0
+      }
+    }));
+
+    if (isSponsored && campaignId) {
+      try {
+        await recordAdLike({
+          campaignId,
+          offerId: primaryOffer?.id || null,
+          offerTitle: primaryOffer?.title || '',
+          sourceRestaurantId: currentRestoId,
+          sourceRestaurantName: restaurantProfile?.name || activeRestaurant?.name || currentRestoId,
+          visitorToken: getOrCreateVisitorToken()
+        });
+      } catch {}
+    }
+  };
+
+  const handleShareOffer = async (campaignId, isSponsored, rMeta, primaryOffer) => {
+    if (!rMeta?.id) return;
+    const actionKey = `${isSponsored && campaignId ? campaignId : 'org_' + rMeta.id}_${primaryOffer?.id || 'main'}`;
+    const primaryPath = getPrimaryMenuPath(rMeta);
+    const origin = typeof window !== 'undefined' ? window.location.origin : 'https://phonemenu.online';
+    const urlParams = new URLSearchParams();
+    if (primaryOffer?.id) urlParams.set('openSlide', String(primaryOffer.id));
+    if (primaryOffer?.foodId) urlParams.set('foodId', String(primaryOffer.foodId));
+    if (isSponsored && campaignId) {
+      urlParams.set('share_cid', String(campaignId));
+      urlParams.set('src', String(currentRestoId));
+      urlParams.set('src_name', String(restaurantProfile?.name || activeRestaurant?.name || currentRestoId));
+    }
+    const shareUrl = `${origin}${primaryPath}${urlParams.toString() ? `?${urlParams.toString()}` : ''}`;
+
+    const offerTitle = (customerLanguage === 'bn' && (primaryOffer?.title_bn || primaryOffer?.title_native))
+      ? (primaryOffer?.title_bn || primaryOffer?.title_native)
+      : (primaryOffer?.title ? translateFoodTitle(primaryOffer.title, customerLanguage) : (rMeta?.name || 'Special Offer'));
+    const priceStr = primaryOffer?.price ? `${rMeta.currency || '৳'}${formatPrice(primaryOffer.price)}` : '';
+    const shareTitle = `${rMeta.name} — ${offerTitle}`;
+    const shareText = customerLanguage === 'bn'
+      ? `${rMeta.name}-এ "${offerTitle}" মাত্র ${priceStr}! অফারটি দেখতে লিংকে ট্যাপ করুন:`
+      : `Check out "${offerTitle}" at ${rMeta.name}${priceStr ? ` for ${priceStr}` : ''}!`;
+
+    let sharedCompleted = false;
+    let usedClipboard = false;
+
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
+      try {
+        let sharedWithFile = false;
+        const imgSrc = primaryOffer?.image || primaryOffer?.bgImage || rMeta?.logo;
+        if (imgSrc && typeof navigator.canShare === 'function') {
+          try {
+            const resp = await fetch(imgSrc);
+            if (resp.ok) {
+              const blob = await resp.blob();
+              const ext = blob.type && blob.type.includes('png') ? 'png' : 'jpg';
+              const file = new File([blob], `offer-preview.${ext}`, { type: blob.type || 'image/png' });
+              if (navigator.canShare({ files: [file] })) {
+                await navigator.share({
+                  files: [file],
+                  title: shareTitle,
+                  text: shareText,
+                  url: shareUrl
+                });
+                sharedWithFile = true;
+                sharedCompleted = true;
+              }
+            }
+          } catch {}
+        }
+
+        if (!sharedWithFile) {
+          await navigator.share({
+            title: shareTitle,
+            text: shareText,
+            url: shareUrl
+          });
+          sharedCompleted = true;
+        }
+      } catch (err) {
+        if (err?.name === 'AbortError') {
+          return;
+        }
+      }
+    }
+
+    if (!sharedCompleted && typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      try {
+        await navigator.clipboard.writeText(`${shareText}\n${shareUrl}`);
+        sharedCompleted = true;
+        usedClipboard = true;
+      } catch {}
+    }
+
+    if (!sharedCompleted && typeof document !== 'undefined') {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = `${shareText}\n${shareUrl}`;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        sharedCompleted = true;
+        usedClipboard = true;
+      } catch {}
+    }
+
+    if (!sharedCompleted) return;
+
+    showShareFeedbackToast(
+      usedClipboard
+        ? (customerLanguage === 'bn' ? 'অফার ও লিংক কপি হয়েছে! শেয়ার করতে পেস্ট করুন।' : 'Offer invite & link copied! Paste anywhere to share.')
+        : (customerLanguage === 'bn' ? 'অফারটি শেয়ার করা হয়েছে!' : 'Offer shared successfully!')
+    );
+
+    setSocialDeltaMap((prev) => ({
+      ...prev,
+      [actionKey]: {
+        likes: prev[actionKey]?.likes || 0,
+        shares: (prev[actionKey]?.shares || 0) + 1
+      }
+    }));
+
+    if (isSponsored && campaignId) {
+      try {
+        await recordAdShare({
+          campaignId,
+          offerId: primaryOffer?.id || null,
+          offerTitle: primaryOffer?.title || '',
+          sourceRestaurantId: currentRestoId,
+          sourceRestaurantName: restaurantProfile?.name || activeRestaurant?.name || currentRestoId
+        });
+      } catch {}
+    }
+  };
+
+  const handleFollowFromMoreOffers = async (campaignId, isSponsored, rMeta) => {
+    if (!rMeta?.id) return;
+    setFollowedRestaurantsMap((prev) => ({ ...prev, [rMeta.id]: true }));
+    if (String(rMeta.id) === String(currentRestoId)) {
+      setIsFollowing(true);
+    }
+    try {
+      await recordRestaurantFollow(rMeta.id);
+    } catch {}
+    if (isSponsored && campaignId) {
+      try {
+        await recordAdFollow({
+          campaignId,
+          sourceRestaurantId: currentRestoId,
+          sourceRestaurantName: restaurantProfile?.name || activeRestaurant?.name || currentRestoId,
+          visitorToken: getOrCreateVisitorToken()
+        });
+      } catch {}
+    }
+  };
 
   const handleValidSponsoredImpression = async (campaignId, offer) => {
     if (!campaignId || !offer?.id) return;
@@ -1766,6 +1968,14 @@ export default function App() {
       );
       if (Array.isArray(groups)) {
         setPlatformOfferGroups(groups);
+        const followSync = {};
+        groups.forEach((g) => {
+          const rid = g?.restaurant?.id;
+          if (rid) {
+            followSync[rid] = isCustomerFollowingRestaurant(rid) || (String(rid) === String(currentRestoId) && isFollowing);
+          }
+        });
+        setFollowedRestaurantsMap((prev) => ({ ...prev, ...followSync }));
       }
     } finally {
       setIsLoadingPlatformOffers(false);
@@ -2256,6 +2466,9 @@ export default function App() {
         const openFood = params.get('foodId');
         const notifCid = params.get('notif_cid') || '';
         const notifToken = params.get('notif_token') || '';
+        const shareCid = params.get('share_cid') || '';
+        const srcRestoId = params.get('src') || '';
+        const srcRestoName = params.get('src_name') || '';
         if (!openSlide && !openFood) return;
 
         let opened = handleActivateOfferDish(openSlide, openFood, {
@@ -2278,6 +2491,22 @@ export default function App() {
         }
 
         if (opened && !cancelled) {
+          if (shareCid) {
+            try {
+              const dedupKey = `dgm_share_landing_${shareCid}_${openSlide || openFood || 'main'}`;
+              if (!sessionStorage.getItem(dedupKey)) {
+                sessionStorage.setItem(dedupKey, '1');
+                recordAdClick({
+                  campaignId: shareCid,
+                  offerId: openSlide || openFood || null,
+                  offerTitle: '',
+                  sourceRestaurantId: srcRestoId || 'shared_link',
+                  sourceRestaurantName: srcRestoName || 'Shared Offer Link',
+                  actionType: 'explore_offer'
+                }).catch(() => {});
+              }
+            } catch {}
+          }
           window.history.replaceState({}, '', window.location.pathname);
         }
       } catch (e) {
@@ -6923,6 +7152,11 @@ export default function App() {
 
             {/* Scrollable Restaurant-wise Offers List */}
             <div ref={moreOffersScrollContainerRef} className="flex-1 overflow-y-auto pt-4 pb-4 space-y-4 pr-0.5 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden">
+              {shareToastMsg && (
+                <div className="sticky top-0 z-20 mx-auto max-w-md px-3.5 py-2 rounded-xl bg-emerald-500/95 text-white text-xs font-bold text-center shadow-lg border border-emerald-300/40 backdrop-blur-md">
+                  {shareToastMsg}
+                </div>
+              )}
               {isLoadingPlatformOffers ? (
                 <div className="py-16 flex flex-col items-center justify-center text-center gap-3">
                   <div className="w-9 h-9 rounded-full border-2 border-[#F59E0B]/30 border-t-[#F59E0B] animate-spin" />
@@ -6938,7 +7172,20 @@ export default function App() {
                   </p>
                 </div>
               ) : (
-                platformOfferGroups.map(({ campaignId, isSponsored, restaurant: rMeta, offers: rOffers }) => (
+                platformOfferGroups.map(({ campaignId, isSponsored, restaurant: rMeta, offers: rOffers, campaignLikes = 0, campaignShares = 0 }) => {
+                  const primaryOffer = rOffers[0] || {};
+                  const actionKey = `${isSponsored && campaignId ? campaignId : 'org_' + rMeta.id}_${primaryOffer?.id || 'main'}`;
+                  const isLiked = Boolean(likedOffersMap[actionKey]);
+                  const isBouncing = bouncingHeartKey === actionKey;
+                  const delta = socialDeltaMap[actionKey] || { likes: 0, shares: 0 };
+                  const displayLikes = Number(campaignLikes || 0) + delta.likes;
+                  const displayShares = Number(campaignShares || 0) + delta.shares;
+                  const isRestoFollowed = Boolean(
+                    followedRestaurantsMap[rMeta.id] ||
+                    isCustomerFollowingRestaurant(rMeta.id) ||
+                    (String(rMeta.id) === String(currentRestoId) && isFollowing)
+                  );
+                  return (
                   <div
                     key={`${isSponsored ? 'ad_' + campaignId : 'org'}_${rMeta.id}`}
                     className="rounded-[24px] bg-white/[0.03] border border-white/15 p-3.5 sm:p-4 space-y-3 shadow-[0_8px_30px_rgba(0,0,0,0.45)]"
@@ -6958,9 +7205,19 @@ export default function App() {
                           )}
                         </div>
                         <div className="min-w-0">
-                          <h4 className="text-white font-extrabold text-base sm:text-lg leading-tight truncate">
-                            {rMeta.name}
-                          </h4>
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <h4 className="text-white font-extrabold text-base sm:text-lg leading-tight truncate">
+                              {rMeta.name}
+                            </h4>
+                            {isRestoFollowed && (
+                              <span
+                                className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#F59E0B] text-black shrink-0 shadow-sm"
+                                title={customerLanguage === 'bn' ? 'ফলো করা হয়েছে' : 'Following'}
+                              >
+                                <Check className="w-2.5 h-2.5 stroke-[3.5]" />
+                              </span>
+                            )}
+                          </div>
                           {isSponsored ? (
                             <div className="mt-0.5 space-y-0.5">
                               <div className="flex items-center gap-1.5 text-xs leading-tight">
@@ -7062,8 +7319,59 @@ export default function App() {
                         </MoreOffersCardItem>
                       ))}
                     </div>
+
+                    {/* Social Engagement Bar: Love React + Share + Follow */}
+                    <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-5">
+                        {/* React (Love) Button */}
+                        <button
+                          type="button"
+                          onClick={() => handleReactOffer(campaignId, isSponsored, rMeta, primaryOffer)}
+                          className="inline-flex items-center gap-2 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer group/like"
+                          aria-label={customerLanguage === 'bn' ? 'লাইক দিন' : 'Like offer'}
+                        >
+                          <span
+                            className={`inline-flex items-center justify-center transition-all ${
+                              isLiked
+                                ? 'w-7 h-7 rounded-full bg-[#F43F5E] text-white shadow-[0_0_12px_rgba(244,63,94,0.45)]'
+                                : 'w-7 h-7 rounded-full text-white/90 group-hover/like:text-[#F43F5E]'
+                            } ${isBouncing ? 'animate-heart-bounce' : ''}`}
+                          >
+                            <Heart className={`w-4 h-4 ${isLiked ? 'fill-white text-white' : 'stroke-[2.2]'}`} />
+                          </span>
+                          <span className="text-sm font-bold tabular-nums tracking-tight text-white">
+                            {customerLanguage === 'bn' ? toBengaliDigits(displayLikes) : displayLikes}
+                          </span>
+                        </button>
+
+                        {/* Share Button */}
+                        <button
+                          type="button"
+                          onClick={() => handleShareOffer(campaignId, isSponsored, rMeta, primaryOffer)}
+                          className="inline-flex items-center gap-2 text-white hover:text-[#F59E0B] active:scale-95 transition-all cursor-pointer"
+                          aria-label={customerLanguage === 'bn' ? 'শেয়ার করুন' : 'Share offer'}
+                        >
+                          <Share2 className="w-4 h-4 stroke-[2.2]" />
+                          <span className="text-sm font-bold tabular-nums tracking-tight">
+                            {customerLanguage === 'bn' ? toBengaliDigits(displayShares) : displayShares}
+                          </span>
+                        </button>
+                      </div>
+
+                      {!isRestoFollowed && (
+                        <button
+                          type="button"
+                          onClick={() => handleFollowFromMoreOffers(campaignId, isSponsored, rMeta)}
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#F59E0B]/75 bg-[#F59E0B]/[0.06] hover:bg-[#F59E0B]/20 active:scale-95 text-[#F59E0B] text-xs font-bold transition-all cursor-pointer shrink-0"
+                        >
+                          <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+                          <span>{customerLanguage === 'bn' ? 'ফলো করুন' : 'Follow'}</span>
+                        </button>
+                      )}
+                    </div>
                   </div>
-                ))
+                  );
+                })
               )}
             </div>
           </div>

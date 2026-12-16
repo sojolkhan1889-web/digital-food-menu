@@ -193,22 +193,37 @@ export const enrichCampaigns = (store, restaurantsMap = new Map()) => {
     let totalImpressions = 0;
     let totalViews = 0;
     let totalClicks = 0;
+    let totalLikes = 0;
+    let totalShares = 0;
+    let totalFollows = 0;
     let totalBotImpressions = 0;
     let totalBotViews = 0;
     let totalBotClicks = 0;
+    let totalBotLikes = 0;
+    let totalBotShares = 0;
+    let totalBotFollows = 0;
     const todayVisitors = new Set(Array.isArray(todayBucket.visitors) ? todayBucket.visitors : []);
     Object.values(campDaily).forEach(b => {
       totalImpressions += Number(b?.impressions || 0);
       totalViews += Number(b?.views || 0);
       totalClicks += Number(b?.clicks || 0);
+      totalLikes += Number(b?.likes || 0);
+      totalShares += Number(b?.shares || 0);
+      totalFollows += Number(b?.follows || 0);
       totalBotImpressions += Number(b?.botImpressions || 0);
       totalBotViews += Number(b?.botViews || 0);
       totalBotClicks += Number(b?.botClicks || 0);
+      totalBotLikes += Number(b?.botLikes || 0);
+      totalBotShares += Number(b?.botShares || 0);
+      totalBotFollows += Number(b?.botFollows || 0);
     });
 
     const todayImpressions = Number(todayBucket.impressions || 0);
     const todayViews = Number(todayBucket.views || 0);
     const todayClicks = Number(todayBucket.clicks || 0);
+    const todayLikes = Number(todayBucket.likes || 0);
+    const todayShares = Number(todayBucket.shares || 0);
+    const todayFollows = Number(todayBucket.follows || 0);
     const todayBotImpressions = Number(todayBucket.botImpressions || 0);
     const todayBotViews = Number(todayBucket.botViews || 0);
     const todayBotClicks = Number(todayBucket.botClicks || 0);
@@ -216,6 +231,9 @@ export const enrichCampaigns = (store, restaurantsMap = new Map()) => {
     const totalGenuineImpressions = Math.max(0, totalImpressions - totalBotImpressions);
     const totalGenuineViews = Math.max(0, totalViews - totalBotViews);
     const totalGenuineClicks = Math.max(0, totalClicks - totalBotClicks);
+    const totalGenuineLikes = Math.max(0, totalLikes - totalBotLikes);
+    const totalGenuineShares = Math.max(0, totalShares - totalBotShares);
+    const totalGenuineFollows = Math.max(0, totalFollows - totalBotFollows);
     const dailyLimit = Math.max(1, Number(c.dailyImpressionLimit || 1));
     const ctr = totalImpressions > 0 ? Number(((totalClicks / totalImpressions) * 100).toFixed(1)) : (totalClicks > 0 ? 100 : null);
     const restoMeta = restaurantsMap.get(String(c.restaurantId));
@@ -230,6 +248,9 @@ export const enrichCampaigns = (store, restaurantsMap = new Map()) => {
       todayImpressions,
       todayViews,
       todayClicks,
+      todayLikes,
+      todayShares,
+      todayFollows,
       todayBotImpressions,
       todayBotViews,
       todayBotClicks,
@@ -238,12 +259,21 @@ export const enrichCampaigns = (store, restaurantsMap = new Map()) => {
       totalImpressions,
       totalViews,
       totalClicks,
+      totalLikes,
+      totalShares,
+      totalFollows,
       totalBotImpressions,
       totalBotViews,
       totalBotClicks,
+      totalBotLikes,
+      totalBotShares,
+      totalBotFollows,
       totalGenuineImpressions,
       totalGenuineViews,
       totalGenuineClicks,
+      totalGenuineLikes,
+      totalGenuineShares,
+      totalGenuineFollows,
       ctr,
       isDailyLimitReached: effectiveStatus === 'Running' && todayImpressions >= dailyLimit
     };
@@ -520,16 +550,31 @@ export const getEligibleMoreOffers = async (viewerRestaurantId, viewerCurrency =
     const eligibleOffers = (liveGroup.offers || []).filter(off => selectedSet.has(String(off.id)));
     if (eligibleOffers.length === 0) return;
 
+    const offerSocialCounts = {};
+    const campOfferStats = store.offerStats?.[c.id] || {};
     eligibleOffers.forEach(off => {
-      sponsoredOfferKeySet.add(`${advRestoId}::${String(off.id)}`);
+      const oIdStr = String(off.id);
+      sponsoredOfferKeySet.add(`${advRestoId}::${oIdStr}`);
+      const oStat = campOfferStats[oIdStr] || {};
+      offerSocialCounts[oIdStr] = {
+        likes: Number(oStat.likes || 0),
+        shares: Number(oStat.shares || 0)
+      };
     });
+
+    const campDailyAll = Object.values(store.dailyStats?.[c.id] || {});
+    const campaignLikes = campDailyAll.reduce((s, b) => s + Number(b?.likes || 0), 0);
+    const campaignShares = campDailyAll.reduce((s, b) => s + Number(b?.shares || 0), 0);
 
     eligibleSponsoredGroups.push({
       campaignId: c.id,
       campaignTimezone: c.timezone || DEFAULT_TIMEZONE,
       isSponsored: true,
       restaurant: liveGroup.restaurant,
-      offers: eligibleOffers
+      offers: eligibleOffers,
+      offerSocialCounts,
+      campaignLikes,
+      campaignShares
     });
   });
 
@@ -610,6 +655,7 @@ export const recordAdImpression = async ({
     const campOffers = { ...(offerStats[campaignId] || {}) };
     const prevOff = campOffers[offerId] || { title: offerTitle || offerId, impressions: 0, views: 0, clicks: 0 };
     campOffers[offerId] = {
+      ...prevOff,
       title: offerTitle || prevOff.title,
       impressions: Number(prevOff.impressions || 0) + 1,
       views: Number(prevOff.views || 0),
@@ -622,6 +668,7 @@ export const recordAdImpression = async ({
     const campSources = { ...(sourceStats[campaignId] || {}) };
     const prevSrc = campSources[srcKey] || { name: sourceRestaurantName || srcKey, impressions: 0, views: 0, clicks: 0 };
     campSources[srcKey] = {
+      ...prevSrc,
       name: sourceRestaurantName || prevSrc.name,
       impressions: Number(prevSrc.impressions || 0) + 1,
       views: Number(prevSrc.views || 0),
@@ -680,6 +727,7 @@ export const recordAdClick = async ({
       const campOffers = { ...(offerStats[campaignId] || {}) };
       const prevOff = campOffers[offerId] || { title: offerTitle || offerId, impressions: 0, views: 0, clicks: 0 };
       campOffers[offerId] = {
+        ...prevOff,
         title: offerTitle || prevOff.title,
         impressions: Number(prevOff.impressions || 0),
         views: Number(prevOff.views || 0) + (isExploreView ? 1 : 0),
@@ -693,6 +741,7 @@ export const recordAdClick = async ({
     const campSources = { ...(sourceStats[campaignId] || {}) };
     const prevSrc = campSources[srcKey] || { name: sourceRestaurantName || srcKey, impressions: 0, views: 0, clicks: 0 };
     campSources[srcKey] = {
+      ...prevSrc,
       name: sourceRestaurantName || prevSrc.name,
       impressions: Number(prevSrc.impressions || 0),
       views: Number(prevSrc.views || 0) + (isExploreView ? 1 : 0),
@@ -705,6 +754,198 @@ export const recordAdClick = async ({
       dailyStats,
       offerStats,
       sourceStats
+    });
+
+    return { recorded: true, dateKey };
+  });
+};
+
+// 7B. Record Customer React / Like (deduped per visitor+offer+campaign)
+export const recordAdLike = async ({
+  campaignId,
+  offerId,
+  offerTitle = '',
+  sourceRestaurantId,
+  sourceRestaurantName = '',
+  visitorToken = 'anon_visitor'
+}) => {
+  if (!campaignId) return { recorded: false };
+
+  return enqueueStoreMutation(async () => {
+    const store = await loadDigitalMarketingStore(false);
+    const campaign = (store.campaigns || []).find(c => c.id === campaignId);
+    if (!campaign || String(campaign.restaurantId) === String(sourceRestaurantId)) {
+      return { recorded: false };
+    }
+
+    const likeKey = `${campaignId}:${offerId || 'default'}:${String(visitorToken || 'anon').slice(0, 48)}`;
+    const likedKeys = { ...(store.likedKeys || {}) };
+    if (likedKeys[likeKey]) {
+      return { recorded: false, alreadyLiked: true };
+    }
+    likedKeys[likeKey] = 1;
+
+    const tz = campaign.timezone || DEFAULT_TIMEZONE;
+    const dateKey = getDateKeyInTimezone(tz);
+
+    const dailyStats = { ...(store.dailyStats || {}) };
+    const campDaily = { ...(dailyStats[campaignId] || {}) };
+    const bucket = campDaily[dateKey] || { impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0, follows: 0, visitors: [] };
+    campDaily[dateKey] = {
+      ...bucket,
+      likes: Number(bucket.likes || 0) + 1
+    };
+    dailyStats[campaignId] = campDaily;
+
+    const offerStats = { ...(store.offerStats || {}) };
+    if (offerId) {
+      const campOffers = { ...(offerStats[campaignId] || {}) };
+      const prevOff = campOffers[offerId] || { title: offerTitle || offerId, impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0 };
+      campOffers[offerId] = {
+        ...prevOff,
+        title: offerTitle || prevOff.title,
+        likes: Number(prevOff.likes || 0) + 1
+      };
+      offerStats[campaignId] = campOffers;
+    }
+
+    const srcKey = String(sourceRestaurantId || 'unknown');
+    const sourceStats = { ...(store.sourceStats || {}) };
+    const campSources = { ...(sourceStats[campaignId] || {}) };
+    const prevSrc = campSources[srcKey] || { name: sourceRestaurantName || srcKey, impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0 };
+    campSources[srcKey] = {
+      ...prevSrc,
+      name: sourceRestaurantName || prevSrc.name,
+      likes: Number(prevSrc.likes || 0) + 1
+    };
+    sourceStats[campaignId] = campSources;
+
+    await saveDigitalMarketingStore({
+      ...store,
+      dailyStats,
+      offerStats,
+      sourceStats,
+      likedKeys
+    });
+
+    return { recorded: true, dateKey };
+  });
+};
+
+// 7C. Record Offer Share (each share tap logs genuine share count)
+export const recordAdShare = async ({
+  campaignId,
+  offerId,
+  offerTitle = '',
+  sourceRestaurantId,
+  sourceRestaurantName = ''
+}) => {
+  if (!campaignId) return { recorded: false };
+
+  return enqueueStoreMutation(async () => {
+    const store = await loadDigitalMarketingStore(false);
+    const campaign = (store.campaigns || []).find(c => c.id === campaignId);
+    if (!campaign || String(campaign.restaurantId) === String(sourceRestaurantId)) {
+      return { recorded: false };
+    }
+
+    const tz = campaign.timezone || DEFAULT_TIMEZONE;
+    const dateKey = getDateKeyInTimezone(tz);
+
+    const dailyStats = { ...(store.dailyStats || {}) };
+    const campDaily = { ...(dailyStats[campaignId] || {}) };
+    const bucket = campDaily[dateKey] || { impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0, follows: 0, visitors: [] };
+    campDaily[dateKey] = {
+      ...bucket,
+      shares: Number(bucket.shares || 0) + 1
+    };
+    dailyStats[campaignId] = campDaily;
+
+    const offerStats = { ...(store.offerStats || {}) };
+    if (offerId) {
+      const campOffers = { ...(offerStats[campaignId] || {}) };
+      const prevOff = campOffers[offerId] || { title: offerTitle || offerId, impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0 };
+      campOffers[offerId] = {
+        ...prevOff,
+        title: offerTitle || prevOff.title,
+        shares: Number(prevOff.shares || 0) + 1
+      };
+      offerStats[campaignId] = campOffers;
+    }
+
+    const srcKey = String(sourceRestaurantId || 'unknown');
+    const sourceStats = { ...(store.sourceStats || {}) };
+    const campSources = { ...(sourceStats[campaignId] || {}) };
+    const prevSrc = campSources[srcKey] || { name: sourceRestaurantName || srcKey, impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0 };
+    campSources[srcKey] = {
+      ...prevSrc,
+      name: sourceRestaurantName || prevSrc.name,
+      shares: Number(prevSrc.shares || 0) + 1
+    };
+    sourceStats[campaignId] = campSources;
+
+    await saveDigitalMarketingStore({
+      ...store,
+      dailyStats,
+      offerStats,
+      sourceStats
+    });
+
+    return { recorded: true, dateKey };
+  });
+};
+
+// 7D. Record Restaurant Follow from Sponsored Ad (deduped per campaign+visitorToken)
+export const recordAdFollow = async ({
+  campaignId,
+  sourceRestaurantId,
+  sourceRestaurantName = '',
+  visitorToken = 'anon_visitor'
+}) => {
+  if (!campaignId) return { recorded: false };
+
+  return enqueueStoreMutation(async () => {
+    const store = await loadDigitalMarketingStore(false);
+    const campaign = (store.campaigns || []).find(c => c.id === campaignId);
+    if (!campaign || String(campaign.restaurantId) === String(sourceRestaurantId)) {
+      return { recorded: false };
+    }
+
+    const followKey = `${campaignId}:${String(visitorToken || 'anon').slice(0, 48)}`;
+    const followedKeys = { ...(store.followedKeys || {}) };
+    if (followedKeys[followKey]) {
+      return { recorded: false, alreadyFollowed: true };
+    }
+    followedKeys[followKey] = 1;
+
+    const tz = campaign.timezone || DEFAULT_TIMEZONE;
+    const dateKey = getDateKeyInTimezone(tz);
+
+    const dailyStats = { ...(store.dailyStats || {}) };
+    const campDaily = { ...(dailyStats[campaignId] || {}) };
+    const bucket = campDaily[dateKey] || { impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0, follows: 0, visitors: [] };
+    campDaily[dateKey] = {
+      ...bucket,
+      follows: Number(bucket.follows || 0) + 1
+    };
+    dailyStats[campaignId] = campDaily;
+
+    const srcKey = String(sourceRestaurantId || 'unknown');
+    const sourceStats = { ...(store.sourceStats || {}) };
+    const campSources = { ...(sourceStats[campaignId] || {}) };
+    const prevSrc = campSources[srcKey] || { name: sourceRestaurantName || srcKey, impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0, follows: 0 };
+    campSources[srcKey] = {
+      ...prevSrc,
+      name: sourceRestaurantName || prevSrc.name,
+      follows: Number(prevSrc.follows || 0) + 1
+    };
+    sourceStats[campaignId] = campSources;
+
+    await saveDigitalMarketingStore({
+      ...store,
+      dailyStats,
+      sourceStats,
+      followedKeys
     });
 
     return { recorded: true, dateKey };
@@ -724,13 +965,16 @@ export const getCampaignAnalytics = (store, campaign) => {
       const d = new Date(startMs + i * 86400000);
       const key = d.toISOString().slice(0, 10);
       const label = d.toLocaleDateString('en-GB', { day: '2-digit', month: 'short', timeZone: 'UTC' });
-      const b = campDaily[key] || { impressions: 0, views: 0, clicks: 0 };
+      const b = campDaily[key] || { impressions: 0, views: 0, clicks: 0, likes: 0, shares: 0, follows: 0 };
       dailySeries.push({
         dateKey: key,
         label,
         impressions: Number(b.impressions || 0),
         views: Number(b.views || 0),
         clicks: Number(b.clicks || 0),
+        likes: Number(b.likes || 0),
+        shares: Number(b.shares || 0),
+        follows: Number(b.follows || 0),
         limit: Number(campaign.dailyImpressionLimit || 0)
       });
     }
@@ -742,6 +986,8 @@ export const getCampaignAnalytics = (store, campaign) => {
     const imp = Number(s.impressions || 0);
     const views = Number(s.views || 0);
     const clk = Number(s.clicks || 0);
+    const likes = Number(s.likes || 0);
+    const shares = Number(s.shares || 0);
     const ctr = imp > 0 ? Number(((clk / imp) * 100).toFixed(1)) : (clk > 0 ? 100 : 0);
     return {
       id: snap.id,
@@ -749,6 +995,8 @@ export const getCampaignAnalytics = (store, campaign) => {
       impressions: imp,
       views,
       clicks: clk,
+      likes,
+      shares,
       ctr
     };
   });
@@ -759,7 +1007,10 @@ export const getCampaignAnalytics = (store, campaign) => {
     name: val.name || rId,
     impressions: Number(val.impressions || 0),
     views: Number(val.views || 0),
-    clicks: Number(val.clicks || 0)
+    clicks: Number(val.clicks || 0),
+    likes: Number(val.likes || 0),
+    shares: Number(val.shares || 0),
+    follows: Number(val.follows || 0)
   })).sort((a, b) => b.impressions - a.impressions);
 
   return {

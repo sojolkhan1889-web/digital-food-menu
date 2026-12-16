@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   Megaphone,
   CalendarDays,
@@ -13,6 +13,11 @@ import {
   Image as ImageIcon,
   ArrowLeft,
   ArrowRight,
+  ChevronLeft,
+  ChevronRight,
+  Heart,
+  Share2,
+  UserPlus,
   Plus,
   Search,
   Info,
@@ -201,6 +206,15 @@ export default function DigitalMarketingView({
   const [rejectReqItem, setRejectReqItem] = useState(null);
   const [rejectReasonText, setRejectReasonText] = useState('');
   const [reqActionBusy, setReqActionBusy] = useState(false);
+  const campaignKpiSliderRef = useRef(null);
+
+  const slideCampaignKpiCards = (dir) => {
+    if (!campaignKpiSliderRef.current) return;
+    campaignKpiSliderRef.current.scrollBy({
+      left: dir * 320,
+      behavior: 'smooth'
+    });
+  };
 
   const pendingAdRequestsCount = useMemo(
     () => (adRequests || []).filter(r => r.status === 'Pending Approval' || r.status === 'Changes Requested' || r.status === 'Awaiting Payment').length,
@@ -2362,30 +2376,86 @@ export default function DigitalMarketingView({
             </div>
 
             <div className="p-5 overflow-y-auto space-y-5">
-              {/* Top 4 Performance Cards */}
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                <div className="p-3.5 rounded-[8px] bg-slate-50 border border-slate-200">
-                  <div className="text-xs text-slate-500">Total Impressions</div>
-                  <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
-                    {activeDetailsCampaign.totalImpressions.toLocaleString('en-US')}
+              {/* Top 7 Performance Cards Slider */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                    Performance KPIs (Slide for Likes, Shares &amp; Follows)
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => slideCampaignKpiCards(-1)}
+                      className="w-7 h-7 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer transition-colors"
+                      aria-label="Previous KPI cards"
+                    >
+                      <ChevronLeft className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => slideCampaignKpiCards(1)}
+                      className="w-7 h-7 rounded-[6px] border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 flex items-center justify-center cursor-pointer transition-colors"
+                      aria-label="Next KPI cards"
+                    >
+                      <ChevronRight className="w-4 h-4" />
+                    </button>
                   </div>
                 </div>
-                <div className="p-3.5 rounded-[8px] bg-slate-50 border border-slate-200">
-                  <div className="text-xs text-slate-500">Total Views</div>
-                  <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
-                    {(activeDetailsCampaign.totalViews || 0).toLocaleString('en-US')}
+
+                <div
+                  ref={campaignKpiSliderRef}
+                  className="flex gap-3 overflow-x-auto snap-x snap-mandatory scroll-smooth pb-1 scrollbar-none [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden"
+                >
+                  <div className="min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start p-3.5 rounded-[8px] bg-slate-50 border border-slate-200">
+                    <div className="text-xs text-slate-500">Total Impressions</div>
+                    <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {activeDetailsCampaign.totalImpressions.toLocaleString('en-US')}
+                    </div>
                   </div>
-                </div>
-                <div className="p-3.5 rounded-[8px] bg-slate-50 border border-slate-200">
-                  <div className="text-xs text-slate-500">Total Clicks</div>
-                  <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
-                    {activeDetailsCampaign.totalClicks.toLocaleString('en-US')}
+                  <div className="min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start p-3.5 rounded-[8px] bg-slate-50 border border-slate-200">
+                    <div className="text-xs text-slate-500">Total Views</div>
+                    <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {(activeDetailsCampaign.totalViews || 0).toLocaleString('en-US')}
+                    </div>
                   </div>
-                </div>
-                <div className="p-3.5 rounded-[8px] bg-emerald-50 border border-emerald-200">
-                  <div className="text-xs text-emerald-700">Campaign CTR</div>
-                  <div className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">
-                    {activeDetailsCampaign.ctr !== null ? `${activeDetailsCampaign.ctr}%` : '0.0%'}
+                  <div className="min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start p-3.5 rounded-[8px] bg-slate-50 border border-slate-200">
+                    <div className="text-xs text-slate-500">Total Clicks</div>
+                    <div className="text-2xl font-extrabold text-slate-900 mt-1 tabular-nums">
+                      {activeDetailsCampaign.totalClicks.toLocaleString('en-US')}
+                    </div>
+                  </div>
+                  <div className="min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start p-3.5 rounded-[8px] bg-emerald-50 border border-emerald-200">
+                    <div className="text-xs text-emerald-700">Campaign CTR</div>
+                    <div className="text-2xl font-extrabold text-emerald-700 mt-1 tabular-nums">
+                      {activeDetailsCampaign.ctr !== null ? `${activeDetailsCampaign.ctr}%` : '0.0%'}
+                    </div>
+                  </div>
+                  <div className="min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start p-3.5 rounded-[8px] bg-rose-50 border border-rose-200">
+                    <div className="flex items-center gap-1 text-xs text-rose-700 font-semibold">
+                      <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+                      <span>Total Likes</span>
+                    </div>
+                    <div className="text-2xl font-extrabold text-rose-700 mt-1 tabular-nums">
+                      {(activeDetailsCampaign.totalLikes || 0).toLocaleString('en-US')}
+                    </div>
+                  </div>
+                  <div className="min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start p-3.5 rounded-[8px] bg-sky-50 border border-sky-200">
+                    <div className="flex items-center gap-1 text-xs text-sky-700 font-semibold">
+                      <Share2 className="w-3.5 h-3.5 text-sky-600" />
+                      <span>Total Shares</span>
+                    </div>
+                    <div className="text-2xl font-extrabold text-sky-700 mt-1 tabular-nums">
+                      {(activeDetailsCampaign.totalShares || 0).toLocaleString('en-US')}
+                    </div>
+                  </div>
+                  <div className="min-w-[47%] sm:min-w-[23.5%] shrink-0 snap-start p-3.5 rounded-[8px] bg-amber-50 border border-amber-200">
+                    <div className="flex items-center gap-1 text-xs text-amber-800 font-semibold">
+                      <UserPlus className="w-3.5 h-3.5 text-amber-600" />
+                      <span>New Followers</span>
+                    </div>
+                    <div className="text-2xl font-extrabold text-amber-800 mt-1 tabular-nums">
+                      {(activeDetailsCampaign.totalFollows || 0).toLocaleString('en-US')}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -2450,7 +2520,7 @@ export default function DigitalMarketingView({
                         <div className="flex justify-between text-xs font-bold text-slate-800 mb-1.5">
                           <span>{ob.title}</span>
                           <span className="tabular-nums text-slate-600">
-                            {ob.impressions.toLocaleString('en-US')} imp · {(ob.views || 0).toLocaleString('en-US')} views · {ob.clicks.toLocaleString('en-US')} clicks ({ob.ctr}% Offer CTR)
+                            {ob.impressions.toLocaleString('en-US')} imp · {(ob.views || 0).toLocaleString('en-US')} views · {ob.clicks.toLocaleString('en-US')} clicks · {(ob.likes || 0).toLocaleString('en-US')} likes · {(ob.shares || 0).toLocaleString('en-US')} shares ({ob.ctr}% Offer CTR)
                           </span>
                         </div>
                         <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
@@ -2474,10 +2544,10 @@ export default function DigitalMarketingView({
                 ) : (
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     {detailsAnalytics.sourceBreakdown.map(sb => (
-                      <div key={sb.restaurantId} className="p-3 rounded-[8px] border border-slate-200 flex items-center justify-between text-xs">
+                      <div key={sb.restaurantId} className="p-3 rounded-[8px] border border-slate-200 flex items-center justify-between gap-2 text-xs">
                         <span className="font-bold text-slate-800">{sb.name}</span>
-                        <span className="text-slate-600 tabular-nums">
-                          {sb.impressions} imp · {sb.views || 0} views · {sb.clicks} clicks
+                        <span className="text-slate-600 tabular-nums text-right">
+                          {sb.impressions} imp · {sb.views || 0} views · {sb.clicks} clicks · {sb.likes || 0} likes · {sb.shares || 0} shares · {sb.follows || 0} follows
                         </span>
                       </div>
                     ))}

@@ -14,7 +14,10 @@ import {
   Clock,
   Sliders,
   Search,
-  Info
+  Info,
+  Heart,
+  Share2,
+  UserPlus
 } from 'lucide-react';
 import TablePagination from '../components/TablePagination';
 import { fetchDigitalMarketingOverview } from './digitalMarketingService';
@@ -55,6 +58,12 @@ export default function AdDeliveryBotView({
     max_view_rate: 18,
     min_ctr: 5,
     max_ctr: 10,
+    min_like_rate: 4,
+    max_like_rate: 9,
+    min_share_rate: 1.5,
+    max_share_rate: 4,
+    min_follow_rate: 1,
+    max_follow_rate: 3,
     pacing_mode: 'peak_weighted',
     fill_percent_min: 100,
     fill_percent_max: 100
@@ -86,6 +95,12 @@ export default function AdDeliveryBotView({
           max_view_rate: botCfg.max_view_rate,
           min_ctr: botCfg.min_ctr,
           max_ctr: botCfg.max_ctr,
+          min_like_rate: botCfg.min_like_rate ?? 4,
+          max_like_rate: botCfg.max_like_rate ?? 9,
+          min_share_rate: botCfg.min_share_rate ?? 1.5,
+          max_share_rate: botCfg.max_share_rate ?? 4,
+          min_follow_rate: botCfg.min_follow_rate ?? 1,
+          max_follow_rate: botCfg.max_follow_rate ?? 3,
           pacing_mode: botCfg.pacing_mode,
           fill_percent_min: botCfg.fill_percent_min,
           fill_percent_max: botCfg.fill_percent_max
@@ -135,12 +150,18 @@ export default function AdDeliveryBotView({
         max_view_rate: Number(formState.max_view_rate),
         min_ctr: Number(formState.min_ctr),
         max_ctr: Number(formState.max_ctr),
+        min_like_rate: Number(formState.min_like_rate),
+        max_like_rate: Number(formState.max_like_rate),
+        min_share_rate: Number(formState.min_share_rate),
+        max_share_rate: Number(formState.max_share_rate),
+        min_follow_rate: Number(formState.min_follow_rate),
+        max_follow_rate: Number(formState.max_follow_rate),
         pacing_mode: formState.pacing_mode,
         fill_percent_min: Number(formState.fill_percent_min),
         fill_percent_max: Number(formState.fill_percent_max)
       });
       setSettings(next);
-      onShowToast?.('Bot View %, CTR & Pacing settings saved cleanly', 'success');
+      onShowToast?.('Bot Engagement Rates (View, CTR, Like, Share, Follow) & Pacing saved', 'success');
     } catch (err) {
       onShowToast?.(err.message || 'Could not save Bot configuration', 'error');
     } finally {
@@ -155,7 +176,7 @@ export default function AdDeliveryBotView({
       const res = await triggerAdBotTick(true, 'super_admin_manual');
       await loadAll(true);
       onShowToast?.(
-        `Bot tick complete: ${res.processedCampaigns || 0} campaign(s) updated (+${res.totalAddedImpressions || 0} imp, +${res.totalAddedViews || 0} views, +${res.totalAddedClicks || 0} clicks)`,
+        `Bot tick complete: ${res.processedCampaigns || 0} campaign(s) updated (+${res.totalAddedImpressions || 0} imp, +${res.totalAddedViews || 0} views, +${res.totalAddedClicks || 0} clicks, +${res.totalAddedLikes || 0} likes, +${res.totalAddedShares || 0} shares, +${res.totalAddedFollows || 0} follows)`,
         'success'
       );
     } catch (err) {
@@ -393,11 +414,11 @@ export default function AdDeliveryBotView({
             <span>Active Bot Engagement Profile</span>
             <MousePointerClick className="w-4 h-4 text-blue-600" />
           </div>
-          <div className="text-lg font-extrabold text-slate-900 mt-1.5">
-            Views {settings.min_view_rate}%–{settings.max_view_rate}%
+          <div className="text-sm font-extrabold text-slate-900 mt-1.5">
+            Views {settings.min_view_rate}%–{settings.max_view_rate}% · CTR {settings.min_ctr}%–{settings.max_ctr}%
           </div>
-          <div className="text-xs font-bold text-slate-500 mt-0.5">
-            Clicks (CTR) {settings.min_ctr}%–{settings.max_ctr}% · Fill {settings.fill_percent_min}%–{settings.fill_percent_max}%
+          <div className="text-[11px] font-bold text-slate-500 mt-1 leading-snug">
+            Likes {settings.min_like_rate ?? 4}%–{settings.max_like_rate ?? 9}% · Shares {settings.min_share_rate ?? 1.5}%–{settings.max_share_rate ?? 4}% · Follows {settings.min_follow_rate ?? 1}%–{settings.max_follow_rate ?? 3}%
           </div>
         </div>
       </div>
@@ -490,6 +511,105 @@ export default function AdDeliveryBotView({
             </div>
           </div>
 
+          <div className="p-3.5 rounded-xl bg-rose-50/50 border border-rose-200/80 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-rose-800">
+              <Heart className="w-3.5 h-3.5 text-rose-500 fill-rose-500" />
+              <span>Like Rate (%) — Def 4–9%</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Min %</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={formState.min_like_rate}
+                  onChange={(e) => setFormState((s) => ({ ...s, min_like_rate: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max %</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={formState.max_like_rate}
+                  onChange={(e) => setFormState((s) => ({ ...s, max_like_rate: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-sky-50/50 border border-sky-200/80 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-sky-800">
+              <Share2 className="w-3.5 h-3.5 text-sky-600" />
+              <span>Share Rate (%) — Def 1.5–4%</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Min %</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={formState.min_share_rate}
+                  onChange={(e) => setFormState((s) => ({ ...s, min_share_rate: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max %</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={formState.max_share_rate}
+                  onChange={(e) => setFormState((s) => ({ ...s, max_share_rate: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-amber-50/50 border border-amber-200/80 space-y-2">
+            <div className="flex items-center gap-1.5 text-xs font-extrabold text-amber-800">
+              <UserPlus className="w-3.5 h-3.5 text-amber-600" />
+              <span>Follow Rate (%) — Def 1–3%</span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Min %</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={formState.min_follow_rate}
+                  onChange={(e) => setFormState((s) => ({ ...s, min_follow_rate: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max %</label>
+                <input
+                  type="number"
+                  step="0.5"
+                  min="0"
+                  max="100"
+                  value={formState.max_follow_rate}
+                  onChange={(e) => setFormState((s) => ({ ...s, max_follow_rate: e.target.value }))}
+                  className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
+                />
+              </div>
+            </div>
+          </div>
+
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
             <div className="text-xs font-extrabold text-slate-700">Daily Target Fill (%)</div>
             <div className="grid grid-cols-2 gap-2">
@@ -520,7 +640,7 @@ export default function AdDeliveryBotView({
             </div>
           </div>
 
-          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2 sm:col-span-2">
             <div className="text-xs font-extrabold text-slate-700">Delivery Pacing Mode</div>
             <select
               value={formState.pacing_mode}
@@ -539,7 +659,7 @@ export default function AdDeliveryBotView({
         <div className="p-3 rounded-xl bg-orange-50/70 border border-orange-200/80 text-xs text-slate-700 flex items-start gap-2">
           <Info className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
           <span>
-            <strong>Genuine First Guarantee:</strong> Genuine follower/customer impressions, offer views, and clicks are always subtracted first. Combined totals automatically update Restaurant Panel &apos;Your Ad Campaigns&apos; &amp; &apos;Ad Performance&apos; modals.
+            <strong>Genuine First Guarantee:</strong> Genuine customer impressions, offer views, clicks, likes, shares, and follows are always subtracted first before adding bot pacing. Combined totals update More Offers cards &amp; analytics modals; bot follows stay isolated in campaign analytics without adding synthetic push rows.
           </span>
         </div>
       </form>
@@ -579,13 +699,14 @@ export default function AdDeliveryBotView({
                 <th className="py-3 px-3">Today / Limit</th>
                 <th className="py-3 px-3">Genuine vs Bot (Total)</th>
                 <th className="py-3 px-3">Views / Clicks / CTR</th>
+                <th className="py-3 px-3">Likes / Shares / Follows</th>
                 <th className="py-3 px-4 text-right">Campaign Bot Rule</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {pagedCampaigns.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="py-8 text-center text-slate-400">
+                  <td colSpan={7} className="py-8 text-center text-slate-400">
                     No More Offers campaigns found.
                   </td>
                 </tr>
@@ -642,6 +763,18 @@ export default function AdDeliveryBotView({
                         </div>
                         <div className="text-[11px] text-slate-500">
                           CTR: <strong>{c.ctr !== null ? `${c.ctr}%` : '0%'}</strong>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 font-mono text-[11px]">
+                        <div>
+                          <span className="text-rose-600 font-bold">♥ {c.totalLikes || 0}</span>
+                          {' · '}
+                          <span className="text-sky-600 font-bold">↗ {c.totalShares || 0}</span>
+                          {' · '}
+                          <span className="text-amber-700 font-bold">+ {c.totalFollows || 0}</span>
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 mt-0.5">
+                          Real ({c.totalGenuineLikes || 0}/{c.totalGenuineShares || 0}/{c.totalGenuineFollows || 0}) · Bot ({c.totalBotLikes || 0}/{c.totalBotShares || 0}/{c.totalBotFollows || 0})
                         </div>
                       </td>
                       <td className="py-3 px-4 text-right">
@@ -844,7 +977,12 @@ export default function AdDeliveryBotView({
                         </div>
                       </td>
                       <td className="py-2.5 px-3 font-mono font-bold text-[#EA580C]">
-                        +{log.added_impressions} imp · +{log.added_views} views · +{log.added_clicks} clicks
+                        <div>
+                          +{log.added_impressions} imp · +{log.added_views} views · +{log.added_clicks} clicks
+                        </div>
+                        <div className="text-[10.5px] text-slate-500 font-semibold mt-0.5">
+                          +{log.added_likes || 0} likes · +{log.added_shares || 0} shares · +{log.added_follows || 0} follows
+                        </div>
                       </td>
                       <td className="py-2.5 px-3 font-mono text-slate-700">
                         {log.total_impressions_after} / {log.daily_limit}{' '}

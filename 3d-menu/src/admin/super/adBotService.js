@@ -9,6 +9,12 @@ export const DEFAULT_AD_BOT_SETTINGS = {
   max_view_rate: 18.0,
   min_ctr: 5.0,
   max_ctr: 10.0,
+  min_like_rate: 4.0,
+  max_like_rate: 9.0,
+  min_share_rate: 1.5,
+  max_share_rate: 4.0,
+  min_follow_rate: 1.0,
+  max_follow_rate: 3.0,
   pacing_mode: 'peak_weighted', // 'peak_weighted' | 'even_24h'
   fill_percent_min: 100.0,
   fill_percent_max: 100.0,
@@ -27,6 +33,12 @@ export const normalizeBotSettings = (row) => {
     max_view_rate: Number(row.max_view_rate ?? 18),
     min_ctr: Number(row.min_ctr ?? 5),
     max_ctr: Number(row.max_ctr ?? 10),
+    min_like_rate: Number(row.min_like_rate ?? 4),
+    max_like_rate: Number(row.max_like_rate ?? 9),
+    min_share_rate: Number(row.min_share_rate ?? 1.5),
+    max_share_rate: Number(row.max_share_rate ?? 4),
+    min_follow_rate: Number(row.min_follow_rate ?? 1),
+    max_follow_rate: Number(row.max_follow_rate ?? 3),
     pacing_mode: row.pacing_mode === 'even_24h' ? 'even_24h' : 'peak_weighted',
     fill_percent_min: Number(row.fill_percent_min ?? 100),
     fill_percent_max: Number(row.fill_percent_max ?? 100),
@@ -63,6 +75,12 @@ export const saveAdBotSettings = async (patch = {}) => {
   const maxView = Math.max(minView, Math.min(100, Number(patch.max_view_rate ?? current.max_view_rate)));
   const minCtr = Math.max(0, Math.min(100, Number(patch.min_ctr ?? current.min_ctr)));
   const maxCtr = Math.max(minCtr, Math.min(100, Number(patch.max_ctr ?? current.max_ctr)));
+  const minLike = Math.max(0, Math.min(100, Number(patch.min_like_rate ?? current.min_like_rate)));
+  const maxLike = Math.max(minLike, Math.min(100, Number(patch.max_like_rate ?? current.max_like_rate)));
+  const minShare = Math.max(0, Math.min(100, Number(patch.min_share_rate ?? current.min_share_rate)));
+  const maxShare = Math.max(minShare, Math.min(100, Number(patch.max_share_rate ?? current.max_share_rate)));
+  const minFollow = Math.max(0, Math.min(100, Number(patch.min_follow_rate ?? current.min_follow_rate)));
+  const maxFollow = Math.max(minFollow, Math.min(100, Number(patch.max_follow_rate ?? current.max_follow_rate)));
   const fillMin = Math.max(10, Math.min(100, Number(patch.fill_percent_min ?? current.fill_percent_min)));
   const fillMax = Math.max(fillMin, Math.min(100, Number(patch.fill_percent_max ?? current.fill_percent_max)));
 
@@ -74,6 +92,12 @@ export const saveAdBotSettings = async (patch = {}) => {
     max_view_rate: maxView,
     min_ctr: minCtr,
     max_ctr: maxCtr,
+    min_like_rate: minLike,
+    max_like_rate: maxLike,
+    min_share_rate: minShare,
+    max_share_rate: maxShare,
+    min_follow_rate: minFollow,
+    max_follow_rate: maxFollow,
     pacing_mode:
       patch.pacing_mode !== undefined
         ? patch.pacing_mode === 'even_24h'
