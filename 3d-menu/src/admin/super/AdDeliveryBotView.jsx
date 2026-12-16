@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
   Bot,
   Play,
   RefreshCw,
+  RotateCcw,
   Save,
   CheckCircle2,
   Power,
@@ -79,32 +80,50 @@ export default function AdDeliveryBotView({
   const [restoSearch, setRestoSearch] = useState('');
   const [restoPage, setRestoPage] = useState(1);
   const [logPage, setLogPage] = useState(1);
+  const [isFormDirty, setIsFormDirty] = useState(false);
   const pageSize = 10;
+
+  const restaurantsRef = useRef(restaurants);
+  useEffect(() => {
+    restaurantsRef.current = restaurants;
+  }, [restaurants]);
+
+  const hasInitializedFormRef = useRef(false);
+  const isFormDirtyRef = useRef(false);
+
+  const updateFormField = (field, value) => {
+    isFormDirtyRef.current = true;
+    setIsFormDirty(true);
+    setFormState((s) => ({ ...s, [field]: value }));
+  };
 
   const loadAll = useCallback(
     async (forceRefresh = false) => {
       try {
         const [botCfg, dmOverview, botLogs] = await Promise.all([
           fetchAdBotSettings(),
-          fetchDigitalMarketingOverview(restaurants, forceRefresh),
+          fetchDigitalMarketingOverview(restaurantsRef.current, forceRefresh),
           fetchAdBotLogs(60)
         ]);
         setSettings(botCfg);
-        setFormState({
-          min_view_rate: botCfg.min_view_rate,
-          max_view_rate: botCfg.max_view_rate,
-          min_ctr: botCfg.min_ctr,
-          max_ctr: botCfg.max_ctr,
-          min_like_rate: botCfg.min_like_rate ?? 4,
-          max_like_rate: botCfg.max_like_rate ?? 9,
-          min_share_rate: botCfg.min_share_rate ?? 1.5,
-          max_share_rate: botCfg.max_share_rate ?? 4,
-          min_follow_rate: botCfg.min_follow_rate ?? 1,
-          max_follow_rate: botCfg.max_follow_rate ?? 3,
-          pacing_mode: botCfg.pacing_mode,
-          fill_percent_min: botCfg.fill_percent_min,
-          fill_percent_max: botCfg.fill_percent_max
-        });
+        if (!hasInitializedFormRef.current || !isFormDirtyRef.current) {
+          setFormState({
+            min_view_rate: botCfg.min_view_rate,
+            max_view_rate: botCfg.max_view_rate,
+            min_ctr: botCfg.min_ctr,
+            max_ctr: botCfg.max_ctr,
+            min_like_rate: botCfg.min_like_rate ?? 4,
+            max_like_rate: botCfg.max_like_rate ?? 9,
+            min_share_rate: botCfg.min_share_rate ?? 1.5,
+            max_share_rate: botCfg.max_share_rate ?? 4,
+            min_follow_rate: botCfg.min_follow_rate ?? 1,
+            max_follow_rate: botCfg.max_follow_rate ?? 3,
+            pacing_mode: botCfg.pacing_mode,
+            fill_percent_min: botCfg.fill_percent_min,
+            fill_percent_max: botCfg.fill_percent_max
+          });
+          hasInitializedFormRef.current = true;
+        }
         const moreOffersOnly = (dmOverview?.campaigns || []).filter(
           (c) => (c.campaignType || 'more_offers') === 'more_offers'
         );
@@ -116,7 +135,7 @@ export default function AdDeliveryBotView({
         setLoading(false);
       }
     },
-    [restaurants]
+    []
   );
 
   useEffect(() => {
@@ -161,12 +180,50 @@ export default function AdDeliveryBotView({
         fill_percent_max: Number(formState.fill_percent_max)
       });
       setSettings(next);
+      setFormState({
+        min_view_rate: next.min_view_rate,
+        max_view_rate: next.max_view_rate,
+        min_ctr: next.min_ctr,
+        max_ctr: next.max_ctr,
+        min_like_rate: next.min_like_rate ?? 4,
+        max_like_rate: next.max_like_rate ?? 9,
+        min_share_rate: next.min_share_rate ?? 1.5,
+        max_share_rate: next.max_share_rate ?? 4,
+        min_follow_rate: next.min_follow_rate ?? 1,
+        max_follow_rate: next.max_follow_rate ?? 3,
+        pacing_mode: next.pacing_mode,
+        fill_percent_min: next.fill_percent_min,
+        fill_percent_max: next.fill_percent_max
+      });
+      isFormDirtyRef.current = false;
+      setIsFormDirty(false);
       onShowToast?.('Bot Engagement Rates (View, CTR, Like, Share, Follow) & Pacing saved', 'success');
     } catch (err) {
       onShowToast?.(err.message || 'Could not save Bot configuration', 'error');
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleResetDefaults = () => {
+    isFormDirtyRef.current = true;
+    setIsFormDirty(true);
+    setFormState({
+      min_view_rate: DEFAULT_AD_BOT_SETTINGS.min_view_rate,
+      max_view_rate: DEFAULT_AD_BOT_SETTINGS.max_view_rate,
+      min_ctr: DEFAULT_AD_BOT_SETTINGS.min_ctr,
+      max_ctr: DEFAULT_AD_BOT_SETTINGS.max_ctr,
+      min_like_rate: DEFAULT_AD_BOT_SETTINGS.min_like_rate,
+      max_like_rate: DEFAULT_AD_BOT_SETTINGS.max_like_rate,
+      min_share_rate: DEFAULT_AD_BOT_SETTINGS.min_share_rate,
+      max_share_rate: DEFAULT_AD_BOT_SETTINGS.max_share_rate,
+      min_follow_rate: DEFAULT_AD_BOT_SETTINGS.min_follow_rate,
+      max_follow_rate: DEFAULT_AD_BOT_SETTINGS.max_follow_rate,
+      pacing_mode: DEFAULT_AD_BOT_SETTINGS.pacing_mode,
+      fill_percent_min: DEFAULT_AD_BOT_SETTINGS.fill_percent_min,
+      fill_percent_max: DEFAULT_AD_BOT_SETTINGS.fill_percent_max
+    });
+    onShowToast?.('Default rates loaded into form. Click "Save Bot Settings" to apply.', 'info');
   };
 
   const handleRunTickNow = async () => {
@@ -440,14 +497,30 @@ export default function AdDeliveryBotView({
               </p>
             </div>
           </div>
-          <button
-            type="submit"
-            disabled={saving}
-            className="px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#D44E06] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer self-start sm:self-auto"
-          >
-            <Save className="w-4 h-4" />
-            <span>{saving ? 'Saving...' : 'Save Bot Settings'}</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {isFormDirty && (
+              <span className="px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-[11px] font-bold">
+                Unsaved changes
+              </span>
+            )}
+            <button
+              type="button"
+              disabled={saving}
+              onClick={handleResetDefaults}
+              className="px-3.5 py-2 rounded-xl border border-slate-300 bg-slate-50 hover:bg-slate-100 disabled:opacity-60 text-slate-700 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <RotateCcw className="w-4 h-4" />
+              <span>Reset Defaults</span>
+            </button>
+            <button
+              type="submit"
+              disabled={saving}
+              className="px-4 py-2 rounded-xl bg-[#EA580C] hover:bg-[#D44E06] disabled:opacity-60 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              <span>{saving ? 'Saving...' : 'Save Bot Settings'}</span>
+            </button>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -458,11 +531,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Min %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.min_view_rate}
-                  onChange={(e) => setFormState((s) => ({ ...s, min_view_rate: e.target.value }))}
+                  onChange={(e) => updateFormField('min_view_rate', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -470,11 +543,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.max_view_rate}
-                  onChange={(e) => setFormState((s) => ({ ...s, max_view_rate: e.target.value }))}
+                  onChange={(e) => updateFormField('max_view_rate', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -488,11 +561,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Min %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.min_ctr}
-                  onChange={(e) => setFormState((s) => ({ ...s, min_ctr: e.target.value }))}
+                  onChange={(e) => updateFormField('min_ctr', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -500,11 +573,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.max_ctr}
-                  onChange={(e) => setFormState((s) => ({ ...s, max_ctr: e.target.value }))}
+                  onChange={(e) => updateFormField('max_ctr', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -521,11 +594,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Min %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.min_like_rate}
-                  onChange={(e) => setFormState((s) => ({ ...s, min_like_rate: e.target.value }))}
+                  onChange={(e) => updateFormField('min_like_rate', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -533,11 +606,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.max_like_rate}
-                  onChange={(e) => setFormState((s) => ({ ...s, max_like_rate: e.target.value }))}
+                  onChange={(e) => updateFormField('max_like_rate', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -554,11 +627,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Min %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.min_share_rate}
-                  onChange={(e) => setFormState((s) => ({ ...s, min_share_rate: e.target.value }))}
+                  onChange={(e) => updateFormField('min_share_rate', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -566,11 +639,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.max_share_rate}
-                  onChange={(e) => setFormState((s) => ({ ...s, max_share_rate: e.target.value }))}
+                  onChange={(e) => updateFormField('max_share_rate', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -587,11 +660,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Min %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.min_follow_rate}
-                  onChange={(e) => setFormState((s) => ({ ...s, min_follow_rate: e.target.value }))}
+                  onChange={(e) => updateFormField('min_follow_rate', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -599,11 +672,11 @@ export default function AdDeliveryBotView({
                 <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max %</label>
                 <input
                   type="number"
-                  step="0.5"
+                  step="any"
                   min="0"
                   max="100"
                   value={formState.max_follow_rate}
-                  onChange={(e) => setFormState((s) => ({ ...s, max_follow_rate: e.target.value }))}
+                  onChange={(e) => updateFormField('max_follow_rate', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -621,7 +694,7 @@ export default function AdDeliveryBotView({
                   min="10"
                   max="100"
                   value={formState.fill_percent_min}
-                  onChange={(e) => setFormState((s) => ({ ...s, fill_percent_min: e.target.value }))}
+                  onChange={(e) => updateFormField('fill_percent_min', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -633,7 +706,7 @@ export default function AdDeliveryBotView({
                   min="10"
                   max="100"
                   value={formState.fill_percent_max}
-                  onChange={(e) => setFormState((s) => ({ ...s, fill_percent_max: e.target.value }))}
+                  onChange={(e) => updateFormField('fill_percent_max', e.target.value)}
                   className="w-full px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-sm font-bold text-slate-900"
                 />
               </div>
@@ -644,7 +717,7 @@ export default function AdDeliveryBotView({
             <div className="text-xs font-extrabold text-slate-700">Delivery Pacing Mode</div>
             <select
               value={formState.pacing_mode}
-              onChange={(e) => setFormState((s) => ({ ...s, pacing_mode: e.target.value }))}
+              onChange={(e) => updateFormField('pacing_mode', e.target.value)}
               className="w-full px-3 py-2 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-bold text-slate-900"
             >
               <option value="peak_weighted">Peak Dining Hours + EOD Catch-Up</option>

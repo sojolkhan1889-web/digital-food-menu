@@ -7242,10 +7242,10 @@ export default function App() {
                       <button
                         type="button"
                         onClick={() => handleVisitRestaurantPrimaryMenu(rMeta, isSponsored ? campaignId : null, rOffers[0])}
-                        className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#F59E0B]/70 bg-[#F59E0B]/[0.06] hover:bg-[#F59E0B]/20 active:scale-95 text-[#F59E0B] text-xs font-bold transition-all cursor-pointer shrink-0"
+                        className="inline-flex items-center justify-center gap-1.5 px-3.5 sm:px-4 h-9 rounded-full border-[1.8px] border-[#FFB800] bg-[#0B0E14]/50 hover:bg-[#FFB800]/15 active:scale-95 text-[#FFB800] text-[13px] sm:text-sm font-extrabold tracking-tight leading-none transition-all cursor-pointer shrink-0"
                       >
                         <span>{t('view_menu', customerLanguage)}</span>
-                        <ArrowRight className="w-3.5 h-3.5 stroke-[2.5]" />
+                        <ArrowRight className="w-4 h-4 stroke-[2.6]" />
                       </button>
                     </div>
 
@@ -7321,38 +7321,49 @@ export default function App() {
                     </div>
 
                     {/* Social Engagement Bar: Love React + Share + Follow */}
-                    <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-5">
+                    <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-5 sm:gap-6">
                         {/* React (Love) Button */}
                         <button
                           type="button"
                           onClick={() => handleReactOffer(campaignId, isSponsored, rMeta, primaryOffer)}
-                          className="inline-flex items-center gap-2 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer group/like"
+                          className="inline-flex items-center gap-2.5 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer group/like"
                           aria-label={customerLanguage === 'bn' ? 'লাইক দিন' : 'Like offer'}
                         >
                           <span
                             className={`inline-flex items-center justify-center transition-all ${
                               isLiked
-                                ? 'w-7 h-7 rounded-full bg-[#F43F5E] text-white shadow-[0_0_12px_rgba(244,63,94,0.45)]'
-                                : 'w-7 h-7 rounded-full text-white/90 group-hover/like:text-[#F43F5E]'
+                                ? 'w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#F43F5E] text-white shadow-[0_0_12px_rgba(244,63,94,0.45)]'
+                                : 'w-7 h-7 sm:w-8 sm:h-8 text-white group-hover/like:text-[#F43F5E]'
                             } ${isBouncing ? 'animate-heart-bounce' : ''}`}
                           >
-                            <Heart className={`w-4 h-4 ${isLiked ? 'fill-white text-white' : 'stroke-[2.2]'}`} />
+                            <Heart className={isLiked ? 'w-4 h-4 sm:w-[18px] sm:h-[18px] fill-white text-white' : 'w-[22px] h-[22px] sm:w-6 sm:h-6 stroke-[2.2] text-white'} />
                           </span>
-                          <span className="text-sm font-bold tabular-nums tracking-tight text-white">
+                          <span className="text-[16px] sm:text-[17px] font-extrabold tabular-nums tracking-tight text-white leading-none">
                             {customerLanguage === 'bn' ? toBengaliDigits(displayLikes) : displayLikes}
                           </span>
                         </button>
 
-                        {/* Share Button */}
+                        {/* Share Button (Curved forward-share arrow icon) */}
                         <button
                           type="button"
                           onClick={() => handleShareOffer(campaignId, isSponsored, rMeta, primaryOffer)}
-                          className="inline-flex items-center gap-2 text-white hover:text-[#F59E0B] active:scale-95 transition-all cursor-pointer"
+                          className="inline-flex items-center gap-2.5 text-white hover:text-[#FFB800] active:scale-95 transition-all cursor-pointer"
                           aria-label={customerLanguage === 'bn' ? 'শেয়ার করুন' : 'Share offer'}
                         >
-                          <Share2 className="w-4 h-4 stroke-[2.2]" />
-                          <span className="text-sm font-bold tabular-nums tracking-tight">
+                          <svg
+                            viewBox="0 0 24 24"
+                            fill="none"
+                            stroke="currentColor"
+                            strokeWidth="2.1"
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            className="w-[22px] h-[22px] sm:w-6 sm:h-6 shrink-0"
+                            aria-hidden="true"
+                          >
+                            <path d="M14 5l7 6.5-7 6.5v-4.2C8.8 13.8 5.4 15.4 3 19c1-5.2 4.3-9.3 11-10.2V5z" />
+                          </svg>
+                          <span className="text-[16px] sm:text-[17px] font-extrabold tabular-nums tracking-tight text-white leading-none">
                             {customerLanguage === 'bn' ? toBengaliDigits(displayShares) : displayShares}
                           </span>
                         </button>
@@ -7362,9 +7373,9 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleFollowFromMoreOffers(campaignId, isSponsored, rMeta)}
-                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-full border border-[#F59E0B]/75 bg-[#F59E0B]/[0.06] hover:bg-[#F59E0B]/20 active:scale-95 text-[#F59E0B] text-xs font-bold transition-all cursor-pointer shrink-0"
+                          className="inline-flex items-center justify-center gap-1.5 px-4 h-9 rounded-full border-[1.8px] border-[#FFB800] bg-[#0B0E14]/50 hover:bg-[#FFB800]/15 active:scale-95 text-[#FFB800] text-[13px] sm:text-sm font-extrabold tracking-tight leading-none transition-all cursor-pointer shrink-0"
                         >
-                          <Plus className="w-3.5 h-3.5 stroke-[2.8]" />
+                          <Plus className="w-4 h-4 stroke-[2.8] shrink-0" />
                           <span>{customerLanguage === 'bn' ? 'ফলো করুন' : 'Follow'}</span>
                         </button>
                       )}

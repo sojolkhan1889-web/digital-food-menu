@@ -1746,3 +1746,10 @@ This file records all architectural specifications, resolved issues, feature imp
 - **Ad Delivery Bot V2 Social Rates (`upgrade_ad_bot_social_engagement`, `adBotService.js`, `AdDeliveryBotView.jsx`):**
   - Extended `ad_bot_settings`, `ad_bot_logs`, and `run_ad_delivery_bot_tick` with configurable **Like Rate (`4% – 9%`)**, **Share Rate (`1.5% – 4%`)**, and **Follow Rate (`1% – 3%`)**, subtracting genuine counts first and isolating bot follows inside campaign analytics without inserting synthetic `restaurant_followers` rows.
   - Added Super Admin Min/Max controls for Like %, Share %, Follow %, Genuine-vs-Bot social audit columns, and `+likes · +shares · +follows` tick logs/toasts in `AdDeliveryBotView.jsx`.
+
+### Update: More Offers Social Bar Icon/Button Polish & Ad Bot Rate Input Reset/Fix (Dec 17, 2026)
+- **`More Offers` UI & Real-Device Visibility (`App.jsx`):**
+  - Replaced `Share2` with curved forward-share arrow SVG (`w-[22px] h-[22px] sm:w-6 sm:h-6`) and scaled Love React (`Heart`) and count numerals (`text-[16px] sm:text-[17px] font-extrabold`) for crisp mobile visibility.
+  - Updated both **`View Menu →`** and **`+ Follow`** / **`+ ফলো করুন`** pills (`h-9`, `border-[1.8px] border-[#FFB800]`, centered `+` icon & label without extra left spacing) to match exact target proportions.
+- **Ad Delivery Bot Form Persistence & Reset (`AdDeliveryBotView.jsx`):**
+  - Decoupled `loadAll` from the changing `restaurants` prop via `restaurantsRef` and tracked `hasInitializedFormRef` + `isFormDirtyRef` so background polling never overwrites unsaved Min/Max rate edits (`Like %`, `Share %`, `Follow %`, `View %`, `CTR %`). Changed rate inputs to `step="any"` and added a **`Reset Defaults`** (`RotateCcw`) button beside **`Save Bot Settings`** that loads default rates into the form requiring manual save.
