@@ -1788,3 +1788,4 @@ This file records all architectural specifications, resolved issues, feature imp
   - Added full viewport-clamped mouse & touch dragging (`onPointerDown` + global `pointermove`/`pointerup`/`resize`) and a **Minimize** button (`ChevronDown`) collapsing the alert bar into a compact right-side floating pill (`Pending` count + pulsing speaker icon) that expands back on tap/click.
 - **`More Offers` `Follow` Pill Polish (`App.jsx`):**
   - Removed the `+` icon from the `Follow` / `ফলো করুন` pill button so the label stays cleanly centered inside the golden pill.
+- Refined `More Offers` Social Engagement Bar sizing in `App.jsx`: scaled Love/Share icons (`21px`–`24px`) and counters (`15px`/`16px`), tightened gap (`gap-4 sm:gap-5`) pulling Share closer left, and matched the centered `Follow` pill height (`h-9`, `border-[1.8px]`) to `View Menu →`.

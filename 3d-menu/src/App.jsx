@@ -7325,22 +7325,22 @@ export default function App() {
 
                     {/* Social Engagement Bar: Love React + Share + Follow */}
                     <div className="pt-3 border-t border-white/10 flex items-center justify-between gap-3">
-                      <div className="flex items-center gap-6 sm:gap-7">
+                      <div className="flex items-center gap-4 sm:gap-5">
                         {/* React (Love) Button */}
                         <button
                           type="button"
                           onClick={() => handleReactOffer(campaignId, isSponsored, rMeta, primaryOffer)}
-                          className="inline-flex items-center gap-2.5 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                          className="inline-flex items-center gap-2 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer"
                           aria-label={customerLanguage === 'bn' ? 'লাইক দিন' : 'Like offer'}
                         >
                           <img
                             src={isLiked ? moreOffersLoveActiveIcon : moreOffersLoveIcon}
                             alt={customerLanguage === 'bn' ? 'লাইক' : 'Like'}
                             className={`${
-                              isLiked ? 'w-7 h-7 sm:w-[30px] sm:h-[30px]' : 'w-[26px] h-[26px] sm:w-7 sm:h-7'
+                              isLiked ? 'w-[23px] h-[23px] sm:w-6 sm:h-6' : 'w-[21px] h-[21px] sm:w-[23px] sm:h-[23px]'
                             } object-contain select-none shrink-0 ${isBouncing ? 'animate-heart-bounce' : ''}`}
                           />
-                          <span className="text-[18px] sm:text-[19px] font-extrabold tabular-nums tracking-tight text-white leading-none">
+                          <span className="text-[15px] sm:text-[16px] font-extrabold tabular-nums tracking-tight text-white leading-none">
                             {customerLanguage === 'bn' ? toBengaliDigits(displayLikes) : displayLikes}
                           </span>
                         </button>
@@ -7349,15 +7349,15 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleShareOffer(campaignId, isSponsored, rMeta, primaryOffer)}
-                          className="inline-flex items-center gap-2.5 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer"
+                          className="inline-flex items-center gap-2 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer"
                           aria-label={customerLanguage === 'bn' ? 'শেয়ার করুন' : 'Share offer'}
                         >
                           <img
                             src={moreOffersShareIcon}
                             alt={customerLanguage === 'bn' ? 'শেয়ার' : 'Share'}
-                            className="w-[26px] h-[26px] sm:w-7 sm:h-7 object-contain select-none shrink-0"
+                            className="w-[21px] h-[21px] sm:w-[23px] sm:h-[23px] object-contain select-none shrink-0"
                           />
-                          <span className="text-[18px] sm:text-[19px] font-extrabold tabular-nums tracking-tight text-white leading-none">
+                          <span className="text-[15px] sm:text-[16px] font-extrabold tabular-nums tracking-tight text-white leading-none">
                             {customerLanguage === 'bn' ? toBengaliDigits(displayShares) : displayShares}
                           </span>
                         </button>
@@ -7367,7 +7367,7 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleFollowFromMoreOffers(campaignId, isSponsored, rMeta)}
-                          className="inline-flex items-center justify-center px-5 h-10 rounded-full border-2 border-[#FFB800] bg-[#0B0E14]/60 hover:bg-[#FFB800]/15 active:scale-95 text-[#FFB800] text-[15px] font-extrabold tracking-tight leading-none transition-all cursor-pointer shrink-0"
+                          className="inline-flex items-center justify-center px-5 h-9 rounded-full border-[1.8px] border-[#FFB800] bg-[#0B0E14]/50 hover:bg-[#FFB800]/15 active:scale-95 text-[#FFB800] text-[13px] sm:text-sm font-extrabold tracking-tight leading-none text-center transition-all cursor-pointer shrink-0"
                         >
                           <span>{customerLanguage === 'bn' ? 'ফলো করুন' : 'Follow'}</span>
                         </button>
