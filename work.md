@@ -1760,3 +1760,7 @@ This file records all architectural specifications, resolved issues, feature imp
 - **2-Second Real-Time Telemetry Bar (`adBotService.js`, `AdDeliveryBotView.jsx`):**
   - Added `fetchAdBotLiveHealth(3500)` probing live Self-Hosted Supabase & VPS latency every 2 seconds (pauses cleanly when tab is hidden) with zero simulated wave animation.
   - Added a dedicated full-width **Live Health Monitor Bar** right below the `Ad Delivery Bot Control Center` header showing live `BOT ALIVE & RUNNING (24/7)` / `CRON DELAYED` / `CONNECTION LOST / BOT STOPPED` verdict, VPS DB latency (`ms`), `pg_cron` schedule status, last 6 run indicator dots, live countdown timer to next 10m cron tick, 24-point real-time ECG heartbeat waveform, exact outage alerts for any 2-second interruption, and live hourly pacing status explanation.
+
+### Fix: Minified React Error #310 in `AdDeliveryBotView.jsx` (Dec 17, 2026)
+- Removed accidental `useMemo` hooks (`healthVerdict`, `ecgSegments`, `okProbeCount`) that had been duplicated inside `filteredRestaurants.useMemo` and `.map()` callbacks during multi-match `return (` replacement, keeping hooks strictly at component top level.
+- Added permanent engineering rule to `memory.md`: always keep React hooks at top level and verify production build (`npm run build`) before finalizing.

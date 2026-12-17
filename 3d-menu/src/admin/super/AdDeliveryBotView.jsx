@@ -469,22 +469,7 @@ export default function AdDeliveryBotView({
   const filteredRestaurants = useMemo(() => {
     const q = restoSearch.trim().toLowerCase();
     if (!q) return restaurants || [];
-    const healthVerdict = useMemo(() => {
-    if (!liveHealth) return 'CHECKING';
-    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
-      return 'OFFLINE';
-    }
-    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
-      return 'STALLED';
-    }
-    return 'ALIVE';
-  }, [liveHealth]);
-
-  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
-  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
-  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
-
-  return (restaurants || []).filter(
+    return (restaurants || []).filter(
       (r) =>
         String(r.name || '').toLowerCase().includes(q) ||
         String(r.slug || '').toLowerCase().includes(q)
@@ -1155,22 +1140,7 @@ export default function AdDeliveryBotView({
                   const ovVal = settings.campaign_overrides?.[c.id] || 'inherit';
                   const dailyLim = Math.max(1, Number(c.dailyImpressionLimit || 1));
 
-                  const healthVerdict = useMemo(() => {
-    if (!liveHealth) return 'CHECKING';
-    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
-      return 'OFFLINE';
-    }
-    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
-      return 'STALLED';
-    }
-    return 'ALIVE';
-  }, [liveHealth]);
-
-  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
-  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
-  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
-
-  return (
+                  return (
                     <tr key={c.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4">
                         <div className="font-extrabold text-slate-900">{c.campaignName}</div>
@@ -1318,22 +1288,7 @@ export default function AdDeliveryBotView({
                   ov === 'on' ? true : ov === 'off' ? false : Boolean(settings.global_enabled);
                 const activeAdsCount = restaurantCampaignCountMap.get(rid) || 0;
 
-                const healthVerdict = useMemo(() => {
-    if (!liveHealth) return 'CHECKING';
-    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
-      return 'OFFLINE';
-    }
-    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
-      return 'STALLED';
-    }
-    return 'ALIVE';
-  }, [liveHealth]);
-
-  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
-  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
-  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
-
-  return (
+                return (
                   <tr key={rid} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2.5">
@@ -1432,22 +1387,7 @@ export default function AdDeliveryBotView({
               ) : (
                 pagedLogs.map((log) => {
                   const camp = campaignNameMap.get(String(log.campaign_id));
-                  const healthVerdict = useMemo(() => {
-    if (!liveHealth) return 'CHECKING';
-    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
-      return 'OFFLINE';
-    }
-    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
-      return 'STALLED';
-    }
-    return 'ALIVE';
-  }, [liveHealth]);
-
-  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
-  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
-  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
-
-  return (
+                  return (
                     <tr key={log.id} className="hover:bg-slate-50/70">
                       <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
                         {formatLogTime(log.created_at)}
