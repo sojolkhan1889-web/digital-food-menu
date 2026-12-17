@@ -7367,9 +7367,8 @@ export default function App() {
                         <button
                           type="button"
                           onClick={() => handleFollowFromMoreOffers(campaignId, isSponsored, rMeta)}
-                          className="inline-flex items-center justify-center gap-1.5 px-5 h-10 rounded-full border-2 border-[#FFB800] bg-[#0B0E14]/60 hover:bg-[#FFB800]/15 active:scale-95 text-[#FFB800] text-[15px] font-extrabold tracking-tight leading-none transition-all cursor-pointer shrink-0"
+                          className="inline-flex items-center justify-center px-5 h-10 rounded-full border-2 border-[#FFB800] bg-[#0B0E14]/60 hover:bg-[#FFB800]/15 active:scale-95 text-[#FFB800] text-[15px] font-extrabold tracking-tight leading-none transition-all cursor-pointer shrink-0"
                         >
-                          <Plus className="w-[18px] h-[18px] stroke-[2.8] shrink-0" />
                           <span>{customerLanguage === 'bn' ? 'ফলো করুন' : 'Follow'}</span>
                         </button>
                       )}

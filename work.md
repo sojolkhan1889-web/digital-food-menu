@@ -1781,3 +1781,10 @@ This file records all architectural specifications, resolved issues, feature imp
 - **Restaurant Panel Live 5-Second Voice Loop & Floating Alert Bar (`RestaurantPanel.jsx`):**
   - Monitors non-empty `pending`/`confirmed` orders in real time (`pendingVoiceOrdersCount`) across every panel tab, playing the female voice alert every 5 seconds continuously until all `Pending` orders are moved to `Preparing` (or `Completed`/`Cancelled`).
   - Syncs live via Supabase Realtime (`platform_settings:id=eq.voice_order_alert_config_v1`), unlocks browser audio automatically on first interaction, and displays a floating **Pending Orders Voice Alert Bar** with `Enable Sound` (if locked), `Mute 1m`/`Resume Voice`, and `Open Orders ->`.
+
+### Update: Draggable & Minimizable Floating Voice Alert Bar + Clean Centered `Follow` Button (Dec 17, 2026)
+- **Draggable & Minimizable Voice Alert Bar (`RestaurantPanel.jsx`):**
+  - Elevated default mobile anchor (`bottom-24 right-3 sm:bottom-5 sm:right-5`) so it never overlaps or hides the mobile Dashboard bottom navigation bar.
+  - Added full viewport-clamped mouse & touch dragging (`onPointerDown` + global `pointermove`/`pointerup`/`resize`) and a **Minimize** button (`ChevronDown`) collapsing the alert bar into a compact right-side floating pill (`Pending` count + pulsing speaker icon) that expands back on tap/click.
+- **`More Offers` `Follow` Pill Polish (`App.jsx`):**
+  - Removed the `+` icon from the `Follow` / `ফলো করুন` pill button so the label stays cleanly centered inside the golden pill.
