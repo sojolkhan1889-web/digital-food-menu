@@ -1768,3 +1768,6 @@ This file records all architectural specifications, resolved issues, feature imp
 ### Update: Bot Follows Merged into `Live Food Menu Catalog` Follower Cards (Dec 17, 2026)
 - Added `getRestaurantBotFollowerCounts(restaurantId, forceRefresh)` in `digitalMarketingService.js` to sum `botFollows` from `dailyStats` across each restaurant's More Offers campaigns (all-time & today in `Asia/Dhaka` timezone).
 - Updated `RestaurantPanel.jsx` `followersData` loader and Supabase Realtime listener (`restaurant_followers` + `platform_settings:id=eq.digital_marketing_store_v1`) to combine genuine `restaurant_followers` + `botFollows` inside **`Total Followers`** and **`Today Followers`** on `Live Food Menu Catalog` without adding synthetic push rows or double-counting genuine More Offers follows.
+
+### Update: Custom PNG Social Icons in `More Offers` Cards (Dec 17, 2026)
+- Added user-supplied high-contrast PNG assets (`more_offers_love.png`, `more_offers_love_active.png`, `more_offers_share.png`) under `3d-menu/src/assets/icons/` and wired them directly into `App.jsx`'s `More Offers` Social Engagement Bar (`w-[26px]`–`30px` icons, `18px`/`19px` bold tabular counts, balanced `h-10 border-2 border-[#FFB800]` `+ Follow` / `+ ফলো করুন` pill).
