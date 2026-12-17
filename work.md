@@ -1764,3 +1764,7 @@ This file records all architectural specifications, resolved issues, feature imp
 ### Fix: Minified React Error #310 in `AdDeliveryBotView.jsx` (Dec 17, 2026)
 - Removed accidental `useMemo` hooks (`healthVerdict`, `ecgSegments`, `okProbeCount`) that had been duplicated inside `filteredRestaurants.useMemo` and `.map()` callbacks during multi-match `return (` replacement, keeping hooks strictly at component top level.
 - Added permanent engineering rule to `memory.md`: always keep React hooks at top level and verify production build (`npm run build`) before finalizing.
+
+### Update: Bot Follows Merged into `Live Food Menu Catalog` Follower Cards (Dec 17, 2026)
+- Added `getRestaurantBotFollowerCounts(restaurantId, forceRefresh)` in `digitalMarketingService.js` to sum `botFollows` from `dailyStats` across each restaurant's More Offers campaigns (all-time & today in `Asia/Dhaka` timezone).
+- Updated `RestaurantPanel.jsx` `followersData` loader and Supabase Realtime listener (`restaurant_followers` + `platform_settings:id=eq.digital_marketing_store_v1`) to combine genuine `restaurant_followers` + `botFollows` inside **`Total Followers`** and **`Today Followers`** on `Live Food Menu Catalog` without adding synthetic push rows or double-counting genuine More Offers follows.

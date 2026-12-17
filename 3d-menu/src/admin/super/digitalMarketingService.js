@@ -1019,3 +1019,35 @@ export const getCampaignAnalytics = (store, campaign) => {
     sourceBreakdown
   };
 };
+
+// 9. Get Bot-Delivered More Offers Follow Counts for a Restaurant (Total & Today)
+export const getRestaurantBotFollowerCounts = async (restaurantId, forceRefresh = false) => {
+  if (!restaurantId) return { totalBotFollows: 0, todayBotFollows: 0 };
+  try {
+    const store = await loadDigitalMarketingStore(forceRefresh);
+    const todayKey = getDateKeyInTimezone(DEFAULT_TIMEZONE);
+    let totalBotFollows = 0;
+    let todayBotFollows = 0;
+
+    (store?.campaigns || []).forEach((camp) => {
+      if (
+        String(camp.restaurantId) === String(restaurantId) &&
+        (camp.campaignType || 'more_offers') === 'more_offers'
+      ) {
+        const campDaily = store?.dailyStats?.[camp.id] || {};
+        Object.entries(campDaily).forEach(([dk, bucket]) => {
+          const bf = Number(bucket?.botFollows || 0);
+          totalBotFollows += bf;
+          if (dk === todayKey) {
+            todayBotFollows += bf;
+          }
+        });
+      }
+    });
+
+    return { totalBotFollows, todayBotFollows };
+  } catch (err) {
+    console.warn('getRestaurantBotFollowerCounts warning:', err?.message || err);
+    return { totalBotFollows: 0, todayBotFollows: 0 };
+  }
+};

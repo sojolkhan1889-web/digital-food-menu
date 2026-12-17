@@ -127,6 +127,7 @@ import {
   fetchLiveFollowersFromSupabase,
   isSameCalendarDay
 } from '../data/menuStore';
+import { getRestaurantBotFollowerCounts } from './super/digitalMarketingService';
 import {
   getRestaurantPrimaryLanguage,
   initialCategoryTranslations,
@@ -1049,15 +1050,22 @@ export default function RestaurantPanel({
 
   useEffect(() => {
     let isMounted = true;
-    const loadFollowers = async () => {
-      const live = await fetchLiveFollowersFromSupabase(panelRestoId);
+    const loadFollowers = async (forceRefresh = false) => {
+      const [live, botFollows] = await Promise.all([
+        fetchLiveFollowersFromSupabase(panelRestoId),
+        getRestaurantBotFollowerCounts(panelRestoId, forceRefresh)
+      ]);
       if (isMounted && live) {
-        setFollowersData(live);
+        setFollowersData({
+          ...live,
+          totalFollowers: Number(live.totalFollowers || 0) + Number(botFollows?.totalBotFollows || 0),
+          todayFollowers: Number(live.todayFollowers || 0) + Number(botFollows?.todayBotFollows || 0)
+        });
       }
     };
-    loadFollowers();
+    loadFollowers(true);
 
-    // 1. Instant Realtime WebSocket sync when customer follows or updates push subscription
+    // 1. Instant Realtime WebSocket sync when customer follows, updates push subscription, or Ad Bot delivers follows
     const followersChannel = supabase
       .channel(`realtime_followers_resto_panel_${panelRestoId}`)
       .on(
@@ -1065,7 +1073,16 @@ export default function RestaurantPanel({
         { event: '*', schema: 'public', table: 'restaurant_followers' },
         (payload) => {
           if (isMounted && (!payload?.new?.restaurant_id || payload.new.restaurant_id === panelRestoId)) {
-            loadFollowers();
+            loadFollowers(false);
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'platform_settings', filter: 'id=eq.digital_marketing_store_v1' },
+        () => {
+          if (isMounted) {
+            loadFollowers(true);
           }
         }
       )
@@ -1074,7 +1091,7 @@ export default function RestaurantPanel({
     // 2. Refresh when window is focused or tab becomes active
     const handleVisibilityOrFocus = () => {
       if (document.visibilityState === 'visible') {
-        loadFollowers();
+        loadFollowers(true);
       }
     };
     window.addEventListener('focus', handleVisibilityOrFocus);
@@ -1083,7 +1100,7 @@ export default function RestaurantPanel({
     // 3. Gentle backup fallback (5m instead of 60s, only when tab is visible)
     const interval = setInterval(() => {
       if (document.visibilityState === 'visible') {
-        loadFollowers();
+        loadFollowers(true);
       }
     }, 300000);
 
@@ -1094,7 +1111,7 @@ export default function RestaurantPanel({
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
       clearInterval(interval);
     };
-  }, []);
+  }, [panelRestoId]);
 
   // Live settlements, billing ledger & merchant QR config from Supabase (Instant Realtime WebSocket)
   const [settlements, setSettlements] = useState([]);
