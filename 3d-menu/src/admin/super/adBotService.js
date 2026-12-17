@@ -171,3 +171,43 @@ export const resolveEffectiveBotStatusForCampaign = (campaign, settings) => {
   if (restOv === 'off') return { enabled: false, source: 'restaurant_off' };
   return { enabled: Boolean(s.global_enabled), source: 'global' };
 };
+
+export const fetchAdBotLiveHealth = async (timeoutMs = 3500) => {
+  const t0 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+  try {
+    const timeoutPromise = new Promise((_, reject) =>
+      setTimeout(() => reject(new Error('Database health probe timed out')), timeoutMs)
+    );
+    const rpcPromise = supabase.rpc('get_ad_bot_live_health');
+    const { data, error } = await Promise.race([rpcPromise, timeoutPromise]);
+    const t1 = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const latencyMs = Math.max(1, Math.round(t1 - t0));
+
+    if (error || !data || data.ok === false) {
+      return {
+        reachable: false,
+        dbConnected: false,
+        cronActive: false,
+        latencyMs: null,
+        checkedAt: new Date().toISOString(),
+        error: error?.message || data?.error || 'Live health RPC failed'
+      };
+    }
+
+    return {
+      reachable: true,
+      latencyMs,
+      checkedAt: new Date().toISOString(),
+      ...data
+    };
+  } catch (err) {
+    return {
+      reachable: false,
+      dbConnected: false,
+      cronActive: false,
+      latencyMs: null,
+      checkedAt: new Date().toISOString(),
+      error: err?.message || 'Connection lost'
+    };
+  }
+};

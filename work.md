@@ -1753,3 +1753,10 @@ This file records all architectural specifications, resolved issues, feature imp
   - Updated both **`View Menu →`** and **`+ Follow`** / **`+ ফলো করুন`** pills (`h-9`, `border-[1.8px] border-[#FFB800]`, centered `+` icon & label without extra left spacing) to match exact target proportions.
 - **Ad Delivery Bot Form Persistence & Reset (`AdDeliveryBotView.jsx`):**
   - Decoupled `loadAll` from the changing `restaurants` prop via `restaurantsRef` and tracked `hasInitializedFormRef` + `isFormDirtyRef` so background polling never overwrites unsaved Min/Max rate edits (`Like %`, `Share %`, `Follow %`, `View %`, `CTR %`). Changed rate inputs to `step="any"` and added a **`Reset Defaults`** (`RotateCcw`) button beside **`Save Bot Settings`** that loads default rates into the form requiring manual save.
+
+### Update: 2-Second Live Ad Bot Health Monitor Bar (Dec 17, 2026)
+- **Live PostgreSQL Health RPC (`add_ad_bot_live_health_rpc` -> `fix_ad_bot_live_health_status`):**
+  - Created `public.get_ad_bot_live_health()` inspecting `cron.job`, the latest 6 executions in `cron.job_run_details`, `ad_bot_settings`, `ad_bot_logs`, exact epoch `nextCronInSeconds`, and active `Running`/`Active` More Offers campaigns' current pacing curve status (`pacingSummary`).
+- **2-Second Real-Time Telemetry Bar (`adBotService.js`, `AdDeliveryBotView.jsx`):**
+  - Added `fetchAdBotLiveHealth(3500)` probing live Self-Hosted Supabase & VPS latency every 2 seconds (pauses cleanly when tab is hidden) with zero simulated wave animation.
+  - Added a dedicated full-width **Live Health Monitor Bar** right below the `Ad Delivery Bot Control Center` header showing live `BOT ALIVE & RUNNING (24/7)` / `CRON DELAYED` / `CONNECTION LOST / BOT STOPPED` verdict, VPS DB latency (`ms`), `pg_cron` schedule status, last 6 run indicator dots, live countdown timer to next 10m cron tick, 24-point real-time ECG heartbeat waveform, exact outage alerts for any 2-second interruption, and live hourly pacing status explanation.

@@ -18,7 +18,13 @@ import {
   Info,
   Heart,
   Share2,
-  UserPlus
+  UserPlus,
+  HeartPulse,
+  Server,
+  Database,
+  AlertTriangle,
+  WifiOff,
+  Timer
 } from 'lucide-react';
 import TablePagination from '../components/TablePagination';
 import { fetchDigitalMarketingOverview } from './digitalMarketingService';
@@ -28,8 +34,70 @@ import {
   saveAdBotSettings,
   triggerAdBotTick,
   fetchAdBotLogs,
+  fetchAdBotLiveHealth,
   resolveEffectiveBotStatusForCampaign
 } from './adBotService';
+
+const formatMmSs = (totalSec) => {
+  if (totalSec === null || totalSec === undefined || Number.isNaN(Number(totalSec))) return '--:--';
+  const s = Math.max(0, Math.floor(Number(totalSec)));
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${String(m).padStart(2, '0')}:${String(rem).padStart(2, '0')}`;
+};
+
+const formatAgeShort = (totalSec) => {
+  if (totalSec === null || totalSec === undefined || Number.isNaN(Number(totalSec))) return 'N/A';
+  const s = Math.max(0, Math.floor(Number(totalSec)));
+  if (s < 60) return `${s}s ago`;
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}m ${rem}s ago`;
+};
+
+const buildLiveEcgSegments = (history = []) => {
+  if (!history || history.length === 0) return [];
+  const slots = 24;
+  const width = 360;
+  const stepX = width / slots;
+  const baseLineY = 28;
+  const offset = slots - history.length;
+
+  return history.map((pt, idx) => {
+    const slotIdx = offset + idx;
+    const x0 = slotIdx * stepX;
+    const xMid = x0 + stepX * 0.5;
+    const x1 = x0 + stepX;
+    if (!pt.healthy) {
+      return {
+        key: `${pt.ts}_${idx}`,
+        color: '#EF4444',
+        d: `M ${x0.toFixed(1)} ${baseLineY} L ${xMid.toFixed(1)} 39 L ${x1.toFixed(1)} 39`,
+        endX: x1,
+        endY: 39,
+        healthy: false
+      };
+    }
+    const peakAmp = Math.max(12, Math.min(22, 23 - Math.round((pt.latencyMs || 40) / 45)));
+    const qY = baseLineY + 5;
+    const rY = baseLineY - peakAmp;
+    const sY = baseLineY + 7;
+    const xA = x0 + stepX * 0.25;
+    const xQ = x0 + stepX * 0.38;
+    const xR = x0 + stepX * 0.52;
+    const xS = x0 + stepX * 0.66;
+    const xB = x0 + stepX * 0.80;
+    return {
+      key: `${pt.ts}_${idx}`,
+      color: pt.stalled ? '#F59E0B' : '#10B981',
+      d: `M ${x0.toFixed(1)} ${baseLineY} L ${xA.toFixed(1)} ${baseLineY} L ${xQ.toFixed(1)} ${qY} L ${xR.toFixed(1)} ${rY} L ${xS.toFixed(1)} ${sY} L ${xB.toFixed(1)} ${baseLineY} L ${x1.toFixed(1)} ${baseLineY}`,
+      endX: x1,
+      endY: baseLineY,
+      healthy: true,
+      stalled: pt.stalled
+    };
+  });
+};
 
 const formatLogTime = (iso) => {
   if (!iso) return 'Never';
@@ -81,7 +149,12 @@ export default function AdDeliveryBotView({
   const [restoPage, setRestoPage] = useState(1);
   const [logPage, setLogPage] = useState(1);
   const [isFormDirty, setIsFormDirty] = useState(false);
+  const [liveHealth, setLiveHealth] = useState(null);
+  const [pulseHistory, setPulseHistory] = useState([]);
+  const [lastOutage, setLastOutage] = useState(null);
+  const [countdownSec, setCountdownSec] = useState(null);
   const pageSize = 10;
+  const lastCronStartRef = useRef(null);
 
   const restaurantsRef = useRef(restaurants);
   useEffect(() => {
@@ -140,6 +213,82 @@ export default function AdDeliveryBotView({
 
   useEffect(() => {
     loadAll(true);
+  }, [loadAll]);
+
+  // Real-time 2-second Live Bot Health & Database Heartbeat Probe
+  useEffect(() => {
+    let active = true;
+
+    const runProbe = async () => {
+      if (!active || (typeof document !== 'undefined' && document.visibilityState === 'hidden')) {
+        return;
+      }
+      const res = await fetchAdBotLiveHealth(3500);
+      if (!active) return;
+
+      setLiveHealth(res);
+      if (typeof res.nextCronInSeconds === 'number') {
+        setCountdownSec(res.nextCronInSeconds);
+      }
+
+      const isConnOk = Boolean(res.reachable && res.dbConnected && res.cronActive && res.lastCronStatus !== 'failed');
+      const isStalled = isConnOk && res.secondsSinceLastCron !== null && res.secondsSinceLastCron > 780;
+
+      if (res.lastCronStart && lastCronStartRef.current && res.lastCronStart !== lastCronStartRef.current) {
+        loadAll(true);
+      }
+      if (res.lastCronStart) {
+        lastCronStartRef.current = res.lastCronStart;
+      }
+
+      setPulseHistory((prev) => {
+        const next = [
+          ...prev,
+          {
+            ts: res.checkedAt || new Date().toISOString(),
+            healthy: isConnOk,
+            stalled: isStalled,
+            latencyMs: res.latencyMs
+          }
+        ];
+        return next.length > 24 ? next.slice(next.length - 24) : next;
+      });
+
+      if (!isConnOk || isStalled) {
+        const reason = !res.reachable
+          ? (res.error || 'Database unreachable')
+          : !res.cronActive
+          ? 'pg_cron job paused or missing'
+          : res.lastCronStatus === 'failed'
+          ? 'pg_cron tick failed'
+          : 'pg_cron overdue (> 13m since last tick)';
+        setLastOutage({ at: res.checkedAt || new Date().toISOString(), reason });
+      }
+    };
+
+    runProbe();
+    const probeTimer = setInterval(runProbe, 2000);
+    const countdownTimer = setInterval(() => {
+      setCountdownSec((prev) => (prev === null ? null : prev > 0 ? prev - 1 : 0));
+    }, 1000);
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        runProbe();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibility);
+    }
+
+    return () => {
+      active = false;
+      clearInterval(probeTimer);
+      clearInterval(countdownTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibility);
+      }
+    };
   }, [loadAll]);
 
   const handleToggleGlobal = async () => {
@@ -320,7 +469,22 @@ export default function AdDeliveryBotView({
   const filteredRestaurants = useMemo(() => {
     const q = restoSearch.trim().toLowerCase();
     if (!q) return restaurants || [];
-    return (restaurants || []).filter(
+    const healthVerdict = useMemo(() => {
+    if (!liveHealth) return 'CHECKING';
+    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
+      return 'OFFLINE';
+    }
+    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
+      return 'STALLED';
+    }
+    return 'ALIVE';
+  }, [liveHealth]);
+
+  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
+  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
+  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
+
+  return (restaurants || []).filter(
       (r) =>
         String(r.name || '').toLowerCase().includes(q) ||
         String(r.slug || '').toLowerCase().includes(q)
@@ -353,6 +517,21 @@ export default function AdDeliveryBotView({
     });
     return map;
   }, [campaigns]);
+
+  const healthVerdict = useMemo(() => {
+    if (!liveHealth) return 'CHECKING';
+    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
+      return 'OFFLINE';
+    }
+    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
+      return 'STALLED';
+    }
+    return 'ALIVE';
+  }, [liveHealth]);
+
+  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
+  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
+  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
 
   return (
     <div className="space-y-6">
@@ -420,6 +599,193 @@ export default function AdDeliveryBotView({
             )}
             <span>{runningTick ? 'Running Tick...' : 'Run Bot Tick Now'}</span>
           </button>
+        </div>
+      </div>
+
+      {/* Live 2-Second Background Bot Health & Connection Monitor Bar */}
+      <div
+        className={`bg-white rounded-2xl border p-4 sm:p-5 shadow-xs space-y-3.5 transition-colors ${
+          healthVerdict === 'OFFLINE'
+            ? 'border-rose-300 ring-1 ring-rose-200'
+            : healthVerdict === 'STALLED'
+            ? 'border-amber-300 ring-1 ring-amber-200'
+            : healthVerdict === 'ALIVE'
+            ? 'border-emerald-200'
+            : 'border-slate-200'
+        }`}
+      >
+        {/* Monitor Top Row: Real Verdict + DB/VPS Latency + Cron History Dots + Next Tick Countdown */}
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {healthVerdict === 'ALIVE' ? (
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-extrabold">
+                <span className="relative flex h-2.5 w-2.5">
+                  <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75" />
+                  <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500" />
+                </span>
+                <span>BOT ALIVE &amp; RUNNING (24/7)</span>
+              </span>
+            ) : healthVerdict === 'STALLED' ? (
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-amber-50 border border-amber-300 text-amber-800 text-xs font-extrabold">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-600 animate-pulse" />
+                <span>CRON DELAYED (&gt;13m)</span>
+              </span>
+            ) : healthVerdict === 'OFFLINE' ? (
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-rose-50 border border-rose-300 text-rose-700 text-xs font-extrabold animate-pulse">
+                <WifiOff className="w-3.5 h-3.5 text-rose-600" />
+                <span>CONNECTION LOST / BOT STOPPED</span>
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-slate-100 border border-slate-200 text-slate-600 text-xs font-bold">
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                <span>Connecting to Live Monitor...</span>
+              </span>
+            )}
+
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-700">
+              <Database className={`w-3.5 h-3.5 ${liveHealth?.dbConnected ? 'text-emerald-600' : 'text-rose-500'}`} />
+              <span>
+                VPS DB:{' '}
+                {liveHealth?.dbConnected ? `Connected (${liveHealth.latencyMs}ms)` : liveHealth ? 'Disconnected' : 'Checking'}
+              </span>
+            </span>
+
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 text-[11px] font-bold text-slate-700">
+              <Server className={`w-3.5 h-3.5 ${liveHealth?.cronActive ? 'text-emerald-600' : 'text-rose-500'}`} />
+              <span>
+                pg_cron: {liveHealth?.cronActive ? `${liveHealth.cronSchedule || '*/10 * * * *'} Active` : liveHealth ? 'Inactive' : '...'}
+              </span>
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            {/* Last 6 Cron Runs Dots */}
+            {Array.isArray(liveHealth?.recentRuns) && liveHealth.recentRuns.length > 0 && (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200" title="Last 6 pg_cron executions on Self-Hosted Postgres">
+                <span className="text-[11px] font-bold text-slate-500">Last {liveHealth.recentRuns.length} Runs:</span>
+                <div className="flex items-center gap-1">
+                  {[...liveHealth.recentRuns].reverse().map((r, i) => (
+                    <span
+                      key={`${r.startTime}_${i}`}
+                      className={`w-2 h-2 rounded-full ${r.status === 'succeeded' ? 'bg-emerald-500' : 'bg-rose-500'}`}
+                      title={`${formatLogTime(r.startTime)} · ${r.status} (${r.durationMs}ms)`}
+                    />
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-50 border border-slate-200 font-mono font-bold text-slate-700 text-[11px]">
+              <Clock className="w-3.5 h-3.5 text-slate-400" />
+              <span>
+                Last tick: {formatAgeShort(liveHealth?.secondsSinceLastCron)} ({liveHealth?.lastCronDurationMs ?? '--'}ms)
+              </span>
+            </div>
+
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-orange-50 border border-orange-200 font-mono font-extrabold text-[#EA580C] text-[11px]">
+              <Timer className="w-3.5 h-3.5" />
+              <span>Next tick: {formatMmSs(countdownSec)}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Telemetry ECG Heartbeat Strip (Pure 2s Real RPC Pulse — Zero Fake Animation) */}
+        <div className="rounded-xl bg-slate-950 border border-slate-800 px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0 flex-1">
+            <div className="flex items-center gap-2 shrink-0">
+              <HeartPulse
+                className={`w-4 h-4 ${
+                  healthVerdict === 'OFFLINE'
+                    ? 'text-rose-500'
+                    : healthVerdict === 'STALLED'
+                    ? 'text-amber-400'
+                    : 'text-emerald-400'
+                }`}
+              />
+              <div className="leading-tight">
+                <div className="text-[10px] font-extrabold uppercase tracking-wider text-slate-400">
+                  Live Heartbeat
+                </div>
+                <div className="text-[11px] font-bold text-slate-200">2s Live Probe</div>
+              </div>
+            </div>
+
+            <div className="flex-1 h-11 min-w-[160px] max-w-[460px] bg-slate-900/80 rounded-lg border border-slate-800/90 px-2 flex items-center overflow-hidden">
+              {ecgSegments.length === 0 ? (
+                <div className="w-full h-[2px] bg-slate-700/80" />
+              ) : (
+                <svg viewBox="0 0 360 44" className="w-full h-10 overflow-visible" preserveAspectRatio="none">
+                  <line x1="0" y1="28" x2="360" y2="28" stroke="#1e293b" strokeWidth="1" strokeDasharray="3 3" />
+                  {ecgSegments.map((seg) => (
+                    <path
+                      key={seg.key}
+                      d={seg.d}
+                      fill="none"
+                      stroke={seg.color}
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  ))}
+                  {lastPulseSeg && (
+                    <circle
+                      cx={lastPulseSeg.endX}
+                      cy={lastPulseSeg.endY}
+                      r="3.2"
+                      fill={lastPulseSeg.healthy ? (lastPulseSeg.stalled ? '#F59E0B' : '#34D399') : '#F87171'}
+                    />
+                  )}
+                </svg>
+              )}
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 text-[11px] font-mono shrink-0">
+            <div>
+              <span className="text-slate-500">PING: </span>
+              <span className={liveHealth?.reachable ? 'text-emerald-400 font-bold' : 'text-rose-400 font-bold'}>
+                {liveHealth?.latencyMs ? `${liveHealth.latencyMs}ms` : 'ERR'}
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500">PROBES: </span>
+              <span className="text-slate-200 font-bold">
+                {okProbeCount}/{pulseHistory.length} OK
+              </span>
+            </div>
+            <div>
+              <span className="text-slate-500">DHAKA TIME: </span>
+              <span className="text-slate-200 font-bold">{liveHealth?.dhakaTime || '--'}</span>
+            </div>
+          </div>
+        </div>
+
+        {/* Live Pacing Insight & Disconnection Alert Strip */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+          <div className="flex items-start gap-2 text-slate-600">
+            <Info className="w-4 h-4 text-[#EA580C] shrink-0 mt-0.5" />
+            <span>
+              <strong>Live Pacing Status:</strong>{' '}
+              {liveHealth?.pacingSummary || 'Waiting for live telemetry from Self-Hosted Supabase...'}
+              {liveHealth?.lastDeliveryAt ? ` (Last non-zero delivery logged: ${formatLogTime(liveHealth.lastDeliveryAt)})` : ''}
+            </span>
+          </div>
+
+          {lastOutage && (
+            <div className="inline-flex items-center gap-2 px-2.5 py-1 rounded-lg bg-rose-50 border border-rose-200 text-rose-700 font-semibold text-[11px] shrink-0">
+              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 shrink-0" />
+              <span>
+                Outage detected ({formatLogTime(lastOutage.at)}): {lastOutage.reason}
+              </span>
+              <button
+                type="button"
+                onClick={() => setLastOutage(null)}
+                className="underline font-bold cursor-pointer ml-1"
+              >
+                Clear
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -789,7 +1155,22 @@ export default function AdDeliveryBotView({
                   const ovVal = settings.campaign_overrides?.[c.id] || 'inherit';
                   const dailyLim = Math.max(1, Number(c.dailyImpressionLimit || 1));
 
-                  return (
+                  const healthVerdict = useMemo(() => {
+    if (!liveHealth) return 'CHECKING';
+    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
+      return 'OFFLINE';
+    }
+    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
+      return 'STALLED';
+    }
+    return 'ALIVE';
+  }, [liveHealth]);
+
+  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
+  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
+  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
+
+  return (
                     <tr key={c.id} className="hover:bg-slate-50/70">
                       <td className="py-3 px-4">
                         <div className="font-extrabold text-slate-900">{c.campaignName}</div>
@@ -937,7 +1318,22 @@ export default function AdDeliveryBotView({
                   ov === 'on' ? true : ov === 'off' ? false : Boolean(settings.global_enabled);
                 const activeAdsCount = restaurantCampaignCountMap.get(rid) || 0;
 
-                return (
+                const healthVerdict = useMemo(() => {
+    if (!liveHealth) return 'CHECKING';
+    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
+      return 'OFFLINE';
+    }
+    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
+      return 'STALLED';
+    }
+    return 'ALIVE';
+  }, [liveHealth]);
+
+  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
+  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
+  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
+
+  return (
                   <tr key={rid} className="hover:bg-slate-50/70">
                     <td className="py-3 px-4">
                       <div className="flex items-center gap-2.5">
@@ -1036,7 +1432,22 @@ export default function AdDeliveryBotView({
               ) : (
                 pagedLogs.map((log) => {
                   const camp = campaignNameMap.get(String(log.campaign_id));
-                  return (
+                  const healthVerdict = useMemo(() => {
+    if (!liveHealth) return 'CHECKING';
+    if (!liveHealth.reachable || !liveHealth.dbConnected || !liveHealth.cronActive || liveHealth.lastCronStatus === 'failed') {
+      return 'OFFLINE';
+    }
+    if (liveHealth.secondsSinceLastCron !== null && liveHealth.secondsSinceLastCron !== undefined && liveHealth.secondsSinceLastCron > 780) {
+      return 'STALLED';
+    }
+    return 'ALIVE';
+  }, [liveHealth]);
+
+  const ecgSegments = useMemo(() => buildLiveEcgSegments(pulseHistory), [pulseHistory]);
+  const lastPulseSeg = ecgSegments.length > 0 ? ecgSegments[ecgSegments.length - 1] : null;
+  const okProbeCount = useMemo(() => pulseHistory.filter((p) => p.healthy).length, [pulseHistory]);
+
+  return (
                     <tr key={log.id} className="hover:bg-slate-50/70">
                       <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">
                         {formatLogTime(log.created_at)}
