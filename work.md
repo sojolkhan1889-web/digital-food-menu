@@ -1771,3 +1771,13 @@ This file records all architectural specifications, resolved issues, feature imp
 
 ### Update: Custom PNG Social Icons in `More Offers` Cards (Dec 17, 2026)
 - Added user-supplied high-contrast PNG assets (`more_offers_love.png`, `more_offers_love_active.png`, `more_offers_share.png`) under `3d-menu/src/assets/icons/` and wired them directly into `App.jsx`'s `More Offers` Social Engagement Bar (`w-[26px]`–`30px` icons, `18px`/`19px` bold tabular counts, balanced `h-10 border-2 border-[#FFB800]` `+ Follow` / `+ ফলো করুন` pill).
+
+### Update: Incoming Order Female Voice Notification System & Super Admin System Configuration (Dec 17, 2026)
+- **Voice Notification Engine (`voiceOrderAlertService.js`):**
+  - Created `voiceOrderAlertService.js` persisting configuration inside `platform_settings` (`id = 'voice_order_alert_config_v1'`) with 15s TTL cache, `localStorage` fallback, and multi-language female voice presets (`en-US` default `"Sir, 1 new incoming order arrived"` / plural, plus `bn-BD`, `hi-IN`, `ar-SA`, `ur-PK`, `ms-MY`, `es-ES`, `fr-FR`).
+  - Added pleasant 2-tone Web Audio API chime (`playSoftOrderChime`), smart female TTS voice selector (`pickBestFemaleVoice`), custom MP3/WAV studio clip fallback (`customAudioDataUrl`), non-overlapping loop support, and `unlockBrowserAudio()`.
+- **Super Admin `System Configuration` Control Center (`SystemConfigurationView.jsx`, `SuperAdminPanel.jsx`):**
+  - Wired **`Platform Settings -> System Configuration`** to `SystemConfigurationView.jsx` featuring Global ON/OFF toggle, repeat interval control (`5s` default), volume slider, chime toggle, editable English templates, live **Test Female Voice** button, and a paginated restaurant-wise table (`Follow Global`/`Force ON`/`Force OFF`, native country language override, custom announcement text, optional MP3/WAV upload, and per-restaurant voice test).
+- **Restaurant Panel Live 5-Second Voice Loop & Floating Alert Bar (`RestaurantPanel.jsx`):**
+  - Monitors non-empty `pending`/`confirmed` orders in real time (`pendingVoiceOrdersCount`) across every panel tab, playing the female voice alert every 5 seconds continuously until all `Pending` orders are moved to `Preparing` (or `Completed`/`Cancelled`).
+  - Syncs live via Supabase Realtime (`platform_settings:id=eq.voice_order_alert_config_v1`), unlocks browser audio automatically on first interaction, and displays a floating **Pending Orders Voice Alert Bar** with `Enable Sound` (if locked), `Mute 1m`/`Resume Voice`, and `Open Orders ->`.

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { compressImage } from '../lib/imageCompressor';
 import { resolveMediaUrl, uploadMediaFile } from '../lib/mediaStorageService';
 import {
@@ -76,7 +76,9 @@ import {
   Calendar,
   FileText,
   ClipboardList,
-  Megaphone
+  Megaphone,
+  Volume2,
+  VolumeX
 } from 'lucide-react';
 
 import { QRCodeSVG } from 'qrcode.react';
@@ -128,6 +130,13 @@ import {
   isSameCalendarDay
 } from '../data/menuStore';
 import { getRestaurantBotFollowerCounts } from './super/digitalMarketingService';
+import {
+  fetchVoiceOrderAlertConfig,
+  resolveRestaurantVoiceConfig,
+  speakIncomingOrderAlert,
+  stopIncomingOrderAlert,
+  unlockBrowserAudio
+} from './super/voiceOrderAlertService';
 import {
   getRestaurantPrimaryLanguage,
   initialCategoryTranslations,
@@ -1235,6 +1244,131 @@ export default function RestaurantPanel({
   const dueSettlementAmount = useMemo(() => {
     return Math.max(0, totalAccruedFees - totalClearedAmount);
   }, [totalAccruedFees, totalClearedAmount]);
+
+  // ========================================================
+  // INCOMING ORDER FEMALE VOICE ALERT ENGINE (5s LOOP)
+  // ========================================================
+  const [voiceAlertConfig, setVoiceAlertConfig] = useState(null);
+  const [audioUnlocked, setAudioUnlocked] = useState(() =>
+    Boolean(typeof navigator !== 'undefined' && navigator.userActivation?.hasBeenActive)
+  );
+  const [voiceSnoozeUntil, setVoiceSnoozeUntil] = useState(0);
+  const [isVoiceSnoozed, setIsVoiceSnoozed] = useState(false);
+
+  const pendingVoiceOrdersCount = useMemo(() => {
+    return (orders || []).filter((o) => {
+      if (!o || !Array.isArray(o.items) || o.items.length === 0) return false;
+      const st = String(o.orderStatus || 'pending').toLowerCase();
+      return st === 'pending' || st === 'confirmed';
+    }).length;
+  }, [orders]);
+
+  const effectiveVoiceCfg = useMemo(
+    () => resolveRestaurantVoiceConfig(voiceAlertConfig, panelRestoId),
+    [voiceAlertConfig, panelRestoId]
+  );
+
+  // Unlock browser AudioContext & prime speech voices on first user gesture
+  useEffect(() => {
+    const handleGesture = () => {
+      unlockBrowserAudio().then(() => {
+        setAudioUnlocked(true);
+      });
+    };
+    window.addEventListener('pointerdown', handleGesture, { passive: true });
+    window.addEventListener('keydown', handleGesture, { passive: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleGesture);
+      window.removeEventListener('keydown', handleGesture);
+    };
+  }, []);
+
+  // Load Super Admin Voice Order Alert Config & subscribe to live changes
+  useEffect(() => {
+    let mounted = true;
+    const syncVoiceCfg = async (force = false) => {
+      const cfg = await fetchVoiceOrderAlertConfig(force);
+      if (mounted && cfg) setVoiceAlertConfig(cfg);
+    };
+    syncVoiceCfg(true);
+
+    const voiceChannel = supabase
+      .channel(`realtime_voice_order_cfg_${panelRestoId}`)
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'platform_settings', filter: 'id=eq.voice_order_alert_config_v1' },
+        () => {
+          if (mounted) syncVoiceCfg(true);
+        }
+      )
+      .subscribe();
+
+    const handleLocalVoiceEvt = (e) => {
+      if (mounted && e?.detail) setVoiceAlertConfig(e.detail);
+    };
+    window.addEventListener('voice_order_alert_config_updated', handleLocalVoiceEvt);
+
+    return () => {
+      mounted = false;
+      supabase.removeChannel(voiceChannel);
+      window.removeEventListener('voice_order_alert_config_updated', handleLocalVoiceEvt);
+    };
+  }, [panelRestoId]);
+
+  // Manage 1-minute temporary mute expiration
+  useEffect(() => {
+    if (!voiceSnoozeUntil || Date.now() >= voiceSnoozeUntil) {
+      setIsVoiceSnoozed(false);
+      return;
+    }
+    setIsVoiceSnoozed(true);
+    const remaining = Math.max(200, voiceSnoozeUntil - Date.now());
+    const t = setTimeout(() => {
+      setIsVoiceSnoozed(false);
+      setVoiceSnoozeUntil(0);
+    }, remaining);
+    return () => clearTimeout(t);
+  }, [voiceSnoozeUntil]);
+
+  // 5-second non-overlapping female voice loop while ANY Pending order exists
+  const pendingVoiceCountRef = useRef(pendingVoiceOrdersCount);
+  pendingVoiceCountRef.current = pendingVoiceOrdersCount;
+  const effectiveVoiceCfgRef = useRef(effectiveVoiceCfg);
+  effectiveVoiceCfgRef.current = effectiveVoiceCfg;
+
+  useEffect(() => {
+    if (!hasOrderManageAccess || !effectiveVoiceCfg.enabled || pendingVoiceOrdersCount <= 0 || isVoiceSnoozed || !audioUnlocked) {
+      stopIncomingOrderAlert();
+      return;
+    }
+
+    let cancelled = false;
+    let loopTimer = null;
+
+    const runCycle = () => {
+      if (cancelled || pendingVoiceCountRef.current <= 0) return;
+      const cfgNow = effectiveVoiceCfgRef.current;
+      const countNow = pendingVoiceCountRef.current;
+      const delayMs = Math.max(3, Number(cfgNow.repeatIntervalSeconds ?? 5)) * 1000;
+
+      speakIncomingOrderAlert({
+        effectiveCfg: cfgNow,
+        pendingCount: countNow,
+        onEnd: () => {
+          if (cancelled || pendingVoiceCountRef.current <= 0) return;
+          loopTimer = setTimeout(runCycle, delayMs);
+        }
+      });
+    };
+
+    runCycle();
+
+    return () => {
+      cancelled = true;
+      if (loopTimer) clearTimeout(loopTimer);
+      stopIncomingOrderAlert();
+    };
+  }, [hasOrderManageAccess, effectiveVoiceCfg.enabled, effectiveVoiceCfg.language, effectiveVoiceCfg.repeatIntervalSeconds, effectiveVoiceCfg.customAudioDataUrl, pendingVoiceOrdersCount > 0, isVoiceSnoozed, audioUnlocked]);
 
   // Compute exact 7-day Settlement Cycles & Submission Verification State for this Restaurant
   const settlementLifecycle = useMemo(() => {
@@ -4905,6 +5039,90 @@ export default function RestaurantPanel({
         merchantQRConfig={merchantQRConfig}
         onSubmitted={handlePaymentProofSubmitted}
       />
+
+      {/* Floating Incoming Pending Order Voice Alert Bar */}
+      {hasOrderManageAccess && effectiveVoiceCfg.enabled && pendingVoiceOrdersCount > 0 && (
+        <div
+          className={`fixed bottom-4 right-4 z-[65] max-w-[calc(100vw-2rem)] rounded-2xl border px-3.5 py-2.5 shadow-2xl flex flex-wrap items-center gap-3 backdrop-blur-md transition-all ${
+            isDark
+              ? 'bg-[#12161F]/95 border-[#F59E0B]/70 text-white'
+              : 'bg-white/95 border-amber-400 text-slate-900'
+          }`}
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <span
+              className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                isVoiceSnoozed
+                  ? 'bg-slate-500/20 text-slate-400'
+                  : 'bg-orange-500/20 text-[#F97316] animate-pulse'
+              }`}
+            >
+              {isVoiceSnoozed ? <VolumeX className="w-5 h-5" /> : <Volume2 className="w-5 h-5" />}
+            </span>
+            <div className="min-w-0">
+              <div className="text-xs sm:text-sm font-extrabold leading-tight">
+                {pendingVoiceOrdersCount} Pending Order{pendingVoiceOrdersCount > 1 ? 's' : ''}
+              </div>
+              <div className={`text-[11px] font-semibold ${isDark ? 'text-amber-300/90' : 'text-amber-700'}`}>
+                {!audioUnlocked
+                  ? 'Tap Enable Sound for voice alerts'
+                  : isVoiceSnoozed
+                  ? 'Voice muted temporarily (1m)'
+                  : `Voice alert active (${effectiveVoiceCfg.repeatIntervalSeconds}s loop)`}
+              </div>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {!audioUnlocked ? (
+              <button
+                type="button"
+                onClick={async () => {
+                  await unlockBrowserAudio();
+                  setAudioUnlocked(true);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer transition-colors"
+              >
+                Enable Sound
+              </button>
+            ) : isVoiceSnoozed ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setVoiceSnoozeUntil(0);
+                  setIsVoiceSnoozed(false);
+                }}
+                className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-extrabold cursor-pointer transition-colors"
+              >
+                Resume Voice
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setVoiceSnoozeUntil(Date.now() + 60000)}
+                className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold cursor-pointer transition-colors ${
+                  isDark
+                    ? 'border-slate-700 bg-slate-800 hover:bg-slate-700 text-slate-200'
+                    : 'border-slate-200 bg-slate-100 hover:bg-slate-200 text-slate-700'
+                }`}
+              >
+                Mute 1m
+              </button>
+            )}
+
+            {activeTab !== 'orders' && (
+              <button
+                type="button"
+                onClick={() => handleTabSelect('orders')}
+                className="px-3 py-1.5 rounded-xl bg-[#EA580C] hover:bg-[#D44E06] text-white text-xs font-extrabold inline-flex items-center gap-1 cursor-pointer transition-colors"
+              >
+                <span>Open Orders</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
     </div>
   );

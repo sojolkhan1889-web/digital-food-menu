@@ -52,6 +52,7 @@ import DigitalMarketingView from './DigitalMarketingView';
 import AdsPricingSettingsView from './AdsPricingSettingsView';
 import NotificationAdsSettingsView from './NotificationAdsSettingsView';
 import AdDeliveryBotView from './AdDeliveryBotView';
+import SystemConfigurationView from './SystemConfigurationView';
 import { fetchSuperAdminDGMMetrics, fetchDGMBillingLedger } from '../../data/dgmSessionStore';
 import { isSameCalendarDay } from '../../data/menuStore';
 import { supabase } from '../../lib/supabaseClient';
@@ -974,6 +975,11 @@ export default function SuperAdminPanel({ onLogout, onGoToCustomerMenu, onGoToRe
                 restaurants={restaurants}
                 onResolveTicket={handleResolveTicket}
                 onBack={() => setCurrent('Dashboard')}
+              />
+            ) : current === 'System Configuration' ? (
+              <SystemConfigurationView
+                restaurants={restaurants}
+                onShowToast={showToast}
               />
             ) : current === 'Platform Settings' || current === 'Service Fee Rules' ? (
               <PlatformSettingsView
