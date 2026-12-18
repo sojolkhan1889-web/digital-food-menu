@@ -1789,3 +1789,10 @@ This file records all architectural specifications, resolved issues, feature imp
 - **`More Offers` `Follow` Pill Polish (`App.jsx`):**
   - Removed the `+` icon from the `Follow` / `ফলো করুন` pill button so the label stays cleanly centered inside the golden pill.
 - Refined `More Offers` Social Engagement Bar sizing in `App.jsx`: scaled Love/Share icons (`21px`–`24px`) and counters (`15px`/`16px`), tightened gap (`gap-4 sm:gap-5`) pulling Share closer left, and matched the centered `Follow` pill height (`h-9`, `border-[1.8px]`) to `View Menu →`.
+
+### Update: Mobile & Tablet App Layout Upgrade for `Add New Food` Modal (`AddFoodWizard.jsx`, Dec 18, 2026)
+- Upgraded Steps 1–3, Header, 4-Step Connected Stepper, and Sticky Safe-Area Footer of `AddFoodWizard.jsx` to match the responsive PhoneMenu Mobile & Tablet app template while preserving 100% of live Supabase logic, Light/Dark themes, and keeping Step 4 (`Review`) untouched:
+  - **App Shell & Stepper:** Full-screen `100dvh` mobile app layout (`md:max-w-[990px] md:h-[min(94dvh,900px)] md:rounded-[18px]`), safe-area top/bottom padding, compact 4-column connected progress track, and `min-h-[43px]` inputs / `min-h-[46px]` footer CTA buttons (`text-[16px] md:text-[14px]`).
+  - **Step 1 (`1. Food details`):** Photo card renders top-first on mobile (`grid-cols-[40%_1fr]`) and right column on Tablet/Desktop (`md:grid-cols-[1.55fr_1fr]`), with side-by-side `Category` & `Subcategory` pair and collapsible `Photo guidelines`.
+  - **Step 2 (`2. Size & price`):** Compact currency bar, full-width segmented mode/discount controls, live formula + emerald Cash Card, Bulk Discount toolbar (`Apply to all` / `Reset`), and collapsible Size accordion cards (`openSizeIndex`).
+  - **Step 3 (`3. Extra choices`):** Sleek ON/OFF toggle, two-column Tablet/Desktop layout (`Choose portions` + `Selection settings` on left, `Extra items` on right), and mobile/tablet `↑` / `↓` (`moveExtraOption`) reorder buttons alongside desktop drag-and-drop.
