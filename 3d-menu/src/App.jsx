@@ -3238,7 +3238,7 @@ export default function App() {
   // Real-time Portion & Addon Calculation
   const activeAddonPortionIdx = selectedPortions.length > 0
     ? selectedPortions[selectedPortions.length - 1].idx
-    : selectedPortion;
+    : -1;
 
   const activeAddonConfig = useMemo(() => {
     const cust = activeFood?.customizable;
@@ -3250,7 +3250,17 @@ export default function App() {
       ? Boolean(cust.portionWiseAddons)
       : portionsArr.some(p => Array.isArray(p?.addonsConfig?.addons) && p.addonsConfig.addons.length > 0);
     if (isPortionWise && portionsArr.length > 0) {
-      const targetPortion = portionsArr[activeAddonPortionIdx] || portionsArr[0];
+      // Only show portion-specific extra items when at least one portion is actively selected
+      if (activeAddonPortionIdx < 0 || !portionsArr[activeAddonPortionIdx]) {
+        return {
+          isPortionWise: true,
+          groupName: '',
+          selectionType: 'multiple',
+          maxSelections: 999,
+          addons: []
+        };
+      }
+      const targetPortion = portionsArr[activeAddonPortionIdx];
       const cfg = targetPortion?.addonsConfig || {};
       return {
         isPortionWise: true,
@@ -3286,6 +3296,10 @@ export default function App() {
   useEffect(() => {
     const list = activeAddonConfig.addons || [];
     if (activeAddonConfig.isPortionWise) {
+      if (activeAddonPortionIdx < 0) {
+        setSelectedAddons([]);
+        return;
+      }
       if (activeAddonConfig.selectionType === 'included') {
         const includedList = list.map(a => ({ ...a, quantity: 1 }));
         setSelectedAddons(includedList);

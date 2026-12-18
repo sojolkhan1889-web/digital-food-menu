@@ -32,6 +32,7 @@ import TableQrImage, {
 import { supabaseTableRepository } from '../data/supabaseTableRepository.js';
 import { fetchFineDineTableStats } from '../data/dgmSessionStore.js';
 import { supabase } from '../lib/supabaseClient.js';
+import ConfirmDeleteModal from './components/ConfirmDeleteModal.jsx';
 import './tableQrStyles.css';
 
 const PAGE_SIZES = [10, 20, 50];
@@ -213,6 +214,7 @@ export default function TableQRManagement({
   const [status, setStatus] = useState('all');
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
+  const [deleteTableTarget, setDeleteTableTarget] = useState(null);
   const [preview, setPreview] = useState(null);
   const [editing, setEditing] = useState(null);
   const [editValue, setEditValue] = useState('');
@@ -378,13 +380,13 @@ export default function TableQRManagement({
       denyRestaurantAction();
       return;
     }
-    if (
-      !window.confirm(
-        `Delete ${formatTable(row.tableNo)}? Its existing QR must stop working after the backend revokes it. This cannot be undone.`
-      )
-    ) {
-      return;
-    }
+    setDeleteTableTarget(row);
+  };
+
+  const confirmRemoveTable = () => {
+    const row = deleteTableTarget;
+    setDeleteTableTarget(null);
+    if (!row) return;
     doAction(
       row.id,
       () => repository.remove({ restaurantId: restaurant.id, tableId: row.id }),
@@ -865,6 +867,14 @@ export default function TableQRManagement({
           </div>
         </Modal>
       )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteTableTarget)}
+        title={deleteTableTarget ? `Remove ${formatTable(deleteTableTarget.tableNo)} and revoke its QR?` : ''}
+        isDark={isDark}
+        onCancel={() => setDeleteTableTarget(null)}
+        onConfirm={confirmRemoveTable}
+      />
     </div>
   );
 }

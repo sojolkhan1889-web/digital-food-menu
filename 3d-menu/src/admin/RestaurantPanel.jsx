@@ -88,6 +88,7 @@ import TableQRManagement from './TableQRManagement';
 import RestaurantTopBar from './components/RestaurantTopBar';
 import RestaurantDueSettlementModal from './components/RestaurantDueSettlementModal';
 import RestaurantSettlementView from './components/RestaurantSettlementView';
+import ConfirmDeleteModal from './components/ConfirmDeleteModal';
 import RestaurantOrderManagementView from './components/RestaurantOrderManagementView';
 import RestaurantDigitalAdsView from './components/RestaurantDigitalAdsView';
 import RestaurantDashboardView from './components/RestaurantDashboardView';
@@ -253,6 +254,10 @@ export default function RestaurantPanel({
 }) {
   // Live per-restaurant feature access controlled exclusively by Super Admin (Supabase `restaurants.features`)
   const [liveFeatures, setLiveFeatures] = useState(() => activeRestaurant?.features || superAdminConfig || {});
+  const [panelDeleteConfirm, setPanelDeleteConfirm] = useState(null);
+  const requestPanelDelete = (title, onConfirm) => {
+    setPanelDeleteConfirm({ title, onConfirm });
+  };
 
   useEffect(() => {
     if (activeRestaurant?.features) {
@@ -3139,9 +3144,9 @@ export default function RestaurantPanel({
                           <button
                             type="button"
                             onClick={() => {
-                              if (window.confirm(`Are you sure you want to delete "${food.title}"?`)) {
+                              requestPanelDelete(`Remove "${food.title}" from your menu?`, () => {
                                 onDeleteFood && onDeleteFood(food.id);
-                              }
+                              });
                             }}
                             className="p-1.5 text-slate-500 hover:text-red-600 dark:text-slate-400 dark:hover:text-red-400 transition-colors cursor-pointer"
                             title="Delete Food Item"
@@ -3445,7 +3450,11 @@ export default function RestaurantPanel({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onDeleteCategory && onDeleteCategory(catName)}
+                                onClick={() => {
+                                  requestPanelDelete(`Remove category "${catName}"?`, () => {
+                                    onDeleteCategory && onDeleteCategory(catName);
+                                  });
+                                }}
                                 className="px-2.5 sm:px-3 py-1 rounded-[5px] text-slate-500 hover:text-red-600 text-sm font-medium cursor-pointer"
                               >
                                 Delete
@@ -3697,7 +3706,11 @@ export default function RestaurantPanel({
                               </button>
                               <button
                                 type="button"
-                                onClick={() => onDeleteSubcategory && onDeleteSubcategory(sub.id)}
+                                onClick={() => {
+                                  requestPanelDelete(`Remove sub-category "${sub.name}"?`, () => {
+                                    onDeleteSubcategory && onDeleteSubcategory(sub.id);
+                                  });
+                                }}
                                 className="px-3 py-1 rounded-[5px] text-slate-400 hover:text-red-600 cursor-pointer"
                               >
                                 <Trash2 className="w-4 h-4" />
@@ -3868,9 +3881,9 @@ export default function RestaurantPanel({
 
                           <button
                             onClick={() => {
-                              if (window.confirm(`Delete slider "${slide.title}"?`)) {
+                              requestPanelDelete(`Remove featured slider "${slide.title}"?`, () => {
                                 onDeleteFeaturedSlider && onDeleteFeaturedSlider(slide.id);
-                              }
+                              });
                             }}
                             className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer"
                             title="Delete Slider"
@@ -4859,12 +4872,12 @@ export default function RestaurantPanel({
 
                     <button
                       onClick={() => {
-                        if (window.confirm('Clear conversation history?')) {
+                        requestPanelDelete('Clear conversation history?', () => {
                           onSendMessage && onSendMessage({
                             id: `clear_${Date.now()}`,
                             _clearAll: true
                           });
-                        }
+                        });
                       }}
                       className="px-2.5 py-1 text-[11px] rounded-[5px] border border-slate-700 text-slate-400 hover:text-white cursor-pointer"
                     >
@@ -5257,6 +5270,18 @@ export default function RestaurantPanel({
           </div>
         )
       )}
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(panelDeleteConfirm)}
+        title={panelDeleteConfirm?.title}
+        isDark={isDark}
+        onCancel={() => setPanelDeleteConfirm(null)}
+        onConfirm={() => {
+          const fn = panelDeleteConfirm?.onConfirm;
+          setPanelDeleteConfirm(null);
+          if (typeof fn === 'function') fn();
+        }}
+      />
 
     </div>
   );

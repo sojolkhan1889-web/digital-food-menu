@@ -1796,3 +1796,18 @@ This file records all architectural specifications, resolved issues, feature imp
   - **Step 1 (`1. Food details`):** Photo card renders top-first on mobile (`grid-cols-[40%_1fr]`) and right column on Tablet/Desktop (`md:grid-cols-[1.55fr_1fr]`), with side-by-side `Category` & `Subcategory` pair and collapsible `Photo guidelines`.
   - **Step 2 (`2. Size & price`):** Compact currency bar, full-width segmented mode/discount controls, live formula + emerald Cash Card, Bulk Discount toolbar (`Apply to all` / `Reset`), and collapsible Size accordion cards (`openSizeIndex`).
   - **Step 3 (`3. Extra choices`):** Sleek ON/OFF toggle, two-column Tablet/Desktop layout (`Choose portions` + `Selection settings` on left, `Extra items` on right), and mobile/tablet `↑` / `↓` (`moveExtraOption`) reorder buttons alongside desktop drag-and-drop.
+
+### Update: `Add New Food` Desktop Preservation, Mobile/Tablet Polish, Portion-Specific Add-ons Fix & Global Delete Confirmation Modal (Dec 18, 2026)
+- **Desktop Web Preserved + Mobile/Tablet App Template Isolated (`AddFoodWizard.jsx`, `AddFoodWizardMobile.jsx`):**
+  - Restored the original Desktop Web (`>= 1280px`) `AddFoodWizard.jsx` layout verbatim (`8a3a111`), and isolated the Mobile & Tablet (`< 1280px`) app UI inside `src/admin/components/AddFoodWizardMobile.jsx` (`MobileWizardHeaderAndStepper`, `AddFoodWizardMobile`, `MobileWizardFooter`).
+- **Mobile & Tablet Refinements (`AddFoodWizardMobile.jsx`, `AddFoodWizard.jsx`):**
+  - **Step 2 (`2. Size & price`):** Removed subtitle under heading, aligned `2. Size & price` horizontally with the right-side Currency dropdown (`BDT (৳)`), and enlarged Currency text/symbol to `16px`.
+  - **Step 3 (`Choose portions`):** Removed the portion summary pills (`Half: 8 items`, `Full: 0 items`, etc.) below the dropdown and made **`Use shared list`** a full-width centered button matching the reference template.
+  - **Footer Buttons:** Reduced button height (`h-[38px] min-h-[38px]`) with centered text/icons.
+  - **Empty Input Fields:** Removed all placeholder example strings from empty `<input>` and `<textarea>` fields across Steps 1–3.
+  - **Typography Spec:** Enforced exact Mobile/Tablet font sizes across Steps 1–4 (`16px` on all dropdowns & text inputs, `14px` on `Discount for all sizes` / `Apply to all` / `Size N` / `Add size` / `Enable extra choices` / `Choose portions`, `12px` on `Group name` label, `15px` on remaining Step 3 main titles, and Step 4 mobile sizes: `14px` Preview portions & add-ons, `16px` `Item summary`, `14px` summary card headings, `13px` portion names inside `Extra choices`, `12px` right-side subtext).
+- **Frontend Customization Modal Fix (`App.jsx`):**
+  - Fixed portion-wise extra add-ons so de-selecting all portions (`selectedPortions.length === 0`) immediately hides portion-specific add-ons and clears `selectedAddons`; tapping any portion displays only that portion's configured extra items.
+- **Global Styled Delete Confirmation Modal (`ConfirmDeleteModal.jsx`, `AddFoodWizard.jsx`, `RestaurantPanel.jsx`, `TableQRManagement.jsx`):**
+  - Created reusable `src/admin/components/ConfirmDeleteModal.jsx` matching the dark-card coral-red `Confirm` / `Cancel` popup style and wired it across `AddFoodWizard` (photo, size, extra item), `RestaurantPanel` (food item, category, sub-category, featured slider, support chat clear), and `TableQRManagement` (table QR delete).
+- **Verification:** `npm run build` passed cleanly (`Exit code 0`, 6.47s).

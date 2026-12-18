@@ -37,6 +37,11 @@ import {
   translatePortionName,
   translateAddonName
 } from '../utils/translations';
+import ConfirmDeleteModal from './components/ConfirmDeleteModal';
+import AddFoodWizardMobile, {
+  MobileWizardHeaderAndStepper,
+  MobileWizardFooter
+} from './components/AddFoodWizardMobile';
 
 export default function AddFoodWizard({
   isOpen,
@@ -49,6 +54,26 @@ export default function AddFoodWizard({
   theme = 'light'
 }) {
   const [currentStep, setCurrentStep] = useState(1);
+
+  // Viewport detection: Mobile & Tablet (< 1280px) vs Desktop Web (>= 1280px)
+  const [isMobileOrTablet, setIsMobileOrTablet] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1280 : false
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const handleResize = () => setIsMobileOrTablet(window.innerWidth < 1280);
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Accordion open size card index for Mobile/Tablet Step 2
+  const [openSizeIndex, setOpenSizeIndex] = useState(0);
+
+  // Global delete confirmation modal state
+  const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const requestDelete = (title, onConfirm) => {
+    setDeleteConfirm({ title, onConfirm });
+  };
 
   // Dynamic primary native language for the registered restaurant country
   const nativeLang = useMemo(() => {
@@ -94,7 +119,6 @@ export default function AddFoodWizard({
   const [discountMode, setDiscountMode] = useState('none'); // 'none' | 'percent' | 'fixed'
   const [discountValue, setDiscountValue] = useState('');
   const [defaultSizeIndex, setDefaultSizeIndex] = useState(0);
-  const [openSizeIndex, setOpenSizeIndex] = useState(0);
   const [bulkDiscountMode, setBulkDiscountMode] = useState('percent');
   const [bulkDiscountValue, setBulkDiscountValue] = useState('20');
   const [portions, setPortions] = useState([
@@ -130,6 +154,7 @@ export default function AddFoodWizard({
   const resetForm = () => {
     setCurrentStep(1);
     setShowGuidelines(false);
+    setOpenSizeIndex(0);
     if (editingFood) {
       setFoodName(editingFood.title || '');
       setFoodNameNative(
@@ -307,7 +332,6 @@ export default function AddFoodWizard({
     setPreviewLang('en');
     setPreviewSelectedPortion(0);
     setPreviewSelectedAddons([]);
-    setOpenSizeIndex(0);
   };
 
   // Pricing & Discount Engine Helper Functions
@@ -646,17 +670,17 @@ export default function AddFoodWizard({
         const curr = p.addonsConfig || createDefaultPortionAddonsConfig(p.name);
         const list = [...(curr.extraOptions || [])];
         if (targetIdx >= list.length) return p;
-        const [moved] = list.splice(idx, 1);
-        list.splice(targetIdx, 0, moved);
+        const [item] = list.splice(idx, 1);
+        list.splice(targetIdx, 0, item);
         return { ...p, addonsConfig: { ...curr, extraOptions: list } };
       }));
     } else {
       setExtraOptions(prev => {
         if (targetIdx >= prev.length) return prev;
-        const next = [...prev];
-        const [moved] = next.splice(idx, 1);
-        next.splice(targetIdx, 0, moved);
-        return next;
+        const list = [...prev];
+        const [item] = list.splice(idx, 1);
+        list.splice(targetIdx, 0, item);
+        return list;
       });
     }
   };
@@ -857,29 +881,52 @@ export default function AddFoodWizard({
   const isDark = theme === 'dark';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-0 md:p-4 bg-black/80 overflow-hidden select-auto touch-auto font-menu-builder">
+    <div className={`fixed inset-0 z-50 flex items-center justify-center bg-black/75 overflow-y-auto select-auto touch-auto font-menu-builder ${
+      isMobileOrTablet ? 'p-0 md:p-4' : 'p-2 sm:p-4'
+    }`}>
       <div
         onClick={(e) => e.stopPropagation()}
-        className={`w-full md:max-w-[990px] h-[100dvh] md:h-[min(94dvh,900px)] flex flex-col rounded-none md:rounded-[18px] border-0 md:border shadow-2xl overflow-hidden transition-all ${
-          isDark
-            ? 'bg-gradient-to-br from-[#101a2a] to-[#0e1522] border-[#35465d] text-[#f8faff]'
-            : 'bg-white border-slate-200 text-slate-900'
+        className={`w-full flex flex-col border shadow-2xl overflow-hidden transition-all ${
+          isMobileOrTablet
+            ? `md:max-w-[990px] h-[100dvh] md:h-[min(94dvh,900px)] rounded-none md:rounded-[18px] ${
+                isDark
+                  ? 'bg-[#0a111c] border-[#2a394e] text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
+              }`
+            : `max-w-5xl max-h-[94vh] rounded-2xl ${
+                isDark
+                  ? 'bg-[#111827] border-slate-700 text-slate-100'
+                  : 'bg-white border-slate-200 text-slate-900'
+              }`
         }`}
       >
-        {/* Top App Header */}
-        <div className={`px-4 md:px-6 pt-[calc(12px+env(safe-area-inset-top))] pb-3 md:py-4 border-b flex items-center justify-between gap-3 shrink-0 ${
-          isDark ? 'bg-[#0a111c] border-[#2a394e]' : 'bg-white border-slate-200'
+        {isMobileOrTablet ? (
+          <MobileWizardHeaderAndStepper
+            isDark={isDark}
+            editingFood={editingFood}
+            currentStep={currentStep}
+            setCurrentStep={setCurrentStep}
+            canProceedStep1={canProceedStep1}
+            canProceedStep2={canProceedStep2}
+            resetForm={resetForm}
+            onClose={onClose}
+          />
+        ) : (
+        <>
+        {/* Top Header - Heading: Inter Bold 700 */}
+        <div className={`px-6 sm:px-8 py-4 border-b flex items-center justify-between shrink-0 ${
+          isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-100'
         }`}>
-          <div className="min-w-0">
-            <span className="text-[11px] font-extrabold tracking-[0.55px] uppercase text-[#ff741b] block mb-0.5">
+          <div>
+            <span className="text-[11px] font-extrabold tracking-wider uppercase text-orange-600 block mb-0.5">
               MENU BUILDER
             </span>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className={`text-[22px] leading-[1.16] font-bold tracking-[-0.55px] ${isDark ? 'text-white' : 'text-slate-900'}`}>
+            <div className="flex items-center gap-2.5 flex-wrap">
+              <h2 className={`text-xl sm:text-2xl font-bold tracking-tight ${isDark ? 'text-white' : 'text-slate-900'}`}>
                 {editingFood ? 'Edit Food Item' : 'Add New Food'}
               </h2>
               {editingFood && (
-                <span className={`text-xs px-2.5 py-0.5 rounded-md font-semibold border truncate max-w-[200px] sm:max-w-[280px] ${
+                <span className={`text-xs px-2.5 py-0.5 rounded-md font-semibold border truncate max-w-[260px] ${
                   isDark
                     ? 'bg-orange-500/10 text-orange-400 border-orange-500/30'
                     : 'bg-orange-50 text-orange-700 border-orange-200'
@@ -890,194 +937,432 @@ export default function AddFoodWizard({
             </div>
           </div>
           <button
-            type="button"
             onClick={() => {
               resetForm();
               onClose();
             }}
-            aria-label="Close"
-            className={`min-h-[42px] min-w-[42px] px-2.5 rounded-[9px] border flex items-center justify-center transition-all active:scale-95 cursor-pointer shrink-0 ${
+            className={`p-2 border rounded-lg transition-colors cursor-pointer ${
               isDark
-                ? 'bg-[#162131] border-[#35465d] hover:brightness-115 text-slate-200'
-                : 'bg-slate-50 border-slate-300 hover:bg-slate-100 text-slate-700'
+                ? 'bg-slate-800 border-slate-700 hover:bg-slate-700 text-slate-300'
+                : 'bg-white border-slate-200 hover:bg-slate-100 text-slate-600'
             }`}
           >
-            <X className="w-[18px] h-[18px]" />
+            <X className="w-4 h-4" />
           </button>
         </div>
 
-        {/* Connected 4-Step Progress Bar */}
-        <nav
-          aria-label="Progress"
-          className={`px-1 sm:px-4 md:px-[7%] py-3 md:py-3.5 border-b flex items-center shrink-0 ${
-            isDark ? 'bg-[#101929] border-[#2a394e]' : 'bg-slate-50 border-slate-200'
-          }`}
-        >
-          {[
-            { num: 1, title: 'Food details' },
-            { num: 2, title: 'Size & price' },
-            { num: 3, title: 'Extras' },
-            { num: 4, title: 'Review' }
-          ].map((step, idx, arr) => {
-            const isCompleted = step.num < currentStep;
-            const isCurrent = step.num === currentStep;
-            const canClick = step.num < currentStep || (step.num === 2 && canProceedStep1) || (step.num === 3 && canProceedStep2);
+        {/* Wizard Stepper Progress Bar */}
+        <div className={`px-6 sm:px-8 py-3.5 border-b shrink-0 ${
+          isDark ? 'bg-[#111827] border-slate-800' : 'bg-white border-slate-100'
+        }`}>
+          <div className="flex items-center justify-between max-w-2xl mx-auto">
+            {[
+              { num: 1, title: 'Food details' },
+              { num: 2, title: 'Size & price' },
+              { num: 3, title: 'Extras' },
+              { num: 4, title: 'Review' }
+            ].map((step, idx, arr) => {
+              const isCompleted = step.num < currentStep;
+              const isCurrent = step.num === currentStep;
 
-            return (
-              <button
-                key={step.num}
-                type="button"
-                disabled={!canClick && !isCurrent}
-                onClick={() => {
-                  if (canClick) setCurrentStep(step.num);
-                }}
-                className={`flex-1 relative flex flex-col items-center gap-1.5 bg-transparent border-0 p-0 focus:outline-none ${
-                  canClick ? 'cursor-pointer' : 'cursor-default'
-                }`}
-              >
-                {idx < arr.length - 1 && (
-                  <span
-                    className={`hidden sm:block h-[2px] w-[55%] absolute top-[13px] left-[73%] transition-colors ${
-                      isCompleted
-                        ? 'bg-[#029f79]'
-                        : isDark ? 'bg-[#304057]' : 'bg-slate-300'
-                    }`}
-                  />
-                )}
-                {idx < arr.length - 1 && (
-                  <span
-                    className={`sm:hidden h-[2px] w-[52%] absolute top-[13px] left-[74%] transition-colors ${
-                      isCompleted
-                        ? 'bg-[#029f79]'
-                        : isDark ? 'bg-[#304057]' : 'bg-slate-300'
-                    }`}
-                  />
-                )}
+              return (
+                <React.Fragment key={step.num}>
+                  <div
+                    onClick={() => {
+                      if (step.num < currentStep || (step.num === 2 && canProceedStep1) || (step.num === 3 && canProceedStep2)) {
+                        setCurrentStep(step.num);
+                      }
+                    }}
+                    className="flex flex-col items-center cursor-pointer group"
+                  >
+                    <div className="flex items-center justify-center">
+                      {isCompleted ? (
+                        <div className="w-7 h-7 rounded-full bg-emerald-600 text-white flex items-center justify-center text-xs font-bold shadow-sm">
+                          <Check className="w-4 h-4 stroke-[3]" />
+                        </div>
+                      ) : isCurrent ? (
+                        <div className="w-7 h-7 rounded-full bg-orange-600 text-white flex items-center justify-center text-xs font-bold shadow-sm shadow-orange-500/30">
+                          {step.num}
+                        </div>
+                      ) : (
+                        <div className={`w-7 h-7 rounded-full border text-xs font-semibold flex items-center justify-center ${
+                          isDark
+                            ? 'border-slate-700 bg-slate-800 text-slate-400'
+                            : 'border-slate-300 bg-white text-slate-500'
+                        }`}>
+                          {step.num}
+                        </div>
+                      )}
+                    </div>
+                    
+                    <div className="mt-1.5 text-center">
+                      {isCurrent ? (
+                        <span className={`text-xs font-bold px-2.5 py-0.5 rounded-full border block ${
+                          isDark
+                            ? 'bg-orange-500/10 text-orange-400 border-orange-500/30'
+                            : 'bg-orange-50 text-orange-600 border-orange-200/60'
+                        }`}>
+                          {step.title}
+                        </span>
+                      ) : (
+                        <span className={`text-xs font-medium block ${
+                          isCompleted
+                            ? isDark ? 'text-slate-300' : 'text-slate-700'
+                            : 'text-slate-400 dark:text-slate-500'
+                        }`}>
+                          {step.num}. {step.title}
+                        </span>
+                      )}
+                    </div>
+                  </div>
 
-                <span
-                  className={`relative z-10 w-[27px] h-[27px] rounded-full flex items-center justify-center text-[13px] font-bold transition-all ${
-                    isCompleted
-                      ? 'bg-gradient-to-br from-[#009b71] to-[#008863] text-white'
-                      : isCurrent
-                      ? 'bg-gradient-to-br from-[#ff6400] to-[#f34c00] text-white shadow-sm shadow-orange-500/30'
-                      : isDark
-                        ? 'bg-[#223147] text-[#aebdd0]'
-                        : 'bg-white border border-slate-300 text-slate-500'
-                  }`}
-                >
-                  {isCompleted ? <Check className="w-4 h-4 stroke-[2.8]" /> : step.num}
-                </span>
-
-                <span
-                  className={`text-[10.5px] sm:text-[13px] leading-tight whitespace-nowrap transition-colors ${
-                    isCurrent
-                      ? 'text-[#ff963f] font-bold'
-                      : isCompleted
-                      ? isDark ? 'text-slate-200 font-semibold' : 'text-slate-700 font-semibold'
-                      : isDark ? 'text-[#aebdd0] font-medium' : 'text-slate-500 font-medium'
-                  }`}
-                >
-                  {step.title}
-                </span>
-              </button>
-            );
-          })}
-        </nav>
+                  {idx < arr.length - 1 && (
+                    <div className={`flex-1 h-0.5 mx-2 sm:mx-4 -mt-5 transition-colors ${
+                      step.num < currentStep
+                        ? 'bg-emerald-600'
+                        : isDark ? 'bg-slate-700' : 'bg-slate-200'
+                    }`} />
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
+        </div>
+        </>
+        )}
 
         {/* Wizard Step Body */}
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 md:p-6 space-y-5">
+        <div className={
+          isMobileOrTablet
+            ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 md:p-6 space-y-5'
+            : 'flex-1 overflow-y-auto p-5 sm:p-7 space-y-6'
+        }>
 
+          {isMobileOrTablet && currentStep < 4 ? (
+            <AddFoodWizardMobile
+              isDark={isDark}
+              currentStep={currentStep}
+              onRequestDelete={requestDelete}
+              foodName={foodName}
+              setFoodName={setFoodName}
+              foodNameNative={foodNameNative}
+              setFoodNameNative={setFoodNameNative}
+              category={category}
+              setCategory={setCategory}
+              uniqueCategories={uniqueCategories}
+              subcategory={subcategory}
+              setSubcategory={setSubcategory}
+              description={description}
+              setDescription={setDescription}
+              descriptionNative={descriptionNative}
+              setDescriptionNative={setDescriptionNative}
+              badgeTag={badgeTag}
+              setBadgeTag={setBadgeTag}
+              imagePreview={imagePreview}
+              setImagePreview={setImagePreview}
+              setFoodImage={setFoodImage}
+              setImageMeta={setImageMeta}
+              isOptimizingImage={isOptimizingImage}
+              handleImageDrop={handleImageDrop}
+              handleImageFileChange={handleImageFileChange}
+              showGuidelines={showGuidelines}
+              setShowGuidelines={setShowGuidelines}
+              currency={currency}
+              setCurrency={setCurrency}
+              hasDifferentSizes={hasDifferentSizes}
+              setHasDifferentSizes={setHasDifferentSizes}
+              singlePrice={singlePrice}
+              singleOldPrice={singleOldPrice}
+              discountMode={discountMode}
+              discountValue={discountValue}
+              handleRegularPriceChange={handleRegularPriceChange}
+              handleDiscountModeChange={handleDiscountModeChange}
+              handleDiscountValueChange={handleDiscountValueChange}
+              bulkDiscountMode={bulkDiscountMode}
+              setBulkDiscountMode={setBulkDiscountMode}
+              bulkDiscountValue={bulkDiscountValue}
+              setBulkDiscountValue={setBulkDiscountValue}
+              applyDiscountToAllPortions={applyDiscountToAllPortions}
+              portions={portions}
+              defaultSizeIndex={defaultSizeIndex}
+              setDefaultSizeIndex={setDefaultSizeIndex}
+              openSizeIndex={openSizeIndex}
+              setOpenSizeIndex={setOpenSizeIndex}
+              addPortion={addPortion}
+              updatePortion={updatePortion}
+              removePortion={removePortion}
+              hasExtraChoices={hasExtraChoices}
+              setHasExtraChoices={setHasExtraChoices}
+              selectedExtrasPortion={selectedExtrasPortion}
+              setSelectedExtrasPortion={setSelectedExtrasPortion}
+              activeExtrasConfig={activeExtrasConfig}
+              updateActiveExtrasField={updateActiveExtrasField}
+              addExtraOption={addExtraOption}
+              updateExtraOption={updateExtraOption}
+              removeExtraOption={removeExtraOption}
+              moveExtraOption={moveExtraOption}
+              draggedOptionIdx={draggedOptionIdx}
+              handleExtraDragStart={handleExtraDragStart}
+              handleExtraDragOver={handleExtraDragOver}
+              handleExtraDragEnd={handleExtraDragEnd}
+            />
+          ) : (
+          <>
           {/* ======================================================== */}
           {/* STEP 1: FOOD DETAILS                                     */}
           {/* ======================================================== */}
           {currentStep === 1 && (
-            <div className="space-y-4">
-              <div>
-                <h3 className={`text-[19px] font-bold tracking-[-0.5px] ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  1. Food details
-                </h3>
-                <p className={`text-[13px] mt-0.5 ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
-                  Add the basic information about your food.
-                </p>
-              </div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+              {/* Left Column: Food Information */}
+              <div className="lg:col-span-7 space-y-4">
+                <div className="flex items-center gap-2.5 pb-1">
+                  <div className="w-8 h-8 rounded-lg bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                    <Utensils className="w-4 h-4" />
+                  </div>
+                  <h3 className={`text-base sm:text-lg font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    Food information
+                  </h3>
+                </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-[1.55fr_1fr] gap-4 md:gap-6 items-start">
-                {/* Photo Upload Block — Top on Mobile, Right Column on Tablet/Desktop */}
-                <div className="md:col-start-2 md:row-start-1 space-y-3">
-                  <div
-                    onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
-                    onDrop={handleImageDrop}
-                    className="grid grid-cols-[40%_1fr] md:grid-cols-1 gap-3.5 items-center"
-                  >
-                    {isOptimizingImage ? (
-                      <div className="w-full aspect-square rounded-[11px] border border-orange-500/30 bg-orange-500/5 flex flex-col items-center justify-center text-orange-500 gap-2 p-3">
-                        <Loader2 className="w-7 h-7 animate-spin" />
-                        <span className="text-[11px] font-bold text-center">Optimizing WebP...</span>
-                      </div>
-                    ) : imagePreview ? (
-                      <div className={`w-full aspect-square rounded-[11px] border overflow-hidden flex items-center justify-center p-1.5 ${
-                        isDark ? 'bg-[#0b121f] border-[#2a394e]' : 'bg-slate-50 border-slate-200'
-                      }`}>
-                        <img
-                          src={imagePreview}
-                          alt="Food Preview"
-                          className="w-full h-full object-contain"
-                        />
-                      </div>
-                    ) : (
-                      <div className={`w-full aspect-square rounded-[11px] border-2 border-dashed flex flex-col items-center justify-center text-center p-3 gap-1.5 ${
-                        isDark ? 'bg-[#0b121f] border-[#2a394e] text-[#aebdd0]' : 'bg-slate-50 border-slate-300 text-slate-500'
-                      }`}>
-                        <Upload className="w-6 h-6 text-[#ff741b]" />
-                        <span className="text-[11px] font-bold leading-tight">Upload Photo</span>
-                      </div>
-                    )}
+                {/* Food Name (English) - High Contrast SemiBold 600 Label */}
+                <div>
+                  <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                    Food name (English) <span className="text-red-500">*</span>
+                  </label>
+                  <input
+                    type="text"
+                    placeholder="Double Smash Burger Combo"
+                    value={foodName}
+                    onChange={(e) => setFoodName(e.target.value)}
+                    className={`w-full px-3.5 py-2.5 rounded-lg border text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
+                      isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
+                    }`}
+                  />
+                </div>
 
-                    <div className="flex flex-col md:flex-row md:flex-wrap items-start md:items-center gap-2">
-                      <label className={`inline-flex items-center justify-center gap-1.5 min-h-[39px] px-3 py-2 rounded-[9px] border text-[13px] font-semibold cursor-pointer transition-all active:scale-95 ${
-                        isDark
-                          ? 'bg-[#162131] border-[#35465d] hover:brightness-115 text-white'
-                          : 'bg-white border-slate-300 hover:bg-slate-50 text-slate-800 shadow-xs'
-                      } ${isOptimizingImage ? 'opacity-50 pointer-events-none' : ''}`}>
-                        <ImageIcon className="w-4 h-4 text-[#ff741b]" />
-                        <span>{imagePreview ? 'Change photo' : 'Upload photo'}</span>
-                        <input type="file" accept="image/*" onChange={handleImageFileChange} className="hidden" />
-                      </label>
+                {/* Food Name (Native Language) */}
+                <div>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      Food name (Native language)
+                    </label>
+                    <span className="text-[10px] font-medium text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                      Optional
+                    </span>
+                  </div>
+                  <input
+                    type="text"
+                    placeholder="Enter the food name in your native language"
+                    value={foodNameNative}
+                    onChange={(e) => setFoodNameNative(e.target.value)}
+                    className={`w-full px-3.5 py-2.5 rounded-lg border text-sm font-medium font-noto-bengali focus:outline-none focus:border-orange-500 transition-colors ${
+                      isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
+                    }`}
+                  />
+                  <span className={`text-xs font-normal mt-1 block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    Use your restaurant's local language.
+                  </span>
+                </div>
 
-                      {imagePreview && (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setImagePreview('');
-                            setFoodImage('');
-                            setImageMeta(null);
-                          }}
-                          className={`inline-flex items-center gap-1.5 min-h-[39px] px-3 py-2 rounded-[9px] border text-[13px] font-semibold transition-colors cursor-pointer ${
-                            isDark
-                              ? 'bg-[#162131] border-[#35465d] text-[#ff7569] hover:border-rose-500/50'
-                              : 'bg-white border-slate-200 text-rose-600 hover:bg-rose-50'
-                          }`}
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                          <span>Remove</span>
-                        </button>
-                      )}
-
-                      <small className={`text-[11.5px] font-medium block w-full ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
-                        PNG or WebP &bull; 1200 &times; 1200
-                      </small>
+                {/* Category & Subcategory */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div>
+                    <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      Category <span className="text-red-500">*</span>
+                    </label>
+                    <div className="relative">
+                      <select
+                        value={category}
+                        onChange={(e) => setCategory(e.target.value)}
+                        className={`w-full appearance-none pl-3.5 pr-10 py-2.5 rounded-lg border text-sm font-semibold focus:outline-none focus:border-orange-500 cursor-pointer ${
+                          isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                        }`}
+                      >
+                        {uniqueCategories.map(c => (
+                          <option key={c} value={c}>{c}</option>
+                        ))}
+                      </select>
+                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                     </div>
                   </div>
 
-                  {/* Photo Guidelines Accordion */}
-                  <div className={`rounded-[9px] border overflow-hidden ${
-                    isDark ? 'bg-[#172335] border-[#2a394e]' : 'bg-slate-50 border-slate-200'
-                  }`}>
+                  <div>
+                    <div className="flex items-center gap-1.5 mb-1.5">
+                      <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                        Subcategory
+                      </label>
+                      <span className={`text-xs font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>(Optional)</span>
+                    </div>
+                    <input
+                      type="text"
+                      placeholder="Smash Burgers"
+                      value={subcategory}
+                      onChange={(e) => setSubcategory(e.target.value)}
+                      className={`w-full px-3.5 py-2.5 rounded-lg border text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
+                        isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
+                      }`}
+                    />
+                  </div>
+                </div>
+
+                {/* Food Description (English) */}
+                <div>
+                  <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                    Food description (English)
+                  </label>
+                  <textarea
+                    rows={3}
+                    placeholder="Two smashed beef patties with caramelized onions, cheddar cheese and signature smash sauce."
+                    value={description}
+                    onChange={(e) => setDescription(e.target.value)}
+                    className={`w-full px-3.5 py-2.5 rounded-lg border text-sm font-normal focus:outline-none focus:border-orange-500 resize-none ${
+                      isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
+                    }`}
+                  />
+                </div>
+
+                {/* Food Description (Native language) */}
+                <div>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      Food description (Native language)
+                    </label>
+                    <span className="text-[10px] font-medium text-slate-600 dark:text-slate-300 px-2 py-0.5 rounded-full border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
+                      Optional
+                    </span>
+                  </div>
+                  <textarea
+                    rows={3}
+                    placeholder="Describe this food in your native language"
+                    value={descriptionNative}
+                    onChange={(e) => setDescriptionNative(e.target.value)}
+                    className={`w-full px-3.5 py-2.5 rounded-lg border text-sm font-normal font-noto-bengali focus:outline-none focus:border-orange-500 resize-none ${
+                      isDark ? 'bg-[#0B0F19] border-slate-700 text-white placeholder-slate-500' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
+                    }`}
+                  />
+                </div>
+
+                {/* Food Badge (Optional) */}
+                <div>
+                  <div className="flex items-center gap-1.5 mb-1.5">
+                    <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      Food badge
+                    </label>
+                    <span className={`text-xs font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>(Optional)</span>
+                  </div>
+                  <div className="relative">
+                    <select
+                      value={badgeTag}
+                      onChange={(e) => setBadgeTag(e.target.value)}
+                      className={`w-full appearance-none pl-3.5 pr-10 py-2.5 rounded-lg border text-sm font-semibold focus:outline-none focus:border-orange-500 cursor-pointer ${
+                        isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                      }`}
+                    >
+                      <option value="No badge">No badge</option>
+                      <option value="Best Selling">Best Selling</option>
+                      <option value="Chef Special">Chef Special</option>
+                      <option value="Top Rated">Top Rated</option>
+                      <option value="New Item">New Item</option>
+                      <option value="Crispy & Spicy">Crispy & Spicy</option>
+                      <option value="Sweet Delight">Sweet Delight</option>
+                      <option value="Popular">Popular</option>
+                      <option value="Chef's Choice">Chef's Choice</option>
+                    </select>
+                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
+                </div>
+              </div>
+
+              {/* Right Column: Food Photo */}
+              <div className="lg:col-span-5 space-y-4">
+                <div className="flex items-center gap-2.5 pb-1">
+                  <div className="w-8 h-8 rounded-lg bg-orange-100 dark:bg-orange-950/60 text-orange-600 dark:text-orange-400 flex items-center justify-center shrink-0">
+                    <ImageIcon className="w-4 h-4" />
+                  </div>
+                  <h3 className={`text-base sm:text-lg font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    Food photo
+                  </h3>
+                </div>
+
+                {/* Photo Upload & Preview Container */}
+                <div
+                  onDragOver={(e) => { e.preventDefault(); e.stopPropagation(); }}
+                  onDrop={handleImageDrop}
+                  className={`rounded-2xl border p-4 space-y-3.5 text-center ${
+                    isDark ? 'bg-[#0B0F19]/60 border-slate-800' : 'bg-white border-slate-200'
+                  }`}
+                >
+                  {isOptimizingImage ? (
+                    <div className="h-56 rounded-xl bg-orange-500/5 border border-orange-500/20 flex flex-col items-center justify-center text-orange-600 gap-2">
+                      <Loader2 className="w-8 h-8 animate-spin" />
+                      <span className="text-xs font-bold">Optimizing Image (WebP)...</span>
+                    </div>
+                  ) : imagePreview ? (
+                    <div className="relative rounded-xl overflow-hidden bg-slate-50 dark:bg-slate-900/80 border border-slate-100 dark:border-slate-800 h-56 flex items-center justify-center p-2">
+                      <img
+                        src={imagePreview}
+                        alt="Food Preview"
+                        className="max-h-full max-w-full object-contain"
+                      />
+                    </div>
+                  ) : (
+                    <div className="h-56 rounded-xl border-2 border-dashed border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-900/40 flex flex-col items-center justify-center text-center p-4 gap-2">
+                      <div className="w-12 h-12 rounded-full bg-orange-100 dark:bg-orange-950/60 text-orange-600 flex items-center justify-center">
+                        <Upload className="w-5 h-5" />
+                      </div>
+                      <span className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-800'}`}>
+                        Upload High-Quality PNG or Photo
+                      </span>
+                      <span className={`text-[11px] font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                        Drag and drop or click Change photo below.
+                      </span>
+                    </div>
+                  )}
+
+                  {/* Buttons Row */}
+                  <div className="flex items-center justify-center gap-3 pt-1">
+                    <label className={`inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 hover:bg-slate-50 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 text-xs font-semibold cursor-pointer transition-colors shadow-sm ${
+                      isOptimizingImage ? 'opacity-50 pointer-events-none' : ''
+                    }`}>
+                      <Upload className="w-3.5 h-3.5 text-orange-600" />
+                      <span>Change photo</span>
+                      <input type="file" accept="image/*" onChange={handleImageFileChange} className="hidden" />
+                    </label>
+
+                    {imagePreview && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          requestDelete('Remove this food photo?', () => {
+                            setImagePreview('');
+                            setFoodImage('');
+                            setImageMeta(null);
+                          })
+                        }
+                        className="text-xs font-semibold text-slate-600 hover:text-red-600 transition-colors cursor-pointer px-2 py-1"
+                      >
+                        Remove
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Image Specs Subtext */}
+                  <div className="text-xs space-y-0.5">
+                    <p className={`font-medium ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                      PNG or WebP &bull; 1200 &times; 1200 px
+                    </p>
+                    <p className={`font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                      Transparent images work best.
+                    </p>
+                  </div>
+
+                  {/* Expandable Photo Guidelines Accordion */}
+                  <div className="pt-2 border-t border-slate-100 dark:border-slate-800">
                     <button
                       type="button"
                       onClick={() => setShowGuidelines(!showGuidelines)}
-                      className={`w-full px-3 py-2.5 flex items-center justify-between text-[13px] font-semibold cursor-pointer ${
-                        isDark ? 'text-white' : 'text-slate-800'
+                      className={`w-full py-2 px-3 rounded-lg flex items-center justify-between text-xs font-semibold transition-colors cursor-pointer ${
+                        isDark ? 'bg-slate-800/60 hover:bg-slate-800 text-slate-200' : 'bg-slate-100/70 hover:bg-slate-100 text-slate-700'
                       }`}
                     >
                       <span>Photo guidelines</span>
@@ -1085,158 +1370,23 @@ export default function AddFoodWizard({
                     </button>
 
                     {showGuidelines && (
-                      <div className={`px-3 pb-3 pt-1 text-xs leading-relaxed space-y-1.5 border-t ${
-                        isDark ? 'border-[#2a394e] text-[#aebdd0]' : 'border-slate-200 text-slate-600'
+                      <div className={`mt-2 p-3 rounded-lg text-left text-xs leading-relaxed space-y-2 border ${
+                        isDark ? 'bg-slate-900 border-slate-800 text-slate-300' : 'bg-orange-50/60 border-orange-100 text-slate-700'
                       }`}>
-                        <p><strong className="text-[#ff741b]">&bull; Resolution:</strong> 1200 &times; 1200 px (Square 1:1).</p>
-                        <p><strong className="text-[#ff741b]">&bull; Format:</strong> Transparent PNG or WebP cutout without text/watermarks.</p>
-                        <p><strong className="text-[#ff741b]">&bull; Framing:</strong> Center the dish filling 85–90% of the frame.</p>
+                        <div>
+                          <strong className="text-orange-600 font-semibold block">&bull; Recommended Resolution:</strong>
+                          <span className="font-normal">1200 &times; 1200 px (Square 1:1) — Minimum 1000 &times; 1000 px for crisp 3D rendering.</span>
+                        </div>
+                        <div>
+                          <strong className="text-orange-600 font-semibold block">&bull; Format & Transparency:</strong>
+                          <span className="font-normal">Transparent Background PNG (.png) or WebP with tight cutout around the plate.</span>
+                        </div>
+                        <div>
+                          <strong className="text-orange-600 font-semibold block">&bull; Framing & Zoom Guide:</strong>
+                          <span className="font-normal">Food plate should occupy 85% – 90% of the canvas with minimal empty border.</span>
+                        </div>
                       </div>
                     )}
-                  </div>
-                </div>
-
-                {/* Form Fields Block — Bottom on Mobile, Left Column on Tablet/Desktop */}
-                <div className="md:col-start-1 md:row-start-1 space-y-3 md:space-y-4">
-                  {/* Food Name (English) */}
-                  <div>
-                    <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                      Food name (English) <span className="text-[#ff7062]">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      placeholder="Double Smash Burger Combo"
-                      value={foodName}
-                      onChange={(e) => setFoodName(e.target.value)}
-                      className={`w-full min-h-[43px] px-3 py-2.5 rounded-[9px] border text-[16px] md:text-[14px] font-medium focus:outline-none focus:border-[#ff741b] transition-colors ${
-                        isDark ? 'bg-[#090f19] border-[#35465d] text-white placeholder-[#95a6bc]' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
-                    />
-                  </div>
-
-                  {/* Food Name (Native language) */}
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                        Food name (Native language)
-                      </label>
-                      <span className={`text-[11px] font-medium ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>Optional</span>
-                    </div>
-                    <input
-                      type="text"
-                      placeholder="Local name"
-                      value={foodNameNative}
-                      onChange={(e) => setFoodNameNative(e.target.value)}
-                      className={`w-full min-h-[43px] px-3 py-2.5 rounded-[9px] border text-[16px] md:text-[14px] font-medium font-noto-bengali focus:outline-none focus:border-[#ff741b] transition-colors ${
-                        isDark ? 'bg-[#090f19] border-[#35465d] text-white placeholder-[#95a6bc]' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
-                    />
-                  </div>
-
-                  {/* Category & Subcategory — Side-by-Side 2-column Pair */}
-                  <div className="grid grid-cols-2 gap-2.5 md:gap-3">
-                    <div>
-                      <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                        Category <span className="text-[#ff7062]">*</span>
-                      </label>
-                      <div className="relative">
-                        <select
-                          value={category}
-                          onChange={(e) => setCategory(e.target.value)}
-                          className={`w-full min-h-[45px] appearance-none pl-3 pr-8 rounded-[9px] border text-[15px] md:text-[14px] font-semibold focus:outline-none focus:border-[#ff741b] cursor-pointer ${
-                            isDark ? 'bg-[#090f19] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                          }`}
-                        >
-                          {uniqueCategories.map(c => (
-                            <option key={c} value={c}>{c}</option>
-                          ))}
-                        </select>
-                        <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                      </div>
-                    </div>
-
-                    <div>
-                      <div className="flex items-center gap-1 mb-1.5">
-                        <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                          Subcategory
-                        </label>
-                        <span className={`text-[11px] font-normal ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>Optional</span>
-                      </div>
-                      <input
-                        type="text"
-                        placeholder="Smash Burgers"
-                        value={subcategory}
-                        onChange={(e) => setSubcategory(e.target.value)}
-                        className={`w-full min-h-[45px] px-3 py-2.5 rounded-[9px] border text-[16px] md:text-[14px] font-medium focus:outline-none focus:border-[#ff741b] transition-colors ${
-                          isDark ? 'bg-[#090f19] border-[#35465d] text-white placeholder-[#95a6bc]' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  {/* Food Description (English) */}
-                  <div>
-                    <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                      Food description (English)
-                    </label>
-                    <textarea
-                      rows={2}
-                      placeholder="Describe this food"
-                      value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      className={`w-full px-3 py-2.5 rounded-[9px] border text-[16px] md:text-[14px] font-normal focus:outline-none focus:border-[#ff741b] resize-y ${
-                        isDark ? 'bg-[#090f19] border-[#35465d] text-white placeholder-[#95a6bc]' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
-                    />
-                  </div>
-
-                  {/* Food Description (Native language) */}
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                        Food description (Native language)
-                      </label>
-                      <span className={`text-[11px] font-normal ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>Optional</span>
-                    </div>
-                    <textarea
-                      rows={2}
-                      placeholder="Local description"
-                      value={descriptionNative}
-                      onChange={(e) => setDescriptionNative(e.target.value)}
-                      className={`w-full px-3 py-2.5 rounded-[9px] border text-[16px] md:text-[14px] font-normal font-noto-bengali focus:outline-none focus:border-[#ff741b] resize-y ${
-                        isDark ? 'bg-[#090f19] border-[#35465d] text-white placeholder-[#95a6bc]' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
-                    />
-                  </div>
-
-                  {/* Food Badge */}
-                  <div>
-                    <div className="flex items-center justify-between gap-2 mb-1.5">
-                      <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                        Food badge
-                      </label>
-                      <span className={`text-[11px] font-normal ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>Optional</span>
-                    </div>
-                    <div className="relative">
-                      <select
-                        value={badgeTag}
-                        onChange={(e) => setBadgeTag(e.target.value)}
-                        className={`w-full min-h-[45px] appearance-none pl-3 pr-9 rounded-[9px] border text-[15px] md:text-[14px] font-semibold focus:outline-none focus:border-[#ff741b] cursor-pointer ${
-                          isDark ? 'bg-[#090f19] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                        }`}
-                      >
-                        <option value="No badge">No badge</option>
-                        <option value="Best Selling">Best Selling</option>
-                        <option value="Chef Special">Chef Special</option>
-                        <option value="Top Rated">Top Rated</option>
-                        <option value="New Item">New Item</option>
-                        <option value="Crispy & Spicy">Crispy &amp; Spicy</option>
-                        <option value="Sweet Delight">Sweet Delight</option>
-                        <option value="Popular">Popular</option>
-                        <option value="Chef's Choice">Chef&apos;s Choice</option>
-                      </select>
-                      <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                    </div>
                   </div>
                 </div>
               </div>
@@ -1247,50 +1397,53 @@ export default function AddFoodWizard({
           {/* STEP 2: SIZE & PRICE                                     */}
           {/* ======================================================== */}
           {currentStep === 2 && (
-            <div className="space-y-4">
-              {/* Top Row: Title & Currency */}
-              <div className="flex items-center justify-between gap-2.5">
-                <div className="min-w-0">
-                  <h3 className={`text-[19px] font-bold tracking-[-0.5px] ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                    2. Size &amp; price
+            <div className="space-y-5">
+              {/* Top Row: Title, Subtitle & Currency */}
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div>
+                  <h3 className={`text-xl font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    2. Size & price
                   </h3>
-                  <p className={`text-[13px] ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
-                    {hasDifferentSizes ? 'Set a price and optional discount for each size.' : 'Set your price and optional discount.'}
+                  <p className={`text-xs font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    {hasDifferentSizes
+                      ? 'Set a price and optional discount for each size.'
+                      : 'Set your price and optional discount.'}
                   </p>
                 </div>
 
-                <div className="relative shrink-0">
-                  <select
-                    aria-label="Currency"
-                    value={currency}
-                    onChange={(e) => setCurrency(e.target.value)}
-                    className={`min-h-[43px] appearance-none pl-3 pr-8 rounded-[9px] border text-[13px] font-bold cursor-pointer focus:outline-none focus:border-[#ff741b] ${
-                      isDark ? 'bg-[#090f19] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-800'
-                    }`}
-                  >
-                    <option value="৳">BDT (৳)</option>
-                    <option value="$">USD ($)</option>
-                    <option value="€">EUR (€)</option>
-                    <option value="£">GBP (£)</option>
-                    <option value="₹">INR (₹)</option>
-                    <option value="AED">AED</option>
-                    <option value="SAR">SAR</option>
-                  </select>
-                  <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                {/* Currency Dropdown Selector */}
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  <span className={`text-xs font-semibold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>Currency</span>
+                  <div className="relative">
+                    <select
+                      value={currency}
+                      onChange={(e) => setCurrency(e.target.value)}
+                      className={`appearance-none pl-3 pr-8 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer focus:outline-none focus:border-orange-500 ${
+                        isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-800'
+                      }`}
+                    >
+                      <option value="৳">BDT (৳)</option>
+                      <option value="$">USD ($)</option>
+                      <option value="€">EUR (€)</option>
+                      <option value="£">GBP (£)</option>
+                      <option value="₹">INR (₹)</option>
+                      <option value="AED">AED</option>
+                      <option value="SAR">SAR</option>
+                    </select>
+                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  </div>
                 </div>
               </div>
 
-              {/* Segmented Mode Switcher: Single price vs Multiple sizes */}
-              <div className={`flex p-1 rounded-[10px] border gap-1 ${
-                isDark ? 'bg-[#192638] border-[#2a394e]' : 'bg-slate-100 border-slate-200'
-              }`}>
+              {/* Mode Switcher: Single price vs Multiple sizes */}
+              <div className="inline-flex p-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800">
                 <button
                   type="button"
                   onClick={() => setHasDifferentSizes(false)}
-                  className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-[7px] text-[13px] font-bold transition-all cursor-pointer ${
+                  className={`px-6 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                     !hasDifferentSizes
-                      ? 'bg-gradient-to-r from-[#ff6400] to-[#f34c00] text-white shadow-sm'
-                      : isDark ? 'text-[#c8d4e3] hover:text-white' : 'text-slate-700 hover:text-slate-900'
+                      ? 'bg-orange-600 text-white shadow-sm'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   Single price
@@ -1298,10 +1451,10 @@ export default function AddFoodWizard({
                 <button
                   type="button"
                   onClick={() => setHasDifferentSizes(true)}
-                  className={`flex-1 min-h-[38px] px-3 py-1.5 rounded-[7px] text-[13px] font-bold transition-all cursor-pointer ${
+                  className={`px-6 py-2 rounded-lg text-xs sm:text-sm font-semibold transition-all cursor-pointer ${
                     hasDifferentSizes
-                      ? 'bg-gradient-to-r from-[#ff6400] to-[#f34c00] text-white shadow-sm'
-                      : isDark ? 'text-[#c8d4e3] hover:text-white' : 'text-slate-700 hover:text-slate-900'
+                      ? 'bg-orange-600 text-white shadow-sm'
+                      : 'text-slate-700 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white'
                   }`}
                 >
                   Multiple sizes
@@ -1310,159 +1463,178 @@ export default function AddFoodWizard({
 
               {/* SINGLE PRICE MODE */}
               {!hasDifferentSizes ? (
-                <div className="max-w-[640px] mx-auto w-full space-y-3.5">
-                  <div>
-                    <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                      Regular price (MRP) <span className="text-[#ff7062]">*</span>
-                    </label>
-                    <div className="relative">
-                      <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-noto-bengali font-bold text-sm">
-                        {currency}
-                      </span>
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        inputMode="decimal"
-                        placeholder="420"
-                        value={singleOldPrice || (discountMode === 'none' ? singlePrice : '')}
-                        onChange={(e) => handleRegularPriceChange(e.target.value)}
-                        className={`w-full min-h-[43px] pl-9 pr-3 py-2.5 rounded-[9px] border text-[16px] md:text-[14px] font-bold focus:outline-none focus:border-[#ff741b] transition-colors ${
-                          isDark ? 'bg-[#090f19] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                        }`}
-                      />
-                    </div>
-                  </div>
-
-                  <div>
-                    <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                      Discount type
-                    </label>
-                    <div className={`flex p-1 rounded-[10px] border gap-1 ${
-                      isDark ? 'bg-[#192638] border-[#2a394e]' : 'bg-slate-100 border-slate-200'
-                    }`}>
-                      {[
-                        { id: 'none', label: 'None' },
-                        { id: 'percent', label: 'Percent' },
-                        { id: 'fixed', label: 'Flat' }
-                      ].map(t => (
-                        <button
-                          key={t.id}
-                          type="button"
-                          onClick={() => handleDiscountModeChange(t.id)}
-                          className={`flex-1 min-h-[37px] px-2 py-1.5 text-[13px] font-bold rounded-[7px] transition-all cursor-pointer ${
-                            discountMode === t.id
-                              ? 'bg-gradient-to-r from-[#ff6400] to-[#f34c00] text-white shadow-sm'
-                              : isDark ? 'text-[#c8d4e3] hover:text-white' : 'text-slate-700 hover:text-slate-900'
-                          }`}
-                        >
-                          {t.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {discountMode !== 'none' && (
-                    <div className="space-y-2">
-                      <label className={`block text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                        {discountMode === 'percent' ? 'Discount (%)' : 'Discount amount'} <span className="text-[#ff7062]">*</span>
+                <div className="space-y-4">
+                  {/* Row 1: Regular Price (MRP) & Discount Type */}
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                    <div>
+                      <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                        Regular price (MRP) <span className="text-red-500">*</span>
                       </label>
                       <div className="relative">
-                        <span className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-noto-bengali font-bold text-sm">
-                          {discountMode === 'percent' ? '%' : currency}
+                        <span className="absolute left-3.5 top-2.5 text-slate-500 font-noto-bengali font-bold text-sm">
+                          {currency}
                         </span>
                         <input
                           type="number"
-                          min="0"
-                          step="0.01"
-                          inputMode="decimal"
-                          placeholder={discountMode === 'percent' ? '15' : '40'}
-                          value={discountValue}
-                          onChange={(e) => handleDiscountValueChange(e.target.value)}
-                          className={`w-full min-h-[43px] pl-9 pr-3 py-2.5 rounded-[9px] border text-[16px] md:text-[14px] font-bold focus:outline-none focus:border-[#ff741b] transition-colors ${
-                            isDark ? 'bg-[#090f19] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
+                          placeholder="420"
+                          value={singleOldPrice || (discountMode === 'none' ? singlePrice : '')}
+                          onChange={(e) => handleRegularPriceChange(e.target.value)}
+                          className={`w-full pl-9 pr-3.5 py-2.5 rounded-lg border text-sm font-bold focus:outline-none focus:border-orange-500 transition-colors ${
+                            isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                           }`}
                         />
                       </div>
+                    </div>
 
-                      {singleOldPrice && discountValue && (
-                        <div className={`text-[19px] sm:text-[21px] font-bold tracking-tight flex items-center gap-1.5 pt-0.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                          <span className="font-noto-bengali">{currency}</span>{singleOldPrice}
-                          <span className="text-slate-400 font-normal">&minus;</span>
-                          <span>{discountMode === 'percent' ? `${discountValue}%` : `${currency}${discountValue}`}</span>
-                          <span className="text-slate-400 font-normal">=</span>
-                          <span className="text-[#20dcaa] font-noto-bengali">{currency}{singlePrice}</span>
+                    <div>
+                      <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                        Discount type
+                      </label>
+                      <div className={`grid grid-cols-3 gap-1 p-1 rounded-lg border ${
+                        isDark ? 'bg-[#0B0F19] border-slate-700' : 'bg-slate-100 border-slate-200'
+                      }`}>
+                        {[
+                          { id: 'none', label: 'None' },
+                          { id: 'percent', label: 'Percent' },
+                          { id: 'fixed', label: 'Flat' }
+                        ].map(t => (
+                          <button
+                            key={t.id}
+                            type="button"
+                            onClick={() => handleDiscountModeChange(t.id)}
+                            className={`py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer ${
+                              discountMode === t.id
+                                ? 'bg-orange-600 text-white shadow-sm'
+                                : isDark ? 'text-slate-300 hover:text-white' : 'text-slate-700 hover:text-slate-900'
+                            }`}
+                          >
+                            {t.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Row 2: Discount Amount (When active) & Real-time Calculation Formula */}
+                  {discountMode !== 'none' && (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                      <div>
+                        <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                          {discountMode === 'percent' ? 'Discount percentage *' : 'Discount amount *'}
+                        </label>
+                        <div className="relative">
+                          <span className="absolute left-3.5 top-2.5 text-slate-500 font-noto-bengali font-bold text-sm">
+                            {discountMode === 'percent' ? '%' : currency}
+                          </span>
+                          <input
+                            type="number"
+                            placeholder={discountMode === 'percent' ? '15' : '40'}
+                            value={discountValue}
+                            onChange={(e) => handleDiscountValueChange(e.target.value)}
+                            className={`w-full pl-9 pr-3.5 py-2.5 rounded-lg border text-sm font-bold focus:outline-none focus:border-orange-500 transition-colors ${
+                              isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                            }`}
+                          />
                         </div>
-                      )}
+                        <span className={`text-[11px] font-normal block mt-1.5 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                          {discountMode === 'percent'
+                            ? 'Percentage deducted from the regular price.'
+                            : 'Fixed amount deducted from the regular price.'}
+                        </span>
+                      </div>
+
+                      {/* Right side calculation formula matching Image 4 */}
+                      <div className="pt-2 sm:pt-0">
+                        {discountMode === 'fixed' && singleOldPrice && discountValue ? (
+                          <div className={`text-lg sm:text-xl font-bold tracking-tight flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            <span className="font-noto-bengali font-bold">{currency}</span>{singleOldPrice}
+                            <span className={`${isDark ? 'text-slate-400' : 'text-slate-500'} font-normal`}>&minus;</span>
+                            <span className="font-noto-bengali font-bold">{currency}</span>{discountValue}
+                            <span className={`${isDark ? 'text-slate-400' : 'text-slate-500'} font-normal`}>=</span>
+                            <span className="font-noto-bengali font-bold">{currency}</span>{singlePrice}
+                          </div>
+                        ) : discountMode === 'percent' && singleOldPrice && discountValue ? (
+                          <div className={`text-lg sm:text-xl font-bold tracking-tight flex items-center gap-1.5 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            <span className="font-noto-bengali font-bold">{currency}</span>{singleOldPrice}
+                            <span className={`${isDark ? 'text-slate-400' : 'text-slate-500'} font-normal`}>&minus;</span>
+                            <span>{discountValue}%</span>
+                            <span className={`${isDark ? 'text-slate-400' : 'text-slate-500'} font-normal`}>=</span>
+                            <span className="font-noto-bengali font-bold">{currency}</span>{singlePrice}
+                          </div>
+                        ) : null}
+                      </div>
                     </div>
                   )}
 
-                  {/* Emerald Cash Card */}
-                  <div className={`p-3.5 sm:p-4 rounded-[11px] border space-y-3 ${
+                  {/* Selling Price Calculation Box - 3 Distinct Columns with Dividers matching Image 4 */}
+                  <div className={`p-4 sm:p-5 rounded-2xl border flex items-center justify-between ${
                     isDark
-                      ? 'bg-gradient-to-br from-[#09242a] to-[#0c1d25] border-[#135653]'
+                      ? 'bg-emerald-950/20 border-emerald-800/40'
                       : 'bg-[#F0FDF4] border-emerald-200'
                   }`}>
-                    <div>
-                      <p className={`text-xs font-semibold ${isDark ? 'text-[#dce6ed]' : 'text-slate-600'}`}>Selling price</p>
-                      <strong className={`text-[28px] sm:text-[30px] font-black leading-tight block ${
-                        isDark ? 'text-[#20dcaa]' : 'text-emerald-600'
-                      }`}>
-                        <span className="font-noto-bengali mr-1">{currency}</span>{singlePrice || '0'}
-                      </strong>
+                    {/* Column 1: Selling price */}
+                    <div className="flex-1">
+                      <span className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                        Selling price
+                      </span>
+                      <span className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400 flex items-center">
+                        <span className="font-noto-bengali font-black mr-1">{currency}</span>
+                        {singlePrice || '0'}
+                      </span>
                     </div>
 
                     {Number(singleOldPrice) > Number(singlePrice) && Number(singlePrice) > 0 && (
-                      <div className={`grid grid-cols-2 gap-3 pt-2.5 border-t ${isDark ? 'border-[#135653]' : 'border-emerald-200'}`}>
-                        <div>
-                          <p className={`text-xs font-medium ${isDark ? 'text-[#dce6ed]' : 'text-slate-600'}`}>Customer saves</p>
-                          <b className={`text-[18px] sm:text-[21px] font-extrabold ${isDark ? 'text-[#20dcaa]' : 'text-emerald-600'}`}>
-                            <span className="font-noto-bengali mr-0.5">{currency}</span>
+                      <>
+                        <div className="h-10 w-px bg-slate-200 dark:bg-slate-700 mx-3 sm:mx-6 shrink-0" />
+
+                        {/* Column 2: Customer saves */}
+                        <div className="flex-1">
+                          <span className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                            Customer saves
+                          </span>
+                          <span className="text-xl sm:text-2xl font-bold text-emerald-600 dark:text-emerald-400 flex items-center">
+                            <span className="font-noto-bengali font-bold mr-1">{currency}</span>
                             {(Number(singleOldPrice) - Number(singlePrice)).toFixed(0)}
-                          </b>
+                          </span>
                         </div>
-                        <div>
-                          <p className={`text-xs font-medium ${isDark ? 'text-[#dce6ed]' : 'text-slate-600'}`}>Regular price</p>
-                          <s className={`text-[18px] sm:text-[21px] font-bold ${isDark ? 'text-[#9ab4c2]' : 'text-slate-400'}`}>
-                            <span className="font-noto-bengali mr-0.5">{currency}</span>{singleOldPrice}
-                          </s>
+
+                        <div className="h-10 w-px bg-slate-200 dark:bg-slate-700 mx-3 sm:mx-6 shrink-0" />
+
+                        {/* Column 3: Regular price (Strikethrough) */}
+                        <div className="flex-1 text-right sm:text-left">
+                          <span className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-300' : 'text-slate-600'}`}>
+                            Regular price
+                          </span>
+                          <span className="line-through text-slate-400 dark:text-slate-500 text-xl sm:text-2xl font-bold flex items-center justify-end sm:justify-start">
+                            <span className="font-noto-bengali font-semibold mr-1">{currency}</span>
+                            {singleOldPrice}
+                          </span>
                         </div>
-                      </div>
+                      </>
                     )}
                   </div>
 
-                  <p className={`text-xs ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
+                  <span className={`text-xs font-normal block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                     Customers see the selling price on your menu.
-                  </p>
+                  </span>
                 </div>
               ) : (
                 /* MULTIPLE SIZES MODE */
-                <div className="space-y-3.5">
-                  {/* Bulk Discount Panel */}
-                  <div className={`p-3.5 rounded-[13px] border space-y-2.5 md:space-y-0 md:flex md:items-center md:justify-between md:gap-3 ${
-                    isDark ? 'bg-[#0a111c] border-[#2a394e]' : 'bg-slate-50 border-slate-200'
+                <div className="space-y-4">
+                  {/* Bulk Discount Toolbar */}
+                  <div className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                    isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-slate-50 border-slate-200'
                   }`}>
-                    <div className="flex items-center justify-between gap-2 md:order-1">
-                      <b className={`text-[13px] font-bold ${isDark ? 'text-white' : 'text-slate-800'}`}>
+                    <div className="flex items-center gap-2.5 flex-wrap">
+                      <span className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                         Discount for all sizes
-                      </b>
-                      <button
-                        type="button"
-                        onClick={() => applyDiscountToAllPortions('none')}
-                        className="md:hidden text-xs font-bold text-[#ff741b] cursor-pointer px-1.5 py-1"
-                      >
-                        Reset
-                      </button>
-                    </div>
-
-                    <div className="grid grid-cols-2 gap-2.5 md:flex md:items-center md:gap-2 md:flex-1 md:max-w-[300px] md:order-2">
-                      <div className="relative flex-1">
+                      </span>
+                      <div className="relative">
                         <select
-                          aria-label="Bulk discount type"
                           value={bulkDiscountMode}
                           onChange={(e) => setBulkDiscountMode(e.target.value)}
-                          className={`w-full min-h-[43px] appearance-none pl-2.5 pr-7 rounded-[9px] border text-[13px] font-semibold cursor-pointer ${
-                            isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-800'
+                          className={`appearance-none pl-3 pr-8 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                            isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-800'
                           }`}
                         >
                           <option value="percent">Percent (%)</option>
@@ -1472,240 +1644,217 @@ export default function AddFoodWizard({
                       </div>
 
                       <input
-                        aria-label="Bulk discount amount"
                         type="number"
-                        min="0"
-                        inputMode="decimal"
                         placeholder="20"
                         value={bulkDiscountValue}
                         onChange={(e) => setBulkDiscountValue(e.target.value)}
-                        className={`w-full md:w-24 min-h-[43px] px-3 py-2 rounded-[9px] border text-[16px] md:text-[14px] font-bold ${
-                          isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-800'
+                        className={`w-20 px-2.5 py-1.5 rounded-lg border text-xs font-bold ${
+                          isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-800'
                         }`}
                       />
-                    </div>
 
-                    <div className="flex items-center gap-2 md:order-3">
                       <button
                         type="button"
                         onClick={() => applyDiscountToAllPortions(bulkDiscountMode, bulkDiscountValue)}
-                        className={`flex-1 md:flex-none min-h-[41px] px-4 rounded-[9px] border text-[13px] font-bold text-[#ff741b] cursor-pointer transition-colors ${
-                          isDark ? 'bg-[#162131] border-[#35465d] hover:brightness-115' : 'bg-white border-orange-400 hover:bg-orange-50'
-                        }`}
+                        className="border border-orange-500 text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950/30 px-4 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer"
                       >
                         Apply to all
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => applyDiscountToAllPortions('none')}
-                        className="hidden md:inline-flex min-h-[41px] px-3 items-center text-xs font-bold text-[#ff741b] cursor-pointer hover:opacity-80"
-                      >
-                        Reset
-                      </button>
                     </div>
+
+                    <button
+                      type="button"
+                      onClick={() => applyDiscountToAllPortions('none')}
+                      className="text-xs font-semibold cursor-pointer transition-colors hover:opacity-80"
+                      style={{ color: '#f54900' }}
+                    >
+                      Reset
+                    </button>
                   </div>
 
-                  {/* Collapsible Size Accordion Cards */}
+                  {/* Size Cards List */}
                   <div className="space-y-3">
-                    {portions.map((portion, idx) => {
-                      const isExpanded = openSizeIndex === idx;
-                      const regNum = Number(portion.regularPrice || portion.price || 0);
-                      const sellNum = Number(portion.price || portion.regularPrice || 0);
-                      const saveAmt = Math.max(0, regNum - sellNum);
-
-                      return (
-                        <section
-                          key={idx}
-                          className={`p-3.5 rounded-[13px] border space-y-3 ${
-                            isDark ? 'bg-[#0a111c] border-[#2a394e]' : 'bg-white border-slate-200'
-                          }`}
-                        >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <b className={`text-[14px] font-bold whitespace-nowrap ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                                Size {idx + 1}
-                              </b>
-                              <label className="inline-flex items-center gap-1.5 cursor-pointer">
-                                <input
-                                  type="radio"
-                                  name="defSizeRadio"
-                                  checked={defaultSizeIndex === idx}
-                                  onChange={() => setDefaultSizeIndex(idx)}
-                                  className="w-[17px] h-[17px] accent-[#ff6100] cursor-pointer"
-                                />
-                                <small className={`text-[12px] font-semibold whitespace-nowrap ${
-                                  defaultSizeIndex === idx ? 'text-[#ff741b]' : isDark ? 'text-[#aebdd0]' : 'text-slate-600'
-                                }`}>
-                                  {defaultSizeIndex === idx ? 'Default size' : 'Set as default'}
-                                </small>
-                              </label>
-                            </div>
-
-                            <div className="flex items-center gap-1 shrink-0">
-                              {portions.length > 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    removePortion(idx);
-                                    setOpenSizeIndex(0);
-                                  }}
-                                  aria-label={`Delete size ${idx + 1}`}
-                                  className="p-2 rounded-lg text-slate-400 hover:text-[#ff786b] cursor-pointer transition-colors"
-                                >
-                                  <Trash2 className="w-4 h-4" />
-                                </button>
-                              )}
+                    {portions.map((portion, idx) => (
+                      <div
+                        key={idx}
+                        className={`p-4 rounded-xl border space-y-3.5 ${
+                          isDark ? 'bg-[#0B0F19]/50 border-slate-800' : 'bg-white border-slate-200'
+                        }`}
+                      >
+                        {/* Size Card Header */}
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2.5">
+                            <span className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                              Size {idx + 1}
+                            </span>
+                            {defaultSizeIndex === idx ? (
+                              <div className="flex items-center gap-1.5">
+                                <div className="w-4 h-4 rounded-full border-2 border-orange-600 flex items-center justify-center">
+                                  <div className="w-2 h-2 rounded-full bg-orange-600" />
+                                </div>
+                                <span className="bg-orange-50 dark:bg-orange-950/40 text-orange-700 dark:text-orange-400 border border-orange-200 dark:border-orange-800/60 px-2 py-0.5 rounded text-[11px] font-semibold">
+                                  Default size
+                                </span>
+                              </div>
+                            ) : (
                               <button
                                 type="button"
-                                onClick={() => setOpenSizeIndex(isExpanded ? -1 : idx)}
-                                aria-label={`Toggle size ${idx + 1}`}
-                                className="p-2 rounded-lg text-[#ff741b] hover:bg-orange-500/10 cursor-pointer transition-colors"
+                                onClick={() => setDefaultSizeIndex(idx)}
+                                className="flex items-center gap-1.5 text-xs font-semibold text-slate-600 hover:text-orange-600 transition-colors cursor-pointer"
                               >
-                                {isExpanded ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
+                                <div className="w-4 h-4 rounded-full border border-slate-300 dark:border-slate-600" />
+                                <span>Set as default</span>
                               </button>
+                            )}
+                          </div>
+
+                          {portions.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                requestDelete('Remove this size and its custom extras?', () => removePortion(idx))
+                              }
+                              className="p-1 text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          )}
+                        </div>
+
+                        {/* Inputs Row 1: Name (English), Name (Native), Regular Price */}
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                          <div>
+                            <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                              Name (English) <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              placeholder="Half"
+                              value={portion.name}
+                              onChange={(e) => updatePortion(idx, 'name', e.target.value)}
+                              className={`w-full px-3 py-2 rounded-lg border text-xs font-medium focus:outline-none focus:border-orange-500 ${
+                                isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                              }`}
+                            />
+                          </div>
+
+                          <div>
+                            <div className="flex items-center gap-1.5 mb-1">
+                              <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                                Name (Native language)
+                              </label>
+                              <span className={`text-[10px] font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>Optional</span>
+                            </div>
+                            <input
+                              type="text"
+                              placeholder="Local name"
+                              value={portion.nameNative || ''}
+                              onChange={(e) => updatePortion(idx, 'nameNative', e.target.value)}
+                              className={`w-full px-3 py-2 rounded-lg border text-xs font-medium font-noto-bengali focus:outline-none focus:border-orange-500 ${
+                                isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                              }`}
+                            />
+                          </div>
+
+                          <div>
+                            <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                              Regular price <span className="text-red-500">*</span>
+                            </label>
+                            <div className="relative">
+                              <span className="absolute left-3 top-2 text-slate-500 font-noto-bengali font-bold text-xs">{currency}</span>
+                              <input
+                                type="number"
+                                placeholder="180"
+                                value={portion.regularPrice || (portion.discountMode === 'none' ? portion.price : '')}
+                                onChange={(e) => updatePortion(idx, 'regularPrice', e.target.value)}
+                                className={`w-full pl-7 pr-3 py-2 rounded-lg border text-xs font-bold focus:outline-none focus:border-orange-500 ${
+                                  isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                                }`}
+                              />
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Inputs Row 2: Discount Type, Discount Value & Green Selling Price */}
+                        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-center">
+                          <div className={portion.discountMode !== 'none' ? 'sm:col-span-4' : 'sm:col-span-6'}>
+                            <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                              Discount type
+                            </label>
+                            <div className="relative">
+                              <select
+                                value={portion.discountMode}
+                                onChange={(e) => updatePortion(idx, 'discountMode', e.target.value)}
+                                className={`w-full appearance-none pl-3 pr-8 py-2 rounded-lg border text-xs font-semibold cursor-pointer ${
+                                  isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                                }`}
+                              >
+                                <option value="none">No discount</option>
+                                <option value="percent">Percent (%)</option>
+                                <option value="fixed">Flat ({currency})</option>
+                              </select>
+                              <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                             </div>
                           </div>
 
-                          {!isExpanded ? (
-                            <button
-                              type="button"
-                              onClick={() => setOpenSizeIndex(idx)}
-                              className="w-full text-left text-[13px] font-bold text-[#ff741b] py-1 flex items-center justify-between cursor-pointer"
-                            >
-                              <span>{portion.name || `Edit size ${idx + 1}`} &middot; <span className="font-noto-bengali">{currency}</span>{sellNum}</span>
-                              {saveAmt > 0 && <span className="text-[#20dcaa] text-xs">Save {currency}{saveAmt}</span>}
-                            </button>
-                          ) : (
-                            <div className="space-y-3 pt-1">
-                              <div className="grid grid-cols-2 gap-2.5">
-                                <div>
-                                  <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                    Name (English) <span className="text-[#ff7062]">*</span>
-                                  </label>
-                                  <input
-                                    type="text"
-                                    placeholder="Half"
-                                    value={portion.name}
-                                    onChange={(e) => updatePortion(idx, 'name', e.target.value)}
-                                    className={`w-full min-h-[43px] px-3 py-2 rounded-[9px] border text-[16px] md:text-[14px] font-medium focus:outline-none focus:border-[#ff741b] ${
-                                      isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                                    }`}
-                                  />
-                                </div>
-                                <div>
-                                  <div className="flex items-center gap-1 mb-1">
-                                    <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                      Native name
-                                    </label>
-                                    <span className={`text-[10.5px] ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>Optional</span>
-                                  </div>
-                                  <input
-                                    type="text"
-                                    placeholder="Local name"
-                                    value={portion.nameNative || ''}
-                                    onChange={(e) => updatePortion(idx, 'nameNative', e.target.value)}
-                                    className={`w-full min-h-[43px] px-3 py-2 rounded-[9px] border text-[16px] md:text-[14px] font-medium font-noto-bengali focus:outline-none focus:border-[#ff741b] ${
-                                      isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                                    }`}
-                                  />
-                                </div>
-                              </div>
-
-                              <div>
-                                <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                  Regular price <span className="text-[#ff7062]">*</span>
-                                </label>
-                                <div className="relative">
-                                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 font-noto-bengali font-bold text-sm">{currency}</span>
-                                  <input
-                                    type="number"
-                                    min="0"
-                                    step="0.01"
-                                    inputMode="decimal"
-                                    placeholder="180"
-                                    value={portion.regularPrice || (portion.discountMode === 'none' ? portion.price : '')}
-                                    onChange={(e) => updatePortion(idx, 'regularPrice', e.target.value)}
-                                    className={`w-full min-h-[43px] pl-8 pr-3 py-2 rounded-[9px] border text-[16px] md:text-[14px] font-bold focus:outline-none focus:border-[#ff741b] ${
-                                      isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                                    }`}
-                                  />
-                                </div>
-                              </div>
-
-                              <div className={`grid ${portion.discountMode !== 'none' ? 'grid-cols-2' : 'grid-cols-1'} gap-2.5`}>
-                                <div>
-                                  <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                    Discount type
-                                  </label>
-                                  <div className="relative">
-                                    <select
-                                      value={portion.discountMode}
-                                      onChange={(e) => updatePortion(idx, 'discountMode', e.target.value)}
-                                      className={`w-full min-h-[43px] appearance-none pl-3 pr-8 rounded-[9px] border text-[14px] font-semibold cursor-pointer ${
-                                        isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                                      }`}
-                                    >
-                                      <option value="none">None</option>
-                                      <option value="percent">Percent</option>
-                                      <option value="fixed">Flat ({currency})</option>
-                                    </select>
-                                    <ChevronDown className="w-3.5 h-3.5 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                                  </div>
-                                </div>
-
-                                {portion.discountMode !== 'none' && (
-                                  <div>
-                                    <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                      {portion.discountMode === 'percent' ? 'Discount (%)' : 'Discount amount'} <span className="text-[#ff7062]">*</span>
-                                    </label>
-                                    <input
-                                      type="number"
-                                      min="0"
-                                      step="0.01"
-                                      inputMode="decimal"
-                                      placeholder="20"
-                                      value={portion.discountValue}
-                                      onChange={(e) => updatePortion(idx, 'discountValue', e.target.value)}
-                                      className={`w-full min-h-[43px] px-3 py-2 rounded-[9px] border text-[16px] md:text-[14px] font-bold ${
-                                        isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                                      }`}
-                                    />
-                                  </div>
-                                )}
-                              </div>
-
-                              {/* Portion Selling Price Strip */}
-                              <div className={`p-3 rounded-[10px] border flex items-center justify-between ${
-                                isDark
-                                  ? 'bg-gradient-to-br from-[#09242a] to-[#0c1d25] border-[#135653]'
-                                  : 'bg-emerald-50 border-emerald-200'
-                              }`}>
-                                <div>
-                                  <p className={`text-[11px] font-semibold ${isDark ? 'text-[#dce6ed]' : 'text-slate-600'}`}>Selling price</p>
-                                  <b className={`text-base font-black ${isDark ? 'text-[#20dcaa]' : 'text-emerald-700'}`}>
-                                    <span className="font-noto-bengali mr-0.5">{currency}</span>{portion.price || '0'}
-                                  </b>
-                                </div>
-                                {saveAmt > 0 && (
-                                  <b className={`text-xs sm:text-sm font-extrabold ${isDark ? 'text-[#20dcaa]' : 'text-emerald-700'}`}>
-                                    Save <span className="font-noto-bengali">{currency}</span>{saveAmt}
-                                  </b>
-                                )}
+                          {portion.discountMode !== 'none' && (
+                            <div className="sm:col-span-3">
+                              <label className={`text-xs font-semibold block mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                                Discount
+                              </label>
+                              <div className="relative">
+                                <span className="absolute right-3 top-2 text-slate-500 font-noto-bengali font-bold text-xs">
+                                  {portion.discountMode === 'percent' ? '%' : currency}
+                                </span>
+                                <input
+                                  type="number"
+                                  placeholder="20"
+                                  value={portion.discountValue}
+                                  onChange={(e) => updatePortion(idx, 'discountValue', e.target.value)}
+                                  className={`w-full pl-3 pr-7 py-2 rounded-lg border text-xs font-bold ${
+                                    isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                                  }`}
+                                />
                               </div>
                             </div>
                           )}
-                        </section>
-                      );
-                    })}
+
+                          {/* Green Selling Price Card */}
+                          <div className={portion.discountMode !== 'none' ? 'sm:col-span-5' : 'sm:col-span-6'}>
+                            <label className="text-xs font-semibold block mb-1 opacity-0 pointer-events-none">
+                              Selling price
+                            </label>
+                            <div className={`py-1.5 px-3 rounded-lg border flex items-center justify-between ${
+                              isDark
+                                ? 'bg-emerald-950/20 border-emerald-800/40'
+                                : 'bg-emerald-50 border-emerald-200/80'
+                            }`}>
+                              <div>
+                                <span className="text-[10px] text-slate-600 dark:text-slate-400 font-medium block leading-tight">Selling price</span>
+                                <span className="text-sm font-black text-emerald-600 dark:text-emerald-400 flex items-center">
+                                  <span className="font-noto-bengali font-bold mr-0.5">{currency}</span>
+                                  {portion.price || '0'}
+                                </span>
+                              </div>
+                              {Number(portion.regularPrice) > Number(portion.price) && (
+                                <span className="text-xs font-bold text-emerald-700 dark:text-emerald-300 flex items-center">
+                                  Save&nbsp;<span className="font-noto-bengali font-bold">{currency}</span>{Number(portion.regularPrice) - Number(portion.price)}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </div>
+                      </div>
+                    ))}
                   </div>
 
-                  {/* Full-width Dashed Add Size Button */}
+                  {/* Add Size Button */}
                   <button
                     type="button"
                     onClick={addPortion}
-                    className={`w-full min-h-[44px] py-2.5 rounded-[9px] border border-dashed font-bold text-[13px] flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
+                    className={`w-full py-3 rounded-xl border-2 border-dashed font-semibold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
                       isDark
-                        ? 'border-[#60718e] text-white hover:border-[#ff741b] hover:text-[#ff741b]'
+                        ? 'border-slate-700 text-slate-200 hover:border-orange-500 hover:text-orange-400'
                         : 'border-slate-300 text-slate-700 hover:border-orange-500 hover:text-orange-600'
                     }`}
                   >
@@ -1713,9 +1862,9 @@ export default function AddFoodWizard({
                     <span>Add size</span>
                   </button>
 
-                  <p className={`text-xs ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
+                  <span className={`text-xs font-normal block ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                     The default size appears first in your customer menu.
-                  </p>
+                  </span>
                 </div>
               )}
             </div>
@@ -1725,70 +1874,83 @@ export default function AddFoodWizard({
           {/* STEP 3: EXTRA CHOICES (ADD-ONS)                          */}
           {/* ======================================================== */}
           {currentStep === 3 && (
-            <div className="space-y-4">
+            <div className="space-y-5">
               <div>
-                <h3 className={`text-[19px] font-bold tracking-[-0.5px] ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  3. Extra choices
+                <h3 className={`text-xl font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  Extra choices
                 </h3>
-                <p className={`text-[13px] ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
-                  Offer toppings, sides or drinks with this food.
+                <p className={`text-xs font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                  {hasExtraChoices
+                    ? 'Offer toppings, sides or drinks with this food.'
+                    : 'Let customers add toppings, sides or drinks.'}
                 </p>
               </div>
 
-              {/* Enable Extra Choices Panel */}
+              {/* Toggle Card */}
               <div
                 onClick={() => setHasExtraChoices(!hasExtraChoices)}
-                className={`p-3.5 rounded-[13px] border flex items-center justify-between cursor-pointer transition-colors ${
-                  isDark ? 'bg-[#0a111c] border-[#2a394e]' : 'bg-white border-slate-200'
+                className={`p-4 rounded-xl border flex items-center justify-between cursor-pointer transition-colors ${
+                  isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-200'
                 }`}
               >
-                <b className={`text-[13px] sm:text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                  Enable extra choices
-                </b>
-                <span
-                  className={`inline-flex items-center gap-1.5 rounded-full min-h-[28px] px-2 py-1 text-[11px] font-extrabold text-white transition-all ${
-                    hasExtraChoices ? 'bg-[#fa5a02]' : isDark ? 'bg-[#39475c]' : 'bg-slate-400'
-                  }`}
-                >
-                  {hasExtraChoices ? (
-                    <>
-                      <span className="pl-1">ON</span>
-                      <span className="w-[17px] h-[17px] rounded-full bg-white inline-block" />
-                    </>
-                  ) : (
-                    <>
-                      <span className="w-[17px] h-[17px] rounded-full bg-white inline-block" />
-                      <span className="pr-1">OFF</span>
-                    </>
-                  )}
+                <span className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                  {hasExtraChoices ? 'Enable extra choices' : 'Offer extra choices'}
                 </span>
+
+                {/* Modern Switch Toggle */}
+                <div className={`w-12 h-6 rounded-full transition-colors relative flex items-center px-1 ${
+                  hasExtraChoices ? 'bg-orange-600 justify-end' : 'bg-slate-300 dark:bg-slate-700 justify-start'
+                }`}>
+                  {hasExtraChoices && (
+                    <span className="text-[10px] font-bold text-white mr-1.5 select-none">ON</span>
+                  )}
+                  <div className="w-4 h-4 rounded-full bg-white shadow-md" />
+                </div>
               </div>
 
+              {/* If OFF: Centered Empty State */}
               {!hasExtraChoices ? (
-                <p className={`text-[13px] ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
-                  No extra choices will appear on the menu.
-                </p>
+                <div className="py-12 px-4 text-center space-y-2">
+                  <div className="w-12 h-12 rounded-full border border-slate-300 dark:border-slate-700 text-slate-400 flex items-center justify-center mx-auto mb-3">
+                    <Plus className="w-6 h-6 stroke-[1.5]" />
+                  </div>
+                  <h4 className={`text-base font-bold ${isDark ? 'text-white' : 'text-slate-800'}`}>
+                    No extras for this item
+                  </h4>
+                  <p className={`text-xs font-normal ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    You can continue without adding extras.
+                  </p>
+                </div>
               ) : (
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-5 items-start">
-                  {/* Left Column: Choose Portions + Selection Settings */}
-                  <div className="space-y-3.5">
-                    {hasDifferentSizes && portions.length > 0 && (
-                      <div className={`p-3.5 rounded-[13px] border space-y-2.5 ${
-                        isDark ? 'bg-[#0a111c] border-[#2a394e]' : 'bg-slate-50 border-slate-200'
-                      }`}>
-                        <b className={`text-[13px] block ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                          Choose portions
-                        </b>
-                        <div className="relative">
+                /* If ON: Choose Portions + Selection Settings + Extra Items */
+                <div className="space-y-5">
+                  {/* Choose Portions Dropdown (Shown when item has Multiple sizes) */}
+                  {hasDifferentSizes && portions.length > 0 && (
+                    <div className={`p-4 rounded-xl border space-y-2.5 ${
+                      isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-slate-50/70 border-slate-200'
+                    }`}>
+                      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <div>
+                          <label
+                            htmlFor="choose-portions-extras"
+                            className={`text-sm font-bold block ${isDark ? 'text-white' : 'text-slate-900'}`}
+                          >
+                            Choose Portions
+                          </label>
+                          <span className={`text-xs ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                            Select "None" to apply one extras list to all portions, or pick a portion size to customize its own add-ons.
+                          </span>
+                        </div>
+                        <div className="relative sm:min-w-[240px]">
                           <select
                             id="choose-portions-extras"
                             value={selectedExtrasPortion}
                             onChange={(e) => setSelectedExtrasPortion(e.target.value)}
-                            className={`w-full min-h-[43px] appearance-none pl-3 pr-8 rounded-[9px] border text-[14px] font-bold cursor-pointer focus:outline-none focus:border-[#ff741b] ${
-                              isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
+                            className={`w-full appearance-none pl-3.5 pr-9 py-2.5 rounded-lg border text-xs sm:text-sm font-bold cursor-pointer focus:outline-none focus:border-orange-500 ${
+                              isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                             }`}
                           >
-                            <option value="none">All portions (Shared list)</option>
+                            <option value="none">None (Apply to all portions)</option>
                             {portions.map((p, pIdx) => {
                               const pOpts = (p.addonsConfig?.extraOptions || []).filter(o => o.name.trim() !== '');
                               return (
@@ -1798,10 +1960,12 @@ export default function AddFoodWizard({
                               );
                             })}
                           </select>
-                          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                          <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         </div>
+                      </div>
 
-                        <div className="flex flex-wrap items-center gap-1.5">
+                      {selectedExtrasPortion !== 'none' && (
+                        <div className="flex flex-wrap items-center gap-1.5 pt-1">
                           {portions.map((p, pIdx) => {
                             const count = (p.addonsConfig?.extraOptions || []).filter(o => o.name.trim() !== '').length;
                             const isCurrent = String(pIdx) === selectedExtrasPortion;
@@ -1812,10 +1976,10 @@ export default function AddFoodWizard({
                                 onClick={() => setSelectedExtrasPortion(String(pIdx))}
                                 className={`px-2.5 py-1 rounded-full text-[11px] font-bold border cursor-pointer transition-colors ${
                                   isCurrent
-                                    ? 'bg-[#ff6400] text-white border-[#ff6400]'
+                                    ? 'bg-orange-600 text-white border-orange-600'
                                     : count > 0
                                     ? (isDark ? 'bg-emerald-950/50 text-emerald-300 border-emerald-800' : 'bg-emerald-50 text-emerald-700 border-emerald-200')
-                                    : (isDark ? 'bg-[#111c2c] text-[#aebdd0] border-[#35465d]' : 'bg-white text-slate-600 border-slate-200')
+                                    : (isDark ? 'bg-slate-900 text-slate-400 border-slate-700' : 'bg-white text-slate-600 border-slate-200')
                                 }`}
                               >
                                 {p.name || `Portion ${pIdx + 1}`}: {count} {count === 1 ? 'item' : 'items'}
@@ -1823,31 +1987,26 @@ export default function AddFoodWizard({
                             );
                           })}
                         </div>
+                      )}
+                    </div>
+                  )}
 
-                        <p className={`text-xs leading-snug ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
-                          All portions share the same list unless you customize a size.
-                        </p>
+                  {/* Selection Settings Section */}
+                  <div className="space-y-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <h4 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                        Selection settings
+                      </h4>
+                      {isPortionExtrasTarget && (
+                        <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-orange-500/10 text-orange-600 border border-orange-500/20">
+                          Editing: {portions[activeExtrasPortionIdx]?.name || `Portion ${activeExtrasPortionIdx + 1}`}
+                        </span>
+                      )}
+                    </div>
 
-                        {selectedExtrasPortion !== 'none' && (
-                          <button
-                            type="button"
-                            onClick={() => setSelectedExtrasPortion('none')}
-                            className={`px-3 py-1.5 rounded-[8px] border text-xs font-bold text-[#ff741b] cursor-pointer ${
-                              isDark ? 'bg-[#162131] border-[#35465d]' : 'bg-white border-orange-300'
-                            }`}
-                          >
-                            Use shared list
-                          </button>
-                        )}
-                      </div>
-                    )}
-
-                    <h3 className={`text-[15px] font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                      Selection settings
-                    </h3>
-
+                    {/* Group Name */}
                     <div>
-                      <label className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                         Group name
                       </label>
                       <input
@@ -1855,58 +2014,78 @@ export default function AddFoodWizard({
                         placeholder="Extra Add-ons"
                         value={activeExtrasConfig.choiceGroupName}
                         onChange={(e) => updateActiveExtrasField('choiceGroupName', e.target.value)}
-                        className={`w-full min-h-[43px] px-3 py-2.5 rounded-[9px] border text-[16px] md:text-[14px] font-medium focus:outline-none focus:border-[#ff741b] ${
-                          isDark ? 'bg-[#090f19] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
+                        className={`w-full px-3.5 py-2.5 rounded-lg border text-sm font-medium focus:outline-none focus:border-orange-500 ${
+                          isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                         }`}
                       />
                     </div>
 
+                    {/* Customers can choose (One option vs Multiple options vs Options Include) */}
                     <div>
-                      <b className={`block text-xs font-semibold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
+                      <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
                         Customers can choose
-                      </b>
-                      <div className={`flex p-1 rounded-[10px] border gap-1 ${
-                        isDark ? 'bg-[#192638] border-[#2a394e]' : 'bg-slate-100 border-slate-200'
-                      }`}>
-                        {[
-                          { id: 'single', label: 'One option' },
-                          { id: 'multiple', label: 'Multiple options' },
-                          { id: 'included', label: 'Options Include' }
-                        ].map(opt => (
-                          <button
-                            key={opt.id}
-                            type="button"
-                            onClick={() => updateActiveExtrasField('selectionType', opt.id)}
-                            className={`flex-1 min-h-[37px] px-2 py-1 rounded-[7px] text-[12px] font-bold transition-all cursor-pointer ${
-                              activeExtrasConfig.selectionType === opt.id
-                                ? 'bg-gradient-to-r from-[#ff6400] to-[#f34c00] text-white shadow-sm'
-                                : isDark ? 'text-[#c8d4e3] hover:text-white' : 'text-slate-700 hover:text-slate-900'
-                            }`}
-                          >
-                            {opt.label}
-                          </button>
-                        ))}
+                      </label>
+                      <div className="inline-flex flex-wrap p-1 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-100 dark:bg-slate-800 gap-1">
+                        <button
+                          type="button"
+                          onClick={() => updateActiveExtrasField('selectionType', 'single')}
+                          className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            activeExtrasConfig.selectionType === 'single'
+                              ? 'bg-orange-600 text-white shadow-sm'
+                              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900'
+                          }`}
+                        >
+                          One option
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateActiveExtrasField('selectionType', 'multiple')}
+                          className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            activeExtrasConfig.selectionType === 'multiple'
+                              ? 'bg-orange-600 text-white shadow-sm'
+                              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900'
+                          }`}
+                        >
+                          Multiple options
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => updateActiveExtrasField('selectionType', 'included')}
+                          className={`px-5 py-2 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                            activeExtrasConfig.selectionType === 'included'
+                              ? 'bg-orange-600 text-white shadow-sm'
+                              : 'text-slate-700 dark:text-slate-300 hover:text-slate-900'
+                          }`}
+                        >
+                          Options Include
+                        </button>
                       </div>
                     </div>
 
+                    {/* Maximum Selections (Hidden when Options Include is active) */}
                     {activeExtrasConfig.selectionType === 'included' ? (
-                      <div className={`p-3 rounded-[9px] border text-xs font-medium ${
+                      <div className={`p-3.5 rounded-xl border text-xs font-medium ${
                         isDark ? 'bg-orange-950/20 border-orange-900/50 text-orange-300' : 'bg-orange-50/80 border-orange-200 text-orange-800'
                       }`}>
-                        All extra items will appear pre-selected and locked as included items on the customer menu.
+                        All extra items below will appear pre-selected and locked as included items on the customer menu.
                       </div>
                     ) : (
-                      <div className="flex items-center justify-between gap-3 pt-1">
-                        <b className={`text-[13px] font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                          Maximum selections
-                        </b>
-                        <div className="relative shrink-0">
+                      <div className="p-3.5 rounded-xl border border-slate-200 dark:border-slate-800 flex items-center justify-between">
+                        <div>
+                          <span className={`text-xs font-bold block ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            Maximum selections
+                          </span>
+                          <span className={`text-xs font-normal ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                            Up to {activeExtrasConfig.maxSelections === 999 ? 'Unlimited' : activeExtrasConfig.maxSelections} available options
+                          </span>
+                        </div>
+
+                        <div className="relative">
                           <select
-                            aria-label="Maximum selections"
                             value={activeExtrasConfig.maxSelections}
                             onChange={(e) => updateActiveExtrasField('maxSelections', Number(e.target.value))}
-                            className={`min-h-[43px] min-w-[78px] appearance-none pl-3 pr-8 rounded-[9px] border text-[13px] font-bold cursor-pointer ${
-                              isDark ? 'bg-[#090f19] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-800'
+                            className={`appearance-none pl-3 pr-8 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer ${
+                              isDark ? 'bg-slate-800 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-800'
                             }`}
                           >
                             <option value={1}>1</option>
@@ -1922,139 +2101,116 @@ export default function AddFoodWizard({
                     )}
                   </div>
 
-                  {/* Right Column: Extra Items Cards */}
+                  {/* Extra Items List */}
                   <div className="space-y-3">
-                    <div className="flex items-center justify-between gap-2">
-                      <h3 className={`text-[15px] font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    <div className="flex items-center gap-2">
+                      <h4 className={`text-sm font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                         Extra items
-                      </h3>
-                      <small className={`text-xs font-semibold ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>
+                      </h4>
+                      <span className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-300 text-xs px-2.5 py-0.5 rounded-full font-semibold border border-slate-200 dark:border-slate-700">
                         {(activeExtrasConfig.extraOptions || []).length} items
-                      </small>
+                      </span>
                     </div>
 
-                    {(activeExtrasConfig.extraOptions || []).length === 0 ? (
-                      <div className={`p-4 rounded-[13px] border text-center text-xs ${
-                        isDark ? 'border-[#2a394e] text-[#aebdd0] bg-[#0a111c]' : 'border-slate-200 text-slate-500 bg-slate-50'
-                      }`}>
-                        No extra items added yet. Tap <strong>+ Add extra item</strong> below to add one.
+                    {/* High-Contrast Table Header */}
+                    <div className={`hidden sm:grid grid-cols-12 gap-3 px-3 py-1.5 text-xs font-semibold ${
+                      isDark ? 'text-slate-300' : 'text-slate-700'
+                    }`}>
+                      <div className="col-span-1"></div>
+                      <div className="col-span-4">Name (English) <span className="text-red-500">*</span></div>
+                      <div className="col-span-4">Name (Native language) <span className="font-normal text-slate-500">Optional</span></div>
+                      <div className="col-span-2">
+                        Extra price (<span className="font-noto-bengali font-bold text-sm text-orange-600 inline-block align-baseline">{currency}</span>) <span className="text-red-500">*</span>
                       </div>
-                    ) : (
-                      (activeExtrasConfig.extraOptions || []).map((opt, idx, arr) => (
-                        <section
+                      <div className="col-span-1"></div>
+                    </div>
+
+                    {/* Rows */}
+                    <div className="space-y-2">
+                      {(activeExtrasConfig.extraOptions || []).length === 0 ? (
+                        <div className={`p-4 rounded-xl border text-center text-xs ${
+                          isDark ? 'border-slate-800 text-slate-400 bg-[#0B0F19]/40' : 'border-slate-200 text-slate-500 bg-slate-50'
+                        }`}>
+                          No extra items added for {isPortionExtrasTarget ? (portions[activeExtrasPortionIdx]?.name || 'this portion') : 'this item'} yet. Click <strong>+ Add extra item</strong> below to add one.
+                        </div>
+                      ) : (activeExtrasConfig.extraOptions || []).map((opt, idx) => (
+                        <div
                           key={idx}
                           draggable
                           onDragStart={(e) => handleExtraDragStart(e, idx)}
                           onDragOver={(e) => handleExtraDragOver(e, idx)}
                           onDragEnd={handleExtraDragEnd}
-                          className={`p-3.5 rounded-[13px] border space-y-2.5 transition-all ${
-                            draggedOptionIdx === idx ? 'opacity-45 border-[#ff741b]' : ''
+                          className={`p-2.5 sm:p-3 rounded-xl border flex flex-col sm:grid sm:grid-cols-12 gap-2.5 sm:gap-3 items-center transition-all ${
+                            draggedOptionIdx === idx ? 'opacity-40 border-orange-500' : ''
                           } ${
-                            isDark ? 'bg-[#0a111c] border-[#2a394e]' : 'bg-white border-slate-200'
+                            isDark ? 'bg-[#0B0F19]/50 border-slate-800' : 'bg-white border-slate-200'
                           }`}
                         >
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5">
-                              <GripVertical className="w-4 h-4 text-slate-500 cursor-grab hidden md:block" />
-                              <b className={`text-[13px] font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
-                                Extra {idx + 1}
-                              </b>
-                            </div>
-
-                            <div className="flex items-center gap-1">
-                              {idx > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => moveExtraOption(idx, -1)}
-                                  aria-label="Move up"
-                                  className="w-[34px] h-[34px] rounded-lg text-[#ff741b] hover:bg-orange-500/10 flex items-center justify-center font-bold cursor-pointer"
-                                >
-                                  ↑
-                                </button>
-                              )}
-                              {idx < arr.length - 1 && (
-                                <button
-                                  type="button"
-                                  onClick={() => moveExtraOption(idx, 1)}
-                                  aria-label="Move down"
-                                  className="w-[34px] h-[34px] rounded-lg text-[#ff741b] hover:bg-orange-500/10 flex items-center justify-center font-bold cursor-pointer"
-                                >
-                                  ↓
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                onClick={() => removeExtraOption(idx)}
-                                aria-label={`Delete extra ${idx + 1}`}
-                                className="w-[34px] h-[34px] rounded-lg text-[#bac8d9] hover:text-[#ff786b] flex items-center justify-center cursor-pointer"
-                              >
-                                <Trash2 className="w-4 h-4" />
-                              </button>
-                            </div>
+                          <div className="col-span-1 flex items-center gap-1 text-slate-400 cursor-grab active:cursor-grabbing self-start sm:self-center">
+                            <GripVertical className="w-4 h-4 text-slate-500 hover:text-orange-500 transition-colors" />
                           </div>
 
-                          <div className="grid grid-cols-2 md:grid-cols-[1.25fr_1fr_0.8fr] gap-2.5">
-                            <div className="col-span-2 md:col-span-1">
-                              <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                Name (English) <span className="text-[#ff7062]">*</span>
-                              </label>
-                              <input
-                                type="text"
-                                placeholder="Extra name"
-                                value={opt.name}
-                                onChange={(e) => updateExtraOption(idx, 'name', e.target.value)}
-                                className={`w-full min-h-[43px] px-3 py-2 rounded-[9px] border text-[16px] md:text-[14px] font-medium focus:outline-none focus:border-[#ff741b] ${
-                                  isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                                }`}
-                              />
-                            </div>
+                          <div className="col-span-4 w-full">
+                            <input
+                              type="text"
+                              placeholder="Extra Egg"
+                              value={opt.name}
+                              onChange={(e) => updateExtraOption(idx, 'name', e.target.value)}
+                              className={`w-full px-3 py-2 rounded-lg border text-xs font-medium focus:outline-none focus:border-orange-500 ${
+                                isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                              }`}
+                            />
+                          </div>
 
-                            <div>
-                              <div className="flex items-center gap-1 mb-1">
-                                <label className={`text-xs font-semibold ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                  Native name
-                                </label>
-                                <span className={`text-[10.5px] ${isDark ? 'text-[#aebdd0]' : 'text-slate-500'}`}>Optional</span>
-                              </div>
-                              <input
-                                type="text"
-                                placeholder="Local name"
-                                value={opt.nameNative || ''}
-                                onChange={(e) => updateExtraOption(idx, 'nameNative', e.target.value)}
-                                className={`w-full min-h-[43px] px-3 py-2 rounded-[9px] border text-[16px] md:text-[14px] font-medium font-noto-bengali focus:outline-none focus:border-[#ff741b] ${
-                                  isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
-                                }`}
-                              />
-                            </div>
+                          <div className="col-span-4 w-full">
+                            <input
+                              type="text"
+                              placeholder="Local name"
+                              value={opt.nameNative || ''}
+                              onChange={(e) => updateExtraOption(idx, 'nameNative', e.target.value)}
+                              className={`w-full px-3 py-2 rounded-lg border text-xs font-medium font-noto-bengali focus:outline-none focus:border-orange-500 ${
+                                isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                              }`}
+                            />
+                          </div>
 
-                            <div>
-                              <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                Extra price ({currency}) <span className="text-[#ff7062]">*</span>
-                              </label>
+                          <div className="col-span-2 w-full">
+                            <div className="relative">
+                              <span className="absolute left-2.5 top-2 text-slate-500 font-noto-bengali font-bold text-xs">
+                                {currency}
+                              </span>
                               <input
                                 type="number"
-                                min="0"
-                                step="0.01"
-                                inputMode="decimal"
                                 placeholder="30"
                                 value={opt.price}
                                 onChange={(e) => updateExtraOption(idx, 'price', e.target.value)}
-                                className={`w-full min-h-[43px] px-3 py-2 rounded-[9px] border text-[16px] md:text-[14px] font-bold focus:outline-none focus:border-[#ff741b] ${
-                                  isDark ? 'bg-[#111c2c] border-[#35465d] text-white' : 'bg-white border-slate-300 text-slate-900'
+                                className={`w-full pl-6 pr-2.5 py-2 rounded-lg border text-xs font-bold focus:outline-none focus:border-orange-500 ${
+                                  isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                                 }`}
                               />
                             </div>
                           </div>
-                        </section>
-                      ))
-                    )}
 
+                          <div className="col-span-1 flex justify-end w-full sm:w-auto">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                requestDelete('Remove this extra item?', () => removeExtraOption(idx))
+                              }
+                              className="p-1.5 text-slate-400 hover:text-red-500 transition-colors cursor-pointer"
+                            >
+                              <Trash2 className="w-4 h-4" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Add Extra Item Button */}
                     <button
                       type="button"
                       onClick={addExtraOption}
-                      className={`w-full min-h-[44px] py-2.5 rounded-[9px] border border-dashed font-bold text-[13px] text-[#ff741b] flex items-center justify-center gap-1.5 cursor-pointer transition-colors ${
-                        isDark ? 'border-[#60718e] hover:border-[#ff741b]' : 'border-orange-300 hover:bg-orange-50'
-                      }`}
+                      className="w-full py-2.5 rounded-xl border border-dashed border-orange-400 text-orange-600 hover:bg-orange-50 dark:hover:bg-orange-950/20 font-semibold text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       <Plus className="w-4 h-4" />
                       <span>Add extra item</span>
@@ -2063,6 +2219,8 @@ export default function AddFoodWizard({
                 </div>
               )}
             </div>
+          )}
+          </>
           )}
 
           {/* ======================================================== */}
@@ -2255,7 +2413,7 @@ export default function AddFoodWizard({
                                     }`}>
                                       {isSelected && <div className="w-2 h-2 rounded-full bg-orange-500" />}
                                     </div>
-                                    <span className={isBn ? 'font-noto-bengali font-semibold' : ''}>{pName}</span>
+                                    <span className={`${isBn ? 'font-noto-bengali font-semibold' : ''} ${isMobileOrTablet ? 'text-[14px]' : ''}`}>{pName}</span>
                                   </div>
                                   <div className="flex items-center gap-2">
                                     <span className={`text-white font-bold flex items-center ${isBn ? 'font-noto-bengali' : ''}`}>
@@ -2308,7 +2466,7 @@ export default function AddFoodWizard({
                                     }`}>
                                       {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
                                     </div>
-                                    <span className={isBn ? 'font-noto-bengali font-medium' : ''}>{optName}</span>
+                                    <span className={`${isBn ? 'font-noto-bengali font-medium' : ''} ${isMobileOrTablet ? 'text-[14px]' : ''}`}>{optName}</span>
                                   </div>
                                   <span className={`text-slate-200 font-bold flex items-center ${isBn ? 'font-noto-bengali' : ''}`}>
                                     {isPreviewIncluded && Number(opt.price || 0) === 0 ? (
@@ -2344,7 +2502,7 @@ export default function AddFoodWizard({
 
                   {/* RIGHT COLUMN: Item Summary Cards (High-Contrast Professional Typography) */}
                   <div className="lg:col-span-6 space-y-4">
-                    <span className={`text-sm font-bold tracking-tight block ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                    <span className={`${isMobileOrTablet ? 'text-[16px]' : 'text-sm'} font-bold tracking-tight block ${isDark ? 'text-white' : 'text-slate-900'}`}>
                       Item summary
                     </span>
 
@@ -2357,7 +2515,7 @@ export default function AddFoodWizard({
                       }`}>
                         <div className="flex items-center gap-2">
                           <FileText className="w-4 h-4 text-orange-600" />
-                          <h4 className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                          <h4 className={`${isMobileOrTablet ? 'text-[14px]' : 'text-xs'} font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                             Food details
                           </h4>
                         </div>
@@ -2409,7 +2567,7 @@ export default function AddFoodWizard({
                       }`}>
                         <div className="flex items-center gap-2">
                           <Tag className="w-4 h-4 text-orange-600" />
-                          <h4 className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                          <h4 className={`${isMobileOrTablet ? 'text-[14px]' : 'text-xs'} font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                             Sizes & pricing
                           </h4>
                         </div>
@@ -2490,7 +2648,7 @@ export default function AddFoodWizard({
                       }`}>
                         <div className="flex items-center gap-2">
                           <SlidersHorizontal className="w-4 h-4 text-orange-600" />
-                          <h4 className={`text-xs font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                          <h4 className={`${isMobileOrTablet ? 'text-[14px]' : 'text-xs'} font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
                             Extra choices
                           </h4>
                         </div>
@@ -2516,17 +2674,17 @@ export default function AddFoodWizard({
                               const pOpts = (pCfg.extraOptions || []).filter(o => o.name.trim() !== '');
                               return (
                                 <div key={pIdx} className="p-2.5 rounded-lg border border-slate-200 dark:border-slate-800 space-y-1.5">
-                                  <div className="flex items-center justify-between">
-                                    <span className="font-bold text-orange-600">{p.name || `Portion ${pIdx + 1}`}</span>
-                                    <span className={`text-[11px] ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                                  <div className="flex items-center justify-between gap-2">
+                                    <span className={`font-bold text-orange-600 ${isMobileOrTablet ? 'text-[13px]' : ''}`}>{p.name || `Portion ${pIdx + 1}`}</span>
+                                    <span className={`${isMobileOrTablet ? 'text-[12px]' : 'text-[11px]'} ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
                                       {pCfg.choiceGroupName || 'Extra Add-ons'} · {pCfg.selectionType === 'included' ? 'Options Include' : pCfg.selectionType === 'single' ? 'One' : `Max ${pCfg.maxSelections || 3}`}
                                     </span>
                                   </div>
                                   {pOpts.length === 0 ? (
-                                    <div className={`text-[11px] ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>No extras for this portion</div>
+                                    <div className={`${isMobileOrTablet ? 'text-[12px]' : 'text-[11px]'} ${isDark ? 'text-slate-500' : 'text-slate-400'}`}>No extras for this portion</div>
                                   ) : (
                                     pOpts.map((opt, oi) => (
-                                      <div key={oi} className="flex items-center justify-between text-xs">
+                                      <div key={oi} className={`flex items-center justify-between ${isMobileOrTablet ? 'text-[13px]' : 'text-xs'}`}>
                                         <span className={isDark ? 'text-slate-300' : 'text-slate-700'}>{opt.name}</span>
                                         <span className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>+{currency}{opt.price || 0}</span>
                                       </div>
@@ -2593,17 +2751,31 @@ export default function AddFoodWizard({
           })()}
         </div>
 
-        {/* Sticky App Footer Controls */}
-        <div className={`px-4 md:px-6 pt-3 pb-[calc(12px+env(safe-area-inset-bottom))] md:py-4 border-t flex items-center justify-between gap-2.5 shrink-0 ${
-          isDark ? 'bg-[#0a111c] border-[#2a394e]' : 'bg-white border-slate-200'
+        {/* Wizard Bottom Controls */}
+        {isMobileOrTablet ? (
+          <MobileWizardFooter
+            isDark={isDark}
+            editingFood={editingFood}
+            currentStep={currentStep}
+            setCurrentStep={setCurrentStep}
+            isOptimizingImage={isOptimizingImage}
+            canProceedStep1={canProceedStep1}
+            canProceedStep2={canProceedStep2}
+            resetForm={resetForm}
+            onClose={onClose}
+            handleFinalSave={handleFinalSave}
+          />
+        ) : (
+        <div className={`px-6 sm:px-8 py-4 border-t flex items-center justify-between shrink-0 ${
+          isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-white border-slate-100'
         }`}>
           {currentStep > 1 ? (
             <button
               type="button"
               onClick={() => setCurrentStep(prev => prev - 1)}
-              className={`min-h-[46px] px-4 md:px-5 rounded-[9px] border text-[13px] font-bold flex items-center justify-center gap-1.5 active:scale-98 transition-all cursor-pointer ${
+              className={`px-5 py-2.5 rounded-lg border text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer ${
                 isDark
-                  ? 'bg-gradient-to-br from-[#1b293b] to-[#162131] border-[#35465d] text-white hover:brightness-115'
+                  ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-750'
                   : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -2617,9 +2789,9 @@ export default function AddFoodWizard({
                 resetForm();
                 onClose();
               }}
-              className={`min-h-[46px] px-4 md:px-5 rounded-[9px] border text-[13px] font-bold flex items-center justify-center active:scale-98 transition-all cursor-pointer ${
+              className={`px-5 py-2.5 rounded-lg border text-xs font-semibold transition-colors cursor-pointer ${
                 isDark
-                  ? 'bg-gradient-to-br from-[#1b293b] to-[#162131] border-[#35465d] text-white hover:brightness-115'
+                  ? 'bg-slate-800 border-slate-700 text-slate-200 hover:bg-slate-750'
                   : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
               }`}
             >
@@ -2627,28 +2799,27 @@ export default function AddFoodWizard({
             </button>
           )}
 
-          <div className="flex items-center gap-2.5 flex-1 md:flex-none justify-end">
+          <div className="flex items-center gap-3">
             {editingFood && currentStep < 4 && (
               <button
                 type="button"
                 disabled={isOptimizingImage || !canProceedStep1}
                 onClick={handleFinalSave}
-                className={`min-h-[46px] px-4 md:px-5 rounded-[9px] font-bold text-[13px] flex items-center justify-center gap-1.5 active:scale-98 transition-all cursor-pointer shadow-sm ${
+                className={`px-5 py-2.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm ${
                   isOptimizingImage || !canProceedStep1
                     ? 'bg-emerald-600/50 text-white/70 cursor-not-allowed'
-                    : 'bg-gradient-to-r from-[#009b71] to-[#008863] hover:brightness-110 text-white'
+                    : 'bg-[#059669] hover:bg-[#047857] text-white'
                 }`}
               >
                 {isOptimizingImage ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <span className="hidden sm:inline">Uploading...</span>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Uploading...</span>
                   </>
                 ) : (
                   <>
                     <Check className="w-4 h-4 stroke-[3]" />
-                    <span className="hidden sm:inline">Update Food Item</span>
-                    <span className="sm:hidden">Update</span>
+                    <span>Update Food Item</span>
                   </>
                 )}
               </button>
@@ -2659,9 +2830,9 @@ export default function AddFoodWizard({
                 type="button"
                 disabled={isOptimizingImage || (currentStep === 1 ? !canProceedStep1 : !canProceedStep2)}
                 onClick={() => setCurrentStep(prev => prev + 1)}
-                className={`min-h-[46px] min-w-[42%] md:min-w-[160px] px-5 rounded-[9px] font-bold text-[13px] flex items-center justify-center gap-1.5 active:scale-98 transition-all cursor-pointer ${
+                className={`px-6 py-2.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer ${
                   !isOptimizingImage && (currentStep === 1 ? canProceedStep1 : canProceedStep2)
-                    ? 'bg-gradient-to-r from-[#ff6400] to-[#f34c00] hover:brightness-110 text-white shadow-sm'
+                    ? 'bg-orange-600 hover:bg-orange-500 text-white shadow-sm'
                     : isDark
                       ? 'bg-slate-800 text-slate-500 cursor-not-allowed border border-slate-700'
                       : 'bg-slate-200 text-slate-400 cursor-not-allowed'
@@ -2669,7 +2840,7 @@ export default function AddFoodWizard({
               >
                 {isOptimizingImage && currentStep === 1 ? (
                   <>
-                    <Loader2 className="w-4 h-4 animate-spin" />
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     <span>Processing...</span>
                   </>
                 ) : (
@@ -2684,15 +2855,28 @@ export default function AddFoodWizard({
                 type="button"
                 disabled={isOptimizingImage}
                 onClick={handleFinalSave}
-                className="min-h-[46px] min-w-[46%] md:min-w-[175px] px-5 rounded-[9px] bg-gradient-to-r from-[#009b71] to-[#008863] hover:brightness-110 text-white font-bold text-[13px] flex items-center justify-center gap-2 active:scale-98 cursor-pointer transition-all shadow-sm"
+                className="px-6 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs flex items-center gap-2 cursor-pointer transition-colors shadow-sm"
               >
-                <Check className="w-4 h-4 stroke-[2.8]" />
                 <span>{editingFood ? 'Save changes' : 'Publish Food Item'}</span>
+                <ChevronRight className="w-4 h-4" />
               </button>
             )}
           </div>
         </div>
+        )}
       </div>
+
+      <ConfirmDeleteModal
+        isOpen={Boolean(deleteConfirm)}
+        title={deleteConfirm?.title}
+        isDark={isDark}
+        onCancel={() => setDeleteConfirm(null)}
+        onConfirm={() => {
+          const fn = deleteConfirm?.onConfirm;
+          setDeleteConfirm(null);
+          if (typeof fn === 'function') fn();
+        }}
+      />
     </div>
   );
 }
