@@ -213,8 +213,19 @@ let sharedAudioCtx = null;
 let activeAudioElement = null;
 let activeSafetyTimer = null;
 
-const getAudioContext = () => {
+const canUseAudioContextNow = (allowCreate = false) => {
+  if (typeof window === 'undefined') return false;
+  if (sharedAudioCtx) return true;
+  if (!allowCreate) return false;
+  if (typeof navigator !== 'undefined' && navigator.userActivation) {
+    return navigator.userActivation.hasBeenActive || navigator.userActivation.isActive;
+  }
+  return true;
+};
+
+const getAudioContext = ({ allowCreate = false } = {}) => {
   if (typeof window === 'undefined') return null;
+  if (!canUseAudioContextNow(allowCreate)) return null;
   const Ctx = window.AudioContext || window.webkitAudioContext;
   if (!Ctx) return null;
   if (!sharedAudioCtx) {
@@ -228,14 +239,14 @@ const getAudioContext = () => {
 
 export const unlockBrowserAudio = async () => {
   try {
-    const ctx = getAudioContext();
+    const ctx = getAudioContext({ allowCreate: true });
     if (ctx && ctx.state === 'suspended') {
       await ctx.resume();
     }
     if (typeof window !== 'undefined' && window.speechSynthesis) {
       window.speechSynthesis.getVoices();
     }
-    return true;
+    return Boolean(ctx && ctx.state === 'running') || (typeof window !== 'undefined' && Boolean(window.speechSynthesis));
   } catch {
     return false;
   }
@@ -244,8 +255,8 @@ export const unlockBrowserAudio = async () => {
 export const playSoftOrderChime = (volume = 1.0) => {
   return new Promise((resolve) => {
     try {
-      const ctx = getAudioContext();
-      if (!ctx) {
+      const ctx = getAudioContext({ allowCreate: false });
+      if (!ctx || ctx.state !== 'running') {
         resolve();
         return;
       }

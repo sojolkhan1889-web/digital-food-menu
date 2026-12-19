@@ -1811,3 +1811,14 @@ This file records all architectural specifications, resolved issues, feature imp
 - **Global Styled Delete Confirmation Modal (`ConfirmDeleteModal.jsx`, `AddFoodWizard.jsx`, `RestaurantPanel.jsx`, `TableQRManagement.jsx`):**
   - Created reusable `src/admin/components/ConfirmDeleteModal.jsx` matching the dark-card coral-red `Confirm` / `Cancel` popup style and wired it across `AddFoodWizard` (photo, size, extra item), `RestaurantPanel` (food item, category, sub-category, featured slider, support chat clear), and `TableQRManagement` (table QR delete).
 - **Verification:** `npm run build` passed cleanly (`Exit code 0`, 6.47s).
+
+### Fix: `AudioContext` Autoplay Warning, Portion-Wise Extra Items Persistence & `Extra price` Currency Symbol Size (Dec 19, 2026)
+- **AudioContext Autoplay Warning (`voiceOrderAlertService.js`, `RestaurantPanel.jsx`):**
+  - Added `canUseAudioContextNow(allowCreate)` guard using `navigator.userActivation` so `AudioContext` is never created or resumed before a genuine user gesture.
+  - Updated `RestaurantPanel.jsx` unlock listener to run once (`pointerdown`/`click`/`touchstart`/`keydown` with `{ once: true }` manual removal after first gesture).
+- **Portion-Wise Extra Items Persistence (`AddFoodWizard.jsx`):**
+  - Fixed `handleFinalSave()` so `customizableData.portionWiseAddons` is saved as `true` whenever `hasExtraChoices && hasDifferentSizes` and ANY portion has valid extra items (even if the user leaves the dropdown on `All portions (Shared list)` before saving).
+  - Updated `resetForm()` to detect existing per-portion `addonsConfig.addons` (`firstPortionAddonIdx >= 0 || Boolean(editingFood.customizable?.portionWiseAddons)`) so previously saved items reappear immediately on reload.
+  - Changed the `useEffect` reset dependency from `[isOpen, editingFood]` to `[isOpen, editingFood?.id]` so parent object refreshes do not wipe in-progress edits.
+- **`Extra price` Currency Symbol Size (`AddFoodWizardMobile.jsx`):**
+  - Wrapped `{currency}` in `<span className="font-noto-bengali text-[15px] leading-none font-bold inline-block align-middle">{currency}</span>` so `৳` clearly matches the `Extra price` label height.

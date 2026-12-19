@@ -1349,16 +1349,27 @@ export default function RestaurantPanel({
 
   // Unlock browser AudioContext & prime speech voices on first user gesture
   useEffect(() => {
+    let unlocked = false;
     const handleGesture = () => {
+      if (unlocked) return;
+      unlocked = true;
       unlockBrowserAudio().then(() => {
         setAudioUnlocked(true);
       });
+      window.removeEventListener('pointerdown', handleGesture, true);
+      window.removeEventListener('click', handleGesture, true);
+      window.removeEventListener('touchstart', handleGesture, true);
+      window.removeEventListener('keydown', handleGesture, true);
     };
-    window.addEventListener('pointerdown', handleGesture, { passive: true });
-    window.addEventListener('keydown', handleGesture, { passive: true });
+    window.addEventListener('pointerdown', handleGesture, { passive: true, capture: true });
+    window.addEventListener('click', handleGesture, { passive: true, capture: true });
+    window.addEventListener('touchstart', handleGesture, { passive: true, capture: true });
+    window.addEventListener('keydown', handleGesture, { passive: true, capture: true });
     return () => {
-      window.removeEventListener('pointerdown', handleGesture);
-      window.removeEventListener('keydown', handleGesture);
+      window.removeEventListener('pointerdown', handleGesture, true);
+      window.removeEventListener('click', handleGesture, true);
+      window.removeEventListener('touchstart', handleGesture, true);
+      window.removeEventListener('keydown', handleGesture, true);
     };
   }, []);
 

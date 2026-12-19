@@ -1317,7 +1317,7 @@ export default function AddFoodWizardMobile({
 
                             <div>
                               <label className={`block text-xs font-semibold mb-1 ${isDark ? 'text-slate-200' : 'text-slate-700'}`}>
-                                Extra price ({currency}) <span className="text-[#ff7062]">*</span>
+                                Extra price (<span className="font-noto-bengali text-[15px] leading-none font-bold inline-block align-middle">{currency}</span>) <span className="text-[#ff7062]">*</span>
                               </label>
                               <input
                                 type="number"

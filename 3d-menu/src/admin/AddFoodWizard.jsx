@@ -267,9 +267,7 @@ export default function AddFoodWizard({
       const firstPortionAddonIdx = hasPortions
         ? editingFood.customizable.portions.findIndex(p => Array.isArray(p?.addonsConfig?.addons) && p.addonsConfig.addons.length > 0)
         : -1;
-      const hasPortionWiseAddons = editingFood.customizable?.portionWiseAddons !== undefined
-        ? Boolean(editingFood.customizable.portionWiseAddons)
-        : firstPortionAddonIdx >= 0;
+      const hasPortionWiseAddons = firstPortionAddonIdx >= 0 || Boolean(editingFood.customizable?.portionWiseAddons);
 
       setHasExtraChoices(Boolean(hasGlobalAddons || hasPortionWiseAddons));
       if (hasPortionWiseAddons && Boolean(editingFood.customizable?.portions?.length > 1)) {
@@ -391,7 +389,7 @@ export default function AddFoodWizard({
     if (isOpen) {
       resetForm();
     }
-  }, [isOpen, editingFood]);
+  }, [isOpen, editingFood?.id]);
 
   // Handle Photo Upload with Image Engine
   const processSelectedImageFile = async (file) => {
@@ -770,11 +768,12 @@ export default function AddFoodWizard({
       customizableData.discountValue = finalDiscountVal;
       customizableData.defaultSizeIndex = defaultSizeIndex;
 
+      const hasAnyPortionAddons = hasDifferentSizes && portions.some(p =>
+        (p.addonsConfig?.extraOptions || []).some(opt => opt.name.trim() !== '')
+      );
       const isPortionWiseSave = Boolean(
         hasExtraChoices &&
-        hasDifferentSizes &&
-        selectedExtrasPortion !== 'none' &&
-        portions.some(p => (p.addonsConfig?.extraOptions || []).some(opt => opt.name.trim() !== ''))
+        hasAnyPortionAddons
       );
 
       if (hasDifferentSizes) {
