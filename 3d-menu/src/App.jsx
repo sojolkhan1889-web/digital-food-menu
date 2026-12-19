@@ -1656,7 +1656,8 @@ export default function App() {
     }
     setFeaturedSliders(updated);
     saveStoredFeaturedSliders(updated, currentRestoId);
-    await syncSliderToSupabase(mergedSlide, currentRestoId);
+    const syncResult = await syncSliderToSupabase(mergedSlide, currentRestoId);
+    return syncResult;
   };
 
   const handleToggleAutoNotification = () => {

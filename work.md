@@ -1830,3 +1830,13 @@ This file records all architectural specifications, resolved issues, feature imp
   - `App.jsx` & `RestaurantPanel.jsx`: Made `handleAddFoodFromPanel` and `<AddFoodWizard onSave>` `async`, awaiting DB confirmation and keeping the modal open on error.
   - `AddFoodWizard.jsx` & `AddFoodWizardMobile.jsx`: Added `isSaving` / `saveError` states, disabled save buttons with spinner (`Saving...`) until Supabase confirms save, showed inline error banner on failure, and hardened `resetForm()` to hydrate both `addonsConfig.addons` and `addonsConfig.extraOptions` plus saved `defaultSizeIndex`.
 - **Verification:** `npm run build` passed cleanly (`Exit code 0`).
+
+### Update: `FeaturedSliderWizard` Rebuilt with `PhoneMenu-Featured-Slider` Template Across PC, Tablet & Mobile (Dec 19, 2026)
+- **Scoped Stylesheet (`featuredSliderEditor.css`):**
+  - Ported the complete approved template `<style>` cascade under `.pm-fse-host` / `.pm-fse-editor` / `.pm-fse-dialog` / `.pm-fse-toast` (zero global CSS leakage), including exact responsive breakpoints (`<= 759px` tabbed full-height mobile app view, `760–980px` 2-column tablet view `1.12fr 1fr`, `>= 981px` `min(96%, 1128px)` × `min(96dvh, 930px)` desktop/landscape view), safe-area insets, `visualViewport` height tracking, and full Dark/Light theme support.
+- **Rebuilt Editor (`FeaturedSliderWizard.jsx`):**
+  - Removed all demo data (`Double Smash Burger Combo` defaults, fake `4.9 (142)` rating, fake included items) and `localStorage` fallback.
+  - Wired strictly to live restaurant `foods` via modal Food Picker dialog, bilingual EN/বাংলা fields (English fallback in preview only), stable-keyed `includedRows` (up to 4) with pointer/touch drag & keyboard arrow reordering on `.grip` (`touch-action: none`), optional 16:9 background image upload via `compressImage` + `uploadMediaFile`, independent `EN`/`বাংলা` and `Menu slider`/`Food details` Live Preview (no order/analytics triggers), field-focusing validation, `Save draft` (`isActive: false`) vs `Update slider`/`Publish slider` (`isActive: true`), double-tap save lock, and dirty-state discard confirmation (`Cancel`, `×`, `Escape`).
+- **Awaited Slider Save Pipeline (`menuStore.js`, `App.jsx`, `RestaurantPanel.jsx`):**
+  - `syncSliderToSupabase()` invalidates remote cache before & after `upsert` and returns `{ ok, error }`.
+  - `handleAddFeaturedSlider` and `<FeaturedSliderWizard onSave>` await DB confirmation, keep the modal open on error, and show draft/update/create success notices accurately.

@@ -5109,14 +5109,20 @@ export default function RestaurantPanel({
             ...slide,
             autoNotification: false
           };
-          await onAddFeaturedSlider(finalSlide);
+          const res = await onAddFeaturedSlider(finalSlide);
+          if (res && res.ok === false) {
+            return res;
+          }
           setEditingSlider(null);
-          if (isEditMode) {
+          if (finalSlide.isActive === false) {
+            setSliderSuccessNotice(`📝 Draft "${finalSlide.title}" saved.`);
+          } else if (isEditMode) {
             setSliderSuccessNotice(`✅ Slider "${finalSlide.title}" updated successfully.`);
           } else {
             setSliderSuccessNotice(`🎉 Slider "${finalSlide.title}" created successfully!`);
           }
           setTimeout(() => setSliderSuccessNotice(''), 6000);
+          return res;
         }}
         foods={foods}
         editingSlider={editingSlider}

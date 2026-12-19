@@ -2235,9 +2235,11 @@ export const syncSliderToSupabase = async (slider, restaurantId = 'resto_001') =
       autoNotification: Boolean(slider.autoNotification)
     });
 
-    const { data, error } = await supabase.from('featured_sliders').upsert([{
+    const targetRestoId = slider.restaurant_id || slider.restaurantId || restaurantId || 'resto_001';
+    invalidateRemoteDataCache(targetRestoId);
+    const { error } = await supabase.from('featured_sliders').upsert([{
       id: String(slider.id),
-      restaurant_id: slider.restaurant_id || slider.restaurantId || restaurantId || 'resto_001',
+      restaurant_id: targetRestoId,
       badge: slider.badge,
       title: slider.title,
       subtitle: slider.subtitle || null,
@@ -2251,12 +2253,13 @@ export const syncSliderToSupabase = async (slider, restaurantId = 'resto_001') =
     }]);
     if (error) {
       console.error('Supabase slider sync error:', error);
-    } else {
-      console.log('Supabase slider sync success:', slider.id);
-      invalidateRemoteDataCache(slider.restaurant_id || slider.restaurantId || restaurantId);
+      return { ok: false, error: error.message || 'Database save failed' };
     }
+    invalidateRemoteDataCache(targetRestoId);
+    return { ok: true, error: null };
   } catch (err) {
     console.warn('Supabase slider sync caught:', err);
+    return { ok: false, error: err?.message || 'Network error while saving slider' };
   }
 };
 

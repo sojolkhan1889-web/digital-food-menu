@@ -1,25 +1,67 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import {
-  X,
-  Sparkles,
-  Flame,
-  ArrowRight,
-  ChevronDown,
-  Upload,
-  RotateCcw,
-  Plus,
-  GripVertical,
-  Utensils,
-  Image as ImageIcon,
-  Tag,
-  ListChecks,
-  Eye,
-  Star,
-  Languages
-} from 'lucide-react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { compressImage } from '../lib/imageCompressor';
 import { uploadMediaFile } from '../lib/mediaStorageService';
 import { getRestaurantPrimaryLanguage, toBengaliDigits } from '../utils/translations';
+import './featuredSliderEditor.css';
+
+const MAX_INCLUDED_ITEMS = 4;
+
+const ICON_PATHS = {
+  close: 'M6 6L18 18M6 18L18 6',
+  tag: 'M3 3H12L22 13L13 22L3 12ZM8 8h.1',
+  down: 'M6 9L12 15L18 9',
+  plus: 'M5 12h14M12 5v14',
+  list: 'M3 6l2 2 4-4M3 16l2 2 4-4M12 6h9M12 16h9',
+  eye: 'M1 12Q12 -5 23 12Q12 29 1 12ZM15.5 12a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0',
+  pic: 'M4 3h16q1 0 1 1v16q0 1-1 1H4q-1 0-1-1V4q0-1 1-1ZM3 17l5-5 4 4 5-6 4 5M8 8h.5',
+  link: 'M10 13a5 5 0 0 0 7 .5l4-4a5 5 0 0 0-7-7l-2 2M14 11a5 5 0 0 0-7-.5l-4 4a5 5 0 0 0 7 7l2-2',
+  arrow: 'M3 12h18M14 5l7 7-7 7',
+  upload: 'M12 16V3m-6 6 6-6 6 6M3 15v6h18v-6',
+  info: 'M12 11v5M12 7v.1M22 12a10 10 0 1 1-20 0a10 10 0 1 1 20 0',
+  edit: 'M4 20l5-1L21 7l-4-4L5 15zM14 6l4 4',
+  grip: 'M9 5h.1M15 5h.1M9 12h.1M15 12h.1M9 19h.1M15 19h.1'
+};
+
+function TemplateIcon({ name }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={name === 'grip' ? 4 : 1.9}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d={ICON_PATHS[name] || ''} />
+    </svg>
+  );
+}
+
+let rowCounter = 1;
+const makeRow = (en = '', bn = '') => ({
+  id: `fse_row_${Date.now()}_${rowCounter++}`,
+  en: String(en || ''),
+  bn: String(bn || '')
+});
+
+const getCurrencyCode = (symbol) => {
+  if (symbol === '৳') return 'BDT';
+  if (symbol === '$') return 'USD';
+  if (symbol === '€') return 'EUR';
+  if (symbol === '£') return 'GBP';
+  if (symbol === '₹') return 'INR';
+  if (symbol === 'RM') return 'MYR';
+  if (symbol === '﷼' || symbol === 'SAR') return 'SAR';
+  return String(symbol || 'BDT');
+};
+
+const isValidPositivePrice = (val) => {
+  const s = String(val ?? '').trim();
+  if (!/^\d+(\.\d{1,2})?$/.test(s)) return false;
+  const num = Number(s);
+  return num > 0 && Number.isSafeInteger(Math.round(num * 100));
+};
 
 export default function FeaturedSliderWizard({
   isOpen,
@@ -27,216 +69,470 @@ export default function FeaturedSliderWizard({
   onSave,
   foods = [],
   editingSlider = null,
-  currency = '$',
+  currency = '৳',
   restaurant = null,
   theme = 'light'
 }) {
   const isDark = theme === 'dark';
 
-  // Dynamic primary native language for the registered restaurant country (e.g. বাংলা)
-  const nativeLang = useMemo(() => {
-    return getRestaurantPrimaryLanguage(restaurant || { currency });
-  }, [restaurant, currency]);
+  const nativeLang = useMemo(
+    () => getRestaurantPrimaryLanguage(restaurant || { currency }),
+    [restaurant, currency]
+  );
 
-  // Form State - English & Native Language (বাংলা)
+  // Viewport tracking: single controlled Offer price input moves between #costSlot (mobile) and .badges (tablet/desktop)
+  const [isWide, setIsWide] = useState(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 760px)').matches : true
+  );
+
+  // Active section tab (used on mobile <= 759px)
+  const [activeTab, setActiveTab] = useState('offer'); // 'offer' | 'includes' | 'preview'
+
+  // Live form state
   const [selectedFoodId, setSelectedFoodId] = useState('');
-  const [badgeText, setBadgeText] = useState('Weekend Special');
-  const [badgeTextNative, setBadgeTextNative] = useState('উইকেন্ড স্পেশাল');
+  const [badgeText, setBadgeText] = useState('');
+  const [badgeTextNative, setBadgeTextNative] = useState('');
   const [title, setTitle] = useState('');
   const [titleNative, setTitleNative] = useState('');
   const [customPrice, setCustomPrice] = useState('');
-  const [includedType, setIncludedType] = useState('list'); // 'list' or 'description'
+  const [includedType, setIncludedType] = useState('list'); // 'list' | 'description'
   const [includedHeading, setIncludedHeading] = useState('Combo includes');
-  const [includedHeadingNative, setIncludedHeadingNative] = useState('কম্বোতে যা থাকছে');
-  const [includedItems, setIncludedItems] = useState([
-    'Double smash burger',
-    'Crispy fries',
-    'Coke · 350 ml',
-    'Dip sauce · 30 ml'
-  ]);
-  const [includedItemsNative, setIncludedItemsNative] = useState([
-    'ডাবল স্ম্যাশ বার্গার',
-    'ক্রিস্পি ফ্রাইস',
-    'কোক • ৩৫০ মিলি',
-    'ডিপ সস • ৩০ মিলি'
-  ]);
+  const [includedHeadingNative, setIncludedHeadingNative] = useState('');
+  const [includedRows, setIncludedRows] = useState([]);
   const [subtitle, setSubtitle] = useState('');
   const [subtitleNative, setSubtitleNative] = useState('');
   const [foodImage, setFoodImage] = useState('');
   const [bgImage, setBgImage] = useState('');
-  const [isUploadingBg, setIsUploadingBg] = useState(false);
   const [isPng, setIsPng] = useState(true);
-  const [autoNotification, setAutoNotification] = useState(false);
 
-  // Preview tab & language: 'slider' | 'details' and 'en' | 'bn'
-  const [previewTab, setPreviewTab] = useState('slider');
-  const [previewLang, setPreviewLang] = useState('bn');
+  // Preview state
+  const [previewLang, setPreviewLang] = useState('en'); // 'en' | 'bn'
+  const [previewView, setPreviewView] = useState('menu'); // 'menu' | 'details'
 
-  const MAX_INCLUDED_ITEMS = 4;
+  // UI state
+  const [isUploadingBg, setIsUploadingBg] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
+  const [subDialog, setSubDialog] = useState(null); // null | 'foodPicker' | 'bgActions' | 'discardConfirm'
+  const [toastMsg, setToastMsg] = useState('');
+  const [missingFoodWarning, setMissingFoodWarning] = useState(false);
+  const [draggingIdx, setDraggingIdx] = useState(-1);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
 
-  const resetForm = () => {
+  // Refs (strictly top-level)
+  const hostRef = useRef(null);
+  const mainScrollRef = useRef(null);
+  const fileInputRef = useRef(null);
+  const toastTimerRef = useRef(null);
+  const savingRef = useRef(false);
+  const baselineRef = useRef('');
+  const dragStateRef = useRef(null);
+  const prevFocusRef = useRef(null);
+  const priceInputRef = useRef(null);
+  const titleInputRef = useRef(null);
+  const descInputRef = useRef(null);
+  const addItemBtnRef = useRef(null);
+  const itemRowRefs = useRef([]);
+  const gripRefs = useRef([]);
+
+  const notify = useCallback((msg) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToastMsg(msg);
+    toastTimerRef.current = setTimeout(() => {
+      setToastMsg('');
+    }, 3000);
+  }, []);
+
+  const currentSnapshot = useMemo(() => {
+    return JSON.stringify({
+      selectedFoodId,
+      badgeText,
+      badgeTextNative,
+      title,
+      titleNative,
+      customPrice,
+      includedType,
+      includedHeading,
+      includedHeadingNative,
+      includedRows: includedRows.map((r) => [r.en, r.bn]),
+      subtitle,
+      subtitleNative,
+      bgImage
+    });
+  }, [
+    selectedFoodId,
+    badgeText,
+    badgeTextNative,
+    title,
+    titleNative,
+    customPrice,
+    includedType,
+    includedHeading,
+    includedHeadingNative,
+    includedRows,
+    subtitle,
+    subtitleNative,
+    bgImage
+  ]);
+
+  // Listen to min-width: 760px breakpoint
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const mq = window.matchMedia('(min-width: 760px)');
+    const handler = (e) => setIsWide(e.matches);
+    setIsWide(mq.matches);
+    if (mq.addEventListener) {
+      mq.addEventListener('change', handler);
+      return () => mq.removeEventListener('change', handler);
+    }
+    mq.addListener(handler);
+    return () => mq.removeListener(handler);
+  }, []);
+
+  // Body scroll lock + visualViewport height sync + restore previous focus on close
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') return undefined;
+    prevFocusRef.current = document.activeElement;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const syncHeight = () => {
+      if (hostRef.current && window.visualViewport && window.visualViewport.scale === 1) {
+        hostRef.current.style.setProperty('--visible', `${window.visualViewport.height}px`);
+      }
+    };
+    syncHeight();
+    window.visualViewport?.addEventListener('resize', syncHeight);
+
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.visualViewport?.removeEventListener('resize', syncHeight);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      if (prevFocusRef.current && typeof prevFocusRef.current.focus === 'function') {
+        try {
+          prevFocusRef.current.focus({ preventScroll: true });
+        } catch {
+          // ignore focus restore failure
+        }
+      }
+    };
+  }, [isOpen]);
+
+  // Hydrate form ONCE per open or slider identity change (never wipe dirty edits on re-renders)
+  useEffect(() => {
+    if (!isOpen) return;
+    setActiveTab('offer');
+    setPreviewView('menu');
+    setPreviewLang('en');
+    setSubDialog(null);
     setIsUploadingBg(false);
-    setPreviewTab('slider');
+    setIsSaving(false);
+    savingRef.current = false;
+    setToastMsg('');
+    setDraggingIdx(-1);
+    setDragOffsetY(0);
 
     if (editingSlider) {
-      const linkedFood = foods.find(f => String(f.id) === String(editingSlider.foodId));
-      setSelectedFoodId(String(editingSlider.foodId || ''));
-      setBadgeText(editingSlider.badge || 'Weekend Special');
-      setBadgeTextNative(editingSlider.badge_native || editingSlider.badge_bn || '');
-      setTitle(editingSlider.title || '');
-      setTitleNative(editingSlider.title_native || editingSlider.title_bn || '');
-      setCustomPrice(String(editingSlider.price !== undefined ? editingSlider.price : ''));
-      setIncludedType(editingSlider.includedType || 'list');
-      setIncludedHeading(editingSlider.includedHeading || 'Combo includes');
-      setIncludedHeadingNative(editingSlider.includedHeading_native || editingSlider.includedHeading_bn || '');
-      
-      let items = [];
-      let itemsNative = [];
+      const linkedFood = foods.find((f) => String(f.id) === String(editingSlider.foodId));
+      const hasLinked = Boolean(linkedFood);
+      setMissingFoodWarning(Boolean(editingSlider.foodId && !hasLinked));
+
+      const nextFoodId = String(editingSlider.foodId || '');
+      const nextBadge = editingSlider.badge || '';
+      const nextBadgeBn = editingSlider.badge_native || editingSlider.badge_bn || '';
+      const nextTitle = editingSlider.title || linkedFood?.title || '';
+      const nextTitleBn = editingSlider.title_native || editingSlider.title_bn || '';
+      const nextPrice = editingSlider.price !== undefined && editingSlider.price !== null
+        ? String(editingSlider.price)
+        : '';
+      const nextMode = editingSlider.includedType === 'description' || editingSlider.includedType === 'text'
+        ? 'description'
+        : 'list';
+      const nextHeading = editingSlider.includedHeading || 'Combo includes';
+      const nextHeadingBn = editingSlider.includedHeading_native || editingSlider.includedHeading_bn || '';
+
+      let parsedEn = [];
+      let parsedBn = [];
       if (Array.isArray(editingSlider.includedItems) && editingSlider.includedItems.length > 0) {
-        items = editingSlider.includedItems.map(it => typeof it === 'object' && it ? (it.en || it.text || '') : String(it)).filter(Boolean);
+        parsedEn = editingSlider.includedItems.map((it) =>
+          typeof it === 'object' && it ? String(it.en || it.text || '') : String(it || '')
+        );
         if (Array.isArray(editingSlider.includedItems_native) || Array.isArray(editingSlider.includedItems_bn)) {
-          itemsNative = (editingSlider.includedItems_native || editingSlider.includedItems_bn || []).map(String);
+          parsedBn = (editingSlider.includedItems_native || editingSlider.includedItems_bn || []).map((s) =>
+            String(s || '')
+          );
         } else {
-          itemsNative = editingSlider.includedItems.map(it => typeof it === 'object' && it ? (it.native || it.textNative || it.text_bn || '') : '');
+          parsedBn = editingSlider.includedItems.map((it) =>
+            typeof it === 'object' && it ? String(it.native || it.textNative || it.text_bn || '') : ''
+          );
         }
-      } else if (editingSlider.subtitle) {
-        items = editingSlider.subtitle
+      } else if (nextMode === 'list' && editingSlider.subtitle) {
+        parsedEn = String(editingSlider.subtitle)
           .split(/\n|\+/)
-          .map(s => s.trim().replace(/^[-•*]\s*/, ''))
+          .map((s) => s.trim().replace(/^[-•*]\s*/, ''))
           .filter(Boolean);
+        if (editingSlider.subtitle_native || editingSlider.subtitle_bn) {
+          parsedBn = String(editingSlider.subtitle_native || editingSlider.subtitle_bn)
+            .split(/\n|\+/)
+            .map((s) => s.trim().replace(/^[-•*]\s*/, ''));
+        }
       }
-      if (items.length === 0) {
-        items = [
-          'Double smash burger',
-          'Crispy fries',
-          'Coke · 350 ml',
-          'Dip sauce · 30 ml'
-        ];
-        itemsNative = [
-          'ডাবল স্ম্যাশ বার্গার',
-          'ক্রিস্পি ফ্রাইস',
-          'কোক • ৩৫০ মিলি',
-          'ডিপ সস • ৩০ মিলি'
-        ];
-      }
-      setIncludedItems(items.slice(0, MAX_INCLUDED_ITEMS));
-      setIncludedItemsNative(itemsNative.slice(0, MAX_INCLUDED_ITEMS));
-      setSubtitle(editingSlider.subtitle || '');
-      setSubtitleNative(editingSlider.subtitle_native || editingSlider.subtitle_bn || '');
+
+      const nextRows = parsedEn.slice(0, MAX_INCLUDED_ITEMS).map((en, idx) =>
+        makeRow(en, parsedBn[idx] || '')
+      );
+      const nextSubtitle = editingSlider.subtitle || '';
+      const nextSubtitleBn = editingSlider.subtitle_native || editingSlider.subtitle_bn || '';
+      const nextBg = editingSlider.bgImage || editingSlider.bg_image || '';
+
+      setSelectedFoodId(nextFoodId);
+      setBadgeText(nextBadge);
+      setBadgeTextNative(nextBadgeBn);
+      setTitle(nextTitle);
+      setTitleNative(nextTitleBn);
+      setCustomPrice(nextPrice);
+      setIncludedType(nextMode);
+      setIncludedHeading(nextHeading);
+      setIncludedHeadingNative(nextHeadingBn);
+      setIncludedRows(nextRows.length > 0 ? nextRows : [makeRow('', '')]);
+      setSubtitle(nextSubtitle);
+      setSubtitleNative(nextSubtitleBn);
       setFoodImage(linkedFood?.image || editingSlider.image || '');
-      setBgImage(editingSlider.bgImage || editingSlider.bg_image || '');
+      setBgImage(nextBg);
       setIsPng(editingSlider.isPng !== false);
-      setAutoNotification(Boolean(editingSlider.autoNotification));
+
+      baselineRef.current = JSON.stringify({
+        selectedFoodId: nextFoodId,
+        badgeText: nextBadge,
+        badgeTextNative: nextBadgeBn,
+        title: nextTitle,
+        titleNative: nextTitleBn,
+        customPrice: nextPrice,
+        includedType: nextMode,
+        includedHeading: nextHeading,
+        includedHeadingNative: nextHeadingBn,
+        includedRows: (nextRows.length > 0 ? nextRows : [makeRow('', '')]).map((r) => [r.en, r.bn]),
+        subtitle: nextSubtitle,
+        subtitleNative: nextSubtitleBn,
+        bgImage: nextBg
+      });
     } else {
-      // New slider: if burger or first food exists, auto-select for convenience
-      const defaultFood = foods.find(f => /burger|combo/i.test(f.title)) || foods[0];
-      if (defaultFood) {
-        setSelectedFoodId(String(defaultFood.id));
-        setBadgeText('Weekend Special');
-        setBadgeTextNative('উইকেন্ড স্পেশাল');
-        setTitle(defaultFood.title || 'Double Smash Burger Combo');
-        setTitleNative(defaultFood.title_bn || defaultFood.name_bn || defaultFood.name_native || 'ডাবল স্ম্যাশ বার্গার কম্বো');
-        setCustomPrice(String(defaultFood.price || 380));
-        setFoodImage(defaultFood.image || '');
-        setIsPng(defaultFood.isPng !== false);
-      } else {
-        setSelectedFoodId('');
-        setBadgeText('Weekend Special');
-        setBadgeTextNative('উইকেন্ড স্পেশাল');
-        setTitle('Double Smash Burger Combo');
-        setTitleNative('ডাবল স্ম্যাশ বার্গার কম্বো');
-        setCustomPrice('380');
-        setFoodImage('');
-        setIsPng(true);
-      }
+      // New slider: use real first restaurant food item if available (no fake demo content)
+      const defaultFood = foods[0] || null;
+      const nextFoodId = defaultFood ? String(defaultFood.id) : '';
+      const nextTitle = defaultFood?.title || '';
+      const nextTitleBn = defaultFood?.title_bn || defaultFood?.name_bn || defaultFood?.name_native || '';
+      const nextPrice = defaultFood?.price !== undefined && defaultFood?.price !== null
+        ? String(defaultFood.price)
+        : '';
+      const nextSubtitle = defaultFood?.description || '';
+      const nextSubtitleBn = defaultFood?.description_bn || defaultFood?.description_native || '';
+      const initialRow = [makeRow('', '')];
+
+      setMissingFoodWarning(false);
+      setSelectedFoodId(nextFoodId);
+      setBadgeText('');
+      setBadgeTextNative('');
+      setTitle(nextTitle);
+      setTitleNative(nextTitleBn);
+      setCustomPrice(nextPrice);
       setIncludedType('list');
       setIncludedHeading('Combo includes');
-      setIncludedHeadingNative('কম্বোতে যা থাকছে');
-      setIncludedItems([
-        'Double smash burger',
-        'Crispy fries',
-        'Coke · 350 ml',
-        'Dip sauce · 30 ml'
-      ]);
-      setIncludedItemsNative([
-        'ডাবল স্ম্যাশ বার্গার',
-        'ক্রিস্পি ফ্রাইস',
-        'কোক • ৩৫০ মিলি',
-        'ডিপ সস • ৩০ মিলি'
-      ]);
-      setSubtitle('Two smashed beef patties with caramelized onions, cheddar cheese and signature smash sauce.');
-      setSubtitleNative('দুটি স্ম্যাশড বিফ প্যাটি, ক্যারামেলাইজড পেঁয়াজ, চেডার চিজ এবং স্পেশাল স্ম্যাশ সস দিয়ে তৈরি।');
+      setIncludedHeadingNative('');
+      setIncludedRows(initialRow);
+      setSubtitle(nextSubtitle);
+      setSubtitleNative(nextSubtitleBn);
+      setFoodImage(defaultFood?.image || '');
       setBgImage('');
-      setAutoNotification(false);
-    }
-  };
+      setIsPng(defaultFood?.isPng !== false);
 
-  useEffect(() => {
-    if (isOpen) {
-      resetForm();
+      baselineRef.current = JSON.stringify({
+        selectedFoodId: nextFoodId,
+        badgeText: '',
+        badgeTextNative: '',
+        title: nextTitle,
+        titleNative: nextTitleBn,
+        customPrice: nextPrice,
+        includedType: 'list',
+        includedHeading: 'Combo includes',
+        includedHeadingNative: '',
+        includedRows: initialRow.map((r) => [r.en, r.bn]),
+        subtitle: nextSubtitle,
+        subtitleNative: nextSubtitleBn,
+        bgImage: ''
+      });
     }
-  }, [isOpen, editingSlider]);
+    // Intentionally depend on [isOpen, editingSlider?.id] only so background refreshes never overwrite dirty state
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen, editingSlider?.id]);
 
-  const handleFoodSelect = (foodId) => {
-    setSelectedFoodId(String(foodId));
-    if (!foodId) {
-      setTitle('');
-      setTitleNative('');
-      setCustomPrice('');
-      setFoodImage('');
+  const requestClose = useCallback(() => {
+    if (savingRef.current) return;
+    if (baselineRef.current && currentSnapshot !== baselineRef.current) {
+      setSubDialog('discardConfirm');
       return;
     }
-    const found = foods.find(f => String(f.id) === String(foodId));
-    if (found) {
-      setTitle(found.title || '');
-      setTitleNative(found.title_bn || found.name_bn || found.name_native || '');
-      const regularPrice = Number(found.oldPrice || found.price || 0);
-      setCustomPrice(String(found.price !== undefined && found.price !== null ? found.price : regularPrice));
-      setFoodImage(found.image || '');
-      setIsPng(found.isPng !== false);
-      if (found.description && includedType === 'description') {
-        setSubtitle(found.description);
-        if (found.description_bn || found.description_native) {
-          setSubtitleNative(found.description_bn || found.description_native);
+    onClose();
+  }, [currentSnapshot, onClose]);
+
+  // Escape key closes sub-dialog first, otherwise triggers discard guard
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        if (subDialog) {
+          setSubDialog(null);
+        } else {
+          requestClose();
         }
       }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isOpen, subDialog, requestClose]);
+
+  const selectedFood = useMemo(
+    () => foods.find((f) => String(f.id) === String(selectedFoodId)) || null,
+    [foods, selectedFoodId]
+  );
+
+  const handlePickFood = (food) => {
+    if (!food) return;
+    const newId = String(food.id);
+    setSubDialog(null);
+    setMissingFoodWarning(false);
+    if (newId === selectedFoodId) return;
+    setSelectedFoodId(newId);
+    setTitle(food.title || '');
+    setTitleNative(food.title_bn || food.name_bn || food.name_native || '');
+    setCustomPrice(food.price !== undefined && food.price !== null ? String(food.price) : '');
+    setFoodImage(food.image || '');
+    setIsPng(food.isPng !== false);
+    if (food.description) {
+      setSubtitle(food.description);
+      setSubtitleNative(food.description_bn || food.description_native || '');
     }
   };
 
-  const handleAddItem = () => {
-    if (includedItems.length >= MAX_INCLUDED_ITEMS) return;
-    setIncludedItems(prev => [...prev, '']);
-    setIncludedItemsNative(prev => [...prev, '']);
+  const switchTab = (tabName) => {
+    setActiveTab(tabName);
+    if (mainScrollRef.current) {
+      mainScrollRef.current.scrollTop = 0;
+    }
   };
 
-  const handleUpdateItem = (index, value) => {
-    setIncludedItems(prev => prev.map((item, i) => (i === index ? value : item)));
+  // Included rows management
+  const addRow = () => {
+    if (includedRows.length >= MAX_INCLUDED_ITEMS) return;
+    const nextIdx = includedRows.length;
+    setIncludedRows((prev) => [...prev, makeRow('', '')]);
+    setTimeout(() => {
+      const el = itemRowRefs.current[nextIdx]?.querySelector('input');
+      if (el) el.focus();
+    }, 30);
   };
 
-  const handleUpdateItemNative = (index, value) => {
-    setIncludedItemsNative(prev => {
+  const updateRowField = (idx, field, val) => {
+    setIncludedRows((prev) => prev.map((row, i) => (i === idx ? { ...row, [field]: val } : row)));
+  };
+
+  const removeRow = (idx) => {
+    setIncludedRows((prev) => prev.filter((_, i) => i !== idx));
+  };
+
+  const moveRow = (fromIdx, toIdx) => {
+    if (fromIdx === toIdx || toIdx < 0 || toIdx >= includedRows.length) return;
+    setIncludedRows((prev) => {
       const next = [...prev];
-      while (next.length <= index) next.push('');
-      next[index] = value;
+      const [moved] = next.splice(fromIdx, 1);
+      next.splice(toIdx, 0, moved);
       return next;
     });
+    setTimeout(() => {
+      const grip = gripRefs.current[toIdx];
+      if (grip) grip.focus({ preventScroll: true });
+    }, 20);
   };
 
-  const handleRemoveItem = (index) => {
-    setIncludedItems(prev => prev.filter((_, i) => i !== index));
-    setIncludedItemsNative(prev => prev.filter((_, i) => i !== index));
+  const handleGripKeyDown = (e, idx) => {
+    if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      moveRow(idx, idx - 1);
+    } else if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      moveRow(idx, idx + 1);
+    }
   };
 
-  const handleBgUpload = async (e) => {
+  const handleGripPointerDown = (e, idx) => {
+    if (!e.isPrimary) return;
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if capture unsupported
+    }
+    dragStateRef.current = {
+      pointerId: e.pointerId,
+      fromIdx: idx,
+      startY: e.clientY,
+      startScrollTop: mainScrollRef.current?.scrollTop || 0
+    };
+    setDraggingIdx(idx);
+    setDragOffsetY(0);
+  };
+
+  const handleGripPointerMove = (e, idx) => {
+    const st = dragStateRef.current;
+    if (!st || st.pointerId !== e.pointerId || st.fromIdx !== idx) return;
+    const scroller = mainScrollRef.current;
+    if (scroller) {
+      const box = scroller.getBoundingClientRect();
+      if (e.clientY < box.top + 45) scroller.scrollTop -= 9;
+      if (e.clientY > box.bottom - 45) scroller.scrollTop += 9;
+    }
+    const delta = e.clientY - st.startY + ((scroller?.scrollTop || 0) - st.startScrollTop);
+    setDragOffsetY(delta);
+  };
+
+  const clearDrag = () => {
+    dragStateRef.current = null;
+    setDraggingIdx(-1);
+    setDragOffsetY(0);
+  };
+
+  const handleGripPointerUp = (e, idx) => {
+    const st = dragStateRef.current;
+    if (!st || st.pointerId !== e.pointerId || st.fromIdx !== idx) return;
+    const scroller = mainScrollRef.current;
+    const offset = e.clientY - st.startY + ((scroller?.scrollTop || 0) - st.startScrollTop);
+    const rowEl = itemRowRefs.current[idx];
+    const stepH = (rowEl?.offsetHeight || 44) + 9;
+    const deltaRows = Math.round(offset / stepH);
+    const targetIdx = Math.max(0, Math.min(includedRows.length - 1, idx + deltaRows));
+    clearDrag();
+    if (targetIdx !== idx) moveRow(idx, targetIdx);
+  };
+
+  // Background image upload (existing compressImage + uploadMediaFile pipeline)
+  const handleBgButtonClick = () => {
+    if (!bgImage) {
+      fileInputRef.current?.click();
+    } else {
+      setSubDialog('bgActions');
+    }
+  };
+
+  const handleBgFileChange = async (e) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      alert('Please select a valid image file (JPG, PNG, WEBP).');
+    if (!['image/jpeg', 'image/webp', 'image/png'].includes(file.type)) {
+      notify('Choose a JPG, PNG or WebP image.');
       return;
     }
+    const prevBg = bgImage;
     setIsUploadingBg(true);
     try {
-      // High-definition banner WebP compression
       const res = await compressImage(file, {
         maxWidth: 1280,
         maxHeight: 720,
@@ -245,859 +541,883 @@ export default function FeaturedSliderWizard({
         preferWebP: true
       });
       if (res && res.dataUrl) {
-        // Upload to zero-egress static server storage
         const uploadRes = await uploadMediaFile(res.dataUrl, {
           filename: `banner_bg_${Date.now()}`
         });
         setBgImage(uploadRes?.url || res.dataUrl);
+        notify('Background fitted to 16:9.');
+      } else {
+        throw new Error('Empty image result');
       }
     } catch (err) {
-      console.error('Error compressing banner background:', err);
-      const reader = new FileReader();
-      reader.onload = async (ev) => {
-        if (ev.target?.result) {
-          const uploadRes = await uploadMediaFile(ev.target.result, { filename: 'banner_bg_fallback' });
-          setBgImage(uploadRes?.url || ev.target.result);
-        }
-      };
-      reader.readAsDataURL(file);
+      console.error('Error uploading slider background:', err);
+      setBgImage(prevBg);
+      notify('Could not upload background image. Previous image kept.');
     } finally {
       setIsUploadingBg(false);
     }
   };
 
-  const handleSave = (publishState = true) => {
-    const linkedFood = foods.find(f => String(f.id) === String(selectedFoodId));
-    const finalFoodImg = foodImage || linkedFood?.image || '';
-    const cleanItems = includedItems.map(s => s.trim()).filter(Boolean).slice(0, MAX_INCLUDED_ITEMS);
-    const cleanItemsNative = includedItemsNative.map(s => (s || '').trim()).slice(0, cleanItems.length);
-
-    const slideToSave = {
-      id: editingSlider ? editingSlider.id : `slide_${Date.now()}`,
-      badge: badgeText.trim() || 'Weekend Special',
-      badge_native: badgeTextNative.trim() || undefined,
-      badge_bn: badgeTextNative.trim() || undefined,
-      title: title.trim() || 'Double Smash Burger Combo',
-      title_native: titleNative.trim() || undefined,
-      title_bn: titleNative.trim() || undefined,
-      subtitle: includedType === 'description' ? subtitle.trim() : cleanItems.join(' + '),
-      subtitle_native: includedType === 'description'
-        ? (subtitleNative.trim() || undefined)
-        : (cleanItemsNative.filter(Boolean).length > 0 ? cleanItemsNative.join(' + ') : undefined),
-      subtitle_bn: includedType === 'description'
-        ? (subtitleNative.trim() || undefined)
-        : (cleanItemsNative.filter(Boolean).length > 0 ? cleanItemsNative.join(' + ') : undefined),
-      includedType: includedType,
-      includedHeading: includedHeading.trim() || 'Combo includes',
-      includedHeading_native: includedHeadingNative.trim() || undefined,
-      includedHeading_bn: includedHeadingNative.trim() || undefined,
-      includedItems: cleanItems.length > 0 ? cleanItems : ['Double smash burger', 'Crispy fries', 'Coke · 350 ml', 'Dip sauce · 30 ml'],
-      includedItems_native: cleanItemsNative.length > 0 ? cleanItemsNative : undefined,
-      includedItems_bn: cleanItemsNative.length > 0 ? cleanItemsNative : undefined,
-      foodId: selectedFoodId,
-      foodTitle: title.trim(),
-      price: Number(customPrice || 0),
-      image: finalFoodImg,
-      bgImage: bgImage ? bgImage.trim() : '',
-      isPng: isPng,
-      isActive: publishState,
-      autoNotification: false,
-      displayOrder: editingSlider ? (editingSlider.displayOrder || Date.now()) : Date.now()
-    };
-
-    onSave(slideToSave);
-    handleClose();
+  // Validation helper (switches tab & focuses first invalid control)
+  const failField = (tabName, ref, msg) => {
+    switchTab(tabName);
+    setTimeout(() => {
+      if (ref && typeof ref.focus === 'function') {
+        ref.focus();
+        ref.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      }
+    }, 40);
+    notify(msg);
+    return false;
   };
 
-  const handleClose = () => {
-    resetForm();
-    onClose();
+  const validateForPublish = () => {
+    if (!selectedFoodId) {
+      notify('Please choose a food item first.');
+      switchTab('offer');
+      return false;
+    }
+    if (!isValidPositivePrice(customPrice)) {
+      return failField('offer', priceInputRef.current, 'Enter a positive price with up to two decimal places.');
+    }
+    if (!title.trim()) {
+      return failField('offer', titleInputRef.current, 'Enter an English title.');
+    }
+    if (includedType === 'list') {
+      if (includedRows.length === 0) {
+        return failField('includes', addItemBtnRef.current, 'Add at least one item or choose Short description.');
+      }
+      const emptyIdx = includedRows.findIndex((r) => !r.en.trim());
+      if (emptyIdx >= 0) {
+        const inputEl = itemRowRefs.current[emptyIdx]?.querySelector('input');
+        return failField('includes', inputEl, 'Enter the item name in English or remove the row.');
+      }
+    } else if (!subtitle.trim()) {
+      return failField('includes', descInputRef.current, 'Enter a short description.');
+    }
+    return true;
+  };
+
+  const handleSubmit = async (isDraft) => {
+    if (savingRef.current || isUploadingBg) return;
+    if (!isDraft && !validateForPublish()) return;
+    if (isDraft && !selectedFoodId && !title.trim()) {
+      notify('Select a food item or enter a title before saving a draft.');
+      switchTab('offer');
+      return;
+    }
+
+    savingRef.current = true;
+    setIsSaving(true);
+    try {
+      const linkedFood = foods.find((f) => String(f.id) === String(selectedFoodId));
+      const finalFoodImg = linkedFood?.image || foodImage || '';
+      const validRows = includedRows
+        .filter((r) => r.en.trim() !== '')
+        .slice(0, MAX_INCLUDED_ITEMS);
+      const cleanEnItems = validRows.map((r) => r.en.trim());
+      const cleanBnItems = validRows.map((r) => r.bn.trim());
+      const hasAnyBnItems = cleanBnItems.some(Boolean);
+
+      const slideToSave = {
+        id: editingSlider ? editingSlider.id : `slide_${Date.now()}`,
+        badge: badgeText.trim(),
+        badge_native: badgeTextNative.trim() || undefined,
+        badge_bn: badgeTextNative.trim() || undefined,
+        title: title.trim() || linkedFood?.title || 'Untitled Offer',
+        title_native: titleNative.trim() || undefined,
+        title_bn: titleNative.trim() || undefined,
+        subtitle: includedType === 'description' ? subtitle.trim() : cleanEnItems.join(' + '),
+        subtitle_native:
+          includedType === 'description'
+            ? subtitleNative.trim() || undefined
+            : hasAnyBnItems
+              ? cleanBnItems.join(' + ')
+              : undefined,
+        subtitle_bn:
+          includedType === 'description'
+            ? subtitleNative.trim() || undefined
+            : hasAnyBnItems
+              ? cleanBnItems.join(' + ')
+              : undefined,
+        includedType,
+        includedHeading: includedHeading.trim() || 'Combo includes',
+        includedHeading_native: includedHeadingNative.trim() || undefined,
+        includedHeading_bn: includedHeadingNative.trim() || undefined,
+        includedItems: cleanEnItems,
+        includedItems_native: hasAnyBnItems ? cleanBnItems : undefined,
+        includedItems_bn: hasAnyBnItems ? cleanBnItems : undefined,
+        foodId: selectedFoodId,
+        foodTitle: linkedFood?.title || title.trim(),
+        price: Number(customPrice || 0),
+        image: finalFoodImg,
+        bgImage: bgImage ? bgImage.trim() : '',
+        isPng,
+        isActive: !isDraft,
+        autoNotification: false,
+        displayOrder: editingSlider ? editingSlider.displayOrder || Date.now() : Date.now()
+      };
+
+      const res = await onSave(slideToSave);
+      if (res && res.ok === false) {
+        notify(res.error || 'Could not save slider. Please try again.');
+        return;
+      }
+      baselineRef.current = currentSnapshot;
+      onClose();
+    } catch (err) {
+      console.error('Error saving featured slider:', err);
+      notify(err?.message || 'Could not save slider. Please try again.');
+    } finally {
+      savingRef.current = false;
+      setIsSaving(false);
+    }
   };
 
   if (!isOpen) return null;
 
-  const canSave = title.trim() !== '' && selectedFoodId !== '';
-  const effectiveItems = includedItems.filter(s => s.trim() !== '');
-  const displayItems = effectiveItems.length > 0 ? effectiveItems : ['Double smash burger', 'Crispy fries', 'Coke · 350 ml', 'Dip sauce · 30 ml'];
+  // Derived preview values (strictly from live form state & linked restaurant food)
+  const isBn = previewLang === 'bn';
+  const tr = (en, bn) => (isBn && bn && String(bn).trim() ? String(bn) : String(en || ''));
+  const currencyCode = getCurrencyCode(currency);
+  const priceOk = isValidPositivePrice(customPrice);
+  const formattedPrice = priceOk
+    ? isBn
+      ? `${currency}${toBengaliDigits(Number(customPrice).toLocaleString('en-US', { maximumFractionDigits: 2 }))}`
+      : `${currency}${Number(customPrice).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
+    : '—';
 
-  const isBnPreview = previewLang === 'bn';
-  const previewBadge = isBnPreview
-    ? (badgeTextNative.trim() || badgeText.trim() || 'উইকেন্ড স্পেশাল')
-    : (badgeText.trim() || 'Weekend Special');
+  const previewBadgeText = tr(badgeText, badgeTextNative).trim();
+  const previewTitleText = tr(title, titleNative).trim() || '…';
+  const previewHeadingText = tr(includedHeading, includedHeadingNative).trim();
+  const previewItems = includedRows
+    .map((r) => tr(r.en, r.bn).trim())
+    .filter(Boolean);
+  const previewDescText = tr(subtitle, subtitleNative).trim();
+  const previewFoodTitle = selectedFood
+    ? tr(selectedFood.title, selectedFood.title_bn || selectedFood.name_bn || selectedFood.name_native)
+    : previewTitleText;
+  const previewImgSrc = selectedFood?.image || foodImage || '';
+  const hasRealRating = Boolean(selectedFood && selectedFood.rating !== undefined && selectedFood.rating !== null && Number(selectedFood.rating) > 0);
+  const promoBgStyle = bgImage
+    ? { backgroundImage: `linear-gradient(90deg, #080603ed, #09050477), url("${bgImage}")` }
+    : undefined;
+  const nativeLabel = nativeLang?.nativeLabel || 'বাংলা';
 
-  const previewTitle = isBnPreview
-    ? (titleNative.trim() || title.trim() || 'ডাবল স্ম্যাশ বার্গার কম্বো')
-    : (title.trim() || 'Double Smash Burger Combo');
-
-  const previewHeading = isBnPreview
-    ? (includedHeadingNative.trim() || includedHeading.trim() || 'কম্বোতে যা থাকছে')
-    : (includedHeading.trim() || 'Combo includes');
-
-  const previewSubtitle = isBnPreview
-    ? (subtitleNative.trim() || subtitle.trim() || 'দুটি স্ম্যাশড বিফ প্যাটি, ক্যারামেলাইজড পেঁয়াজ ও সিক্রেট সস দিয়ে তৈরি।')
-    : (subtitle.trim() || 'Two smashed beef patties with caramelized onions, cheddar cheese and signature smash sauce.');
-
-  const effectiveItemsNative = includedItems.map((enItem, idx) => {
-    const nat = (includedItemsNative[idx] || '').trim();
-    if (nat) return nat;
-    return enItem.trim();
-  }).filter(Boolean);
-
-  const previewDisplayItems = isBnPreview
-    ? (effectiveItemsNative.length > 0 ? effectiveItemsNative : ['ডাবল স্ম্যাশ বার্গার', 'ক্রিস্পি ফ্রাইস', 'কোক • ৩৫০ মিলি', 'ডিপ সস • ৩০ মিলি'])
-    : displayItems;
-
-  const previewPriceDisplay = isBnPreview
-    ? `${currency}${toBengaliDigits(customPrice || '380')}`
-    : `${currency}${customPrice || '380'}`;
-
-  const previewBtnText = isBnPreview ? 'কম্বো এক্সপ্লোর করুন' : 'Explore combo';
+  const costInputNode = (
+    <label className="pm-fse-cost">
+      Offer price ({currency}) <em>*</em>
+      <span className="pm-fse-amount-wrap">
+        <input
+          ref={priceInputRef}
+          inputMode="decimal"
+          value={customPrice}
+          onChange={(e) => setCustomPrice(e.target.value)}
+          required
+        />
+        <b>{currencyCode}</b>
+      </span>
+      <small>This price appears on the special offer.</small>
+    </label>
+  );
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-black/75 backdrop-blur-sm select-auto">
-      <div className={`w-full max-w-6xl max-h-[92vh] flex flex-col rounded-2xl border shadow-2xl overflow-hidden transition-all ${
-        isDark ? 'bg-[#0E1526] border-slate-800 text-white' : 'bg-white border-slate-200 text-slate-900'
-      }`}>
-
-        {/* Modal Header */}
-        <div className={`px-6 py-4 border-b flex items-center justify-between shrink-0 ${
-          isDark ? 'border-slate-800/80 bg-[#0A0F1D]' : 'border-slate-200 bg-slate-50/70'
-        }`}>
-          <div>
-            <h2 className="text-base sm:text-lg font-bold tracking-tight">
-              {editingSlider ? 'Edit Featured Special Slider' : 'Create New Featured Special Slider'}
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-              Choose a food item, add your offer and preview it live.
-            </p>
+    <div
+      ref={hostRef}
+      className={`pm-fse-host ${isDark ? 'pm-fse-dark' : ''}`}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) requestClose();
+      }}
+    >
+      <div
+        className="pm-fse-editor"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="pm-fse-heading"
+        data-tab={activeTab}
+      >
+        <header className="pm-fse-header">
+          <div className="pm-fse-head">
+            <div>
+              <h1 id="pm-fse-heading">
+                {editingSlider ? 'Edit Featured Special Slider' : 'Create New Featured Special Slider'}
+              </h1>
+              <p>Choose a food item, add your offer and preview it live.</p>
+            </div>
+            <button
+              type="button"
+              className="pm-fse-x"
+              aria-label="Close"
+              onClick={requestClose}
+            >
+              <TemplateIcon name="close" />
+            </button>
           </div>
 
-          <button
-            onClick={handleClose}
-            className={`p-1.5 rounded-lg text-slate-400 hover:text-slate-900 dark:hover:text-white transition-colors cursor-pointer ${
-              isDark ? 'hover:bg-slate-800' : 'hover:bg-slate-200'
-            }`}
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
+          <nav className="pm-fse-nav" aria-label="Editor sections">
+            <button
+              type="button"
+              aria-pressed={activeTab === 'offer'}
+              onClick={() => switchTab('offer')}
+            >
+              <TemplateIcon name="tag" />
+              Offer
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeTab === 'includes'}
+              onClick={() => switchTab('includes')}
+            >
+              <TemplateIcon name="list" />
+              Includes
+            </button>
+            <button
+              type="button"
+              aria-pressed={activeTab === 'preview'}
+              onClick={() => switchTab('preview')}
+            >
+              <TemplateIcon name="eye" />
+              Preview
+            </button>
+          </nav>
+        </header>
 
-        {/* Modal Body - 2 Columns */}
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+        <main ref={mainScrollRef} className="pm-fse-main">
+          <article className="pm-fse-article">
+            <div className="pm-fse-left">
+              {/* Offer Details Card */}
+              <section className="pm-fse-box pm-fse-offer pm-fse-offerTop">
+                <h2>
+                  <TemplateIcon name="tag" />
+                  Offer details
+                </h2>
 
-            {/* LEFT COLUMN: Inputs (7 Cols) */}
-            <div className="lg:col-span-7 space-y-4">
-
-              {/* CARD 1: Offer details */}
-              <div className={`p-4 sm:p-5 rounded-xl border space-y-3.5 ${
-                isDark ? 'bg-[#121B30] border-slate-800/80 shadow-sm' : 'bg-white border-slate-200/90 shadow-xs'
-              }`}>
-                <div className="flex items-center gap-2 pb-0.5">
-                  <Tag className="w-4 h-4 text-orange-500" />
-                  <h3 className="text-sm font-bold tracking-tight">Offer details</h3>
-                </div>
-
-                {/* Food Item Select */}
-                <div>
-                  <label className="text-xs font-semibold block mb-1.5 text-slate-700 dark:text-slate-300">
-                    Food item <span className="text-orange-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <select
-                      value={selectedFoodId}
-                      onChange={(e) => handleFoodSelect(e.target.value)}
-                      className={`w-full appearance-none pl-3.5 pr-10 py-2.5 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors cursor-pointer ${
-                        isDark ? 'bg-[#0A0F1D] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
-                      }`}
-                    >
-                      <option value="">Select a food item...</option>
-                      {foods.map(f => (
-                        <option key={f.id} value={String(f.id)}>
-                          {f.title} ({f.category}) — {currency}{Number(f.price || 0).toFixed(2)}
-                        </option>
-                      ))}
-                    </select>
-                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                {missingFoodWarning && (
+                  <div className="pm-fse-warn">
+                    The linked food item is no longer in your menu. Please choose another food item below.
                   </div>
-                  <span className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 block">
-                    Food photo and menu price are linked automatically.
+                )}
+
+                <div>
+                  <span className="pm-fse-label">
+                    Food item <em>*</em>
                   </span>
+                  <button
+                    type="button"
+                    className="pm-fse-pick"
+                    aria-haspopup="dialog"
+                    onClick={() => setSubDialog('foodPicker')}
+                  >
+                    {selectedFood ? (
+                      <>
+                        <img className="pm-fse-thumb" src={selectedFood.image || ''} alt="" />
+                        <span className="pm-fse-foodName">
+                          <strong>{selectedFood.title}</strong>
+                          <small>
+                            {selectedFood.category || 'Menu'} · {currency}
+                            {Number(selectedFood.price || 0).toFixed(2)}
+                          </small>
+                        </span>
+                      </>
+                    ) : (
+                      <span className="pm-fse-foodName">
+                        <strong>Select a food item</strong>
+                        <small>{foods.length} items available</small>
+                      </span>
+                    )}
+                    <TemplateIcon name="down" />
+                  </button>
+                  <p className="pm-fse-hint">
+                    <TemplateIcon name="link" />
+                    Photo and menu price sync automatically.
+                  </p>
                 </div>
 
-                {/* Badge text (English & Native) + Offer price Row */}
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3.5">
-                  <div>
-                    <label className="text-xs font-semibold block mb-1.5 text-slate-700 dark:text-slate-300">
-                      Badge text (English)
-                    </label>
+                {!isWide && <div>{costInputNode}</div>}
+              </section>
+
+              {/* Badge & Title Card */}
+              <section className="pm-fse-box pm-fse-offer pm-fse-badgePanel">
+                <h2>
+                  <TemplateIcon name="edit" />
+                  Badge &amp; title
+                </h2>
+
+                <div className="pm-fse-badges">
+                  <label>
+                    Badge text (EN)
                     <input
-                      type="text"
-                      placeholder="e.g. Weekend Special"
+                      maxLength={50}
                       value={badgeText}
                       onChange={(e) => setBadgeText(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                        isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
                     />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold block mb-1.5 text-slate-700 dark:text-slate-300">
-                      Badge text ({nativeLang.nativeName}) <span className="text-[10px] text-slate-400 font-normal">(ঐচ্ছিক)</span>
-                    </label>
+                  </label>
+                  <label>
+                    Badge text ({nativeLabel})
                     <input
-                      type="text"
-                      placeholder="যেমন: উইকেন্ড স্পেশাল, ধামাকা অফার"
+                      lang="bn"
+                      maxLength={60}
                       value={badgeTextNative}
                       onChange={(e) => setBadgeTextNative(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                        isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
                     />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold block mb-1.5 text-slate-700 dark:text-slate-300">
-                      Offer price ({currency}) <span className="text-orange-500">*</span>
-                    </label>
-                    <input
-                      type="number"
-                      step="0.01"
-                      placeholder="380"
-                      value={customPrice}
-                      onChange={(e) => setCustomPrice(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                        isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
-                    />
-                  </div>
+                  </label>
+                  {isWide && costInputNode}
                 </div>
 
-                {/* Main title (English & Native) */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  <div>
-                    <label className="text-xs font-semibold block mb-1.5 text-slate-700 dark:text-slate-300">
-                      Main title (English) <span className="text-orange-500">*</span>
-                    </label>
+                <div className="pm-fse-titles">
+                  <label>
+                    Main title (English) <em>*</em>
                     <input
-                      type="text"
+                      ref={titleInputRef}
                       required
-                      placeholder="e.g. Double Smash Burger Combo"
+                      maxLength={120}
                       value={title}
                       onChange={(e) => setTitle(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                        isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
                     />
-                  </div>
-
-                  <div>
-                    <label className="text-xs font-semibold block mb-1.5 text-slate-700 dark:text-slate-300">
-                      Main title ({nativeLang.nativeName}) <span className="text-[10px] text-slate-400 font-normal">(ঐচ্ছিক)</span>
-                    </label>
+                  </label>
+                  <label>
+                    Main title ({nativeLabel})
                     <input
-                      type="text"
-                      placeholder="যেমন: ডাবল স্ম্যাশ বার্গার কম্বো"
+                      lang="bn"
+                      maxLength={120}
                       value={titleNative}
                       onChange={(e) => setTitleNative(e.target.value)}
-                      className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                        isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                      }`}
                     />
+                  </label>
+                </div>
+
+                <p>{nativeLabel} fields are optional.</p>
+              </section>
+
+              {/* What's Included Card */}
+              <section className="pm-fse-box pm-fse-includes">
+                <div className="pm-fse-incHead">
+                  <h2>
+                    <TemplateIcon name="list" />
+                    What’s included
+                  </h2>
+                  <div className="pm-fse-seg">
+                    <button
+                      type="button"
+                      aria-pressed={includedType === 'list'}
+                      onClick={() => setIncludedType('list')}
+                    >
+                      Item list
+                    </button>
+                    <button
+                      type="button"
+                      aria-pressed={includedType === 'description'}
+                      onClick={() => setIncludedType('description')}
+                    >
+                      Short description
+                    </button>
                   </div>
                 </div>
-              </div>
 
-              {/* CARD 2: What's included */}
-              <div className={`p-4 sm:p-5 rounded-xl border space-y-3.5 ${
-                isDark ? 'bg-[#121B30] border-slate-800/80 shadow-sm' : 'bg-white border-slate-200/90 shadow-xs'
-              }`}>
-                <div className="flex items-center gap-2 pb-0.5">
-                  <ListChecks className="w-4 h-4 text-orange-500" />
-                  <h3 className="text-sm font-bold tracking-tight">What's included</h3>
-                </div>
-
-                {/* Radio selection toggle pills: Item list vs Short description */}
-                <div className="flex items-center gap-3">
-                  <button
-                    type="button"
-                    onClick={() => setIncludedType('list')}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
-                      includedType === 'list'
-                        ? 'border-orange-500 bg-orange-500/10 text-orange-600 dark:text-orange-400 shadow-xs'
-                        : isDark
-                          ? 'border-slate-700 text-slate-400 hover:bg-slate-800/60'
-                          : 'border-slate-300 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
-                      includedType === 'list' ? 'border-orange-500' : 'border-slate-400'
-                    }`}>
-                      {includedType === 'list' && <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />}
-                    </span>
-                    <span>Item list</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setIncludedType('description')}
-                    className={`flex items-center gap-2 px-3.5 py-2 rounded-lg border text-xs font-bold transition-all cursor-pointer ${
-                      includedType === 'description'
-                        ? 'border-orange-500 bg-orange-500/10 text-orange-600 dark:text-orange-400 shadow-xs'
-                        : isDark
-                          ? 'border-slate-700 text-slate-400 hover:bg-slate-800/60'
-                          : 'border-slate-300 text-slate-600 hover:bg-slate-100'
-                    }`}
-                  >
-                    <span className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
-                      includedType === 'description' ? 'border-orange-500' : 'border-slate-400'
-                    }`}>
-                      {includedType === 'description' && <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />}
-                    </span>
-                    <span>Short description</span>
-                  </button>
+                <div className="pm-fse-pair">
+                  <label>
+                    Heading (EN)
+                    <input
+                      maxLength={60}
+                      value={includedHeading}
+                      onChange={(e) => setIncludedHeading(e.target.value)}
+                    />
+                  </label>
+                  <label>
+                    Heading ({nativeLabel})
+                    <input
+                      lang="bn"
+                      maxLength={60}
+                      value={includedHeadingNative}
+                      onChange={(e) => setIncludedHeadingNative(e.target.value)}
+                    />
+                  </label>
                 </div>
 
                 {includedType === 'list' ? (
-                  <div className="space-y-3 pt-1">
-                    {/* Section heading (English & Native) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                      <div>
-                        <label className="text-xs font-semibold block mb-1 text-slate-700 dark:text-slate-300">
-                          Section heading (English)
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="e.g. Combo includes"
-                          value={includedHeading}
-                          onChange={(e) => setIncludedHeading(e.target.value)}
-                          className={`w-full px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                            isDark ? 'bg-[#0A0F1D] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
-                          }`}
-                        />
+                  <div className="pm-fse-stack">
+                    <div className="pm-fse-items">
+                      <div className="pm-fse-item pm-fse-labels">
+                        <span />
+                        <strong>English</strong>
+                        <strong>{nativeLabel} (ঐচ্ছিক)</strong>
                       </div>
-
-                      <div>
-                        <label className="text-xs font-semibold block mb-1 text-slate-700 dark:text-slate-300">
-                          Section heading ({nativeLang.nativeName}) <span className="text-[10px] text-slate-400 font-normal">(ঐচ্ছিক)</span>
-                        </label>
-                        <input
-                          type="text"
-                          placeholder="যেমন: কম্বোতে যা থাকছে"
-                          value={includedHeadingNative}
-                          onChange={(e) => setIncludedHeadingNative(e.target.value)}
-                          className={`w-full px-3.5 py-2 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                            isDark ? 'bg-[#0A0F1D] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
-                          }`}
-                        />
-                      </div>
-                    </div>
-
-                    {/* Dynamic List Items (English & Native) */}
-                    <div className="space-y-2.5">
-                      {includedItems.map((item, idx) => (
-                        <div key={idx} className="flex items-center gap-2">
-                          <div className="text-slate-400 hover:text-slate-600 cursor-grab p-1 shrink-0">
-                            <GripVertical className="w-4 h-4" />
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 flex-1 min-w-0">
-                            <input
-                              type="text"
-                              placeholder={`Item ${idx + 1} (English) e.g. Crispy fries`}
-                              value={item}
-                              onChange={(e) => handleUpdateItem(idx, e.target.value)}
-                              className={`w-full px-3 py-2 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                                isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                              }`}
-                            />
-                            <input
-                              type="text"
-                              placeholder={`Item ${idx + 1} (${nativeLang.nativeName}) যেমন: ক্রিস্পি ফ্রাইস`}
-                              value={includedItemsNative[idx] || ''}
-                              onChange={(e) => handleUpdateItemNative(idx, e.target.value)}
-                              className={`w-full px-3 py-2 rounded-lg border text-xs sm:text-sm font-medium focus:outline-none focus:border-orange-500 transition-colors ${
-                                isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                              }`}
-                            />
-                          </div>
+                      {includedRows.map((row, idx) => (
+                        <div
+                          key={row.id}
+                          ref={(el) => {
+                            itemRowRefs.current[idx] = el;
+                          }}
+                          className={`pm-fse-item pm-fse-entry ${draggingIdx === idx ? 'pm-fse-drag' : ''}`}
+                          style={
+                            draggingIdx === idx
+                              ? { transform: `translateY(${dragOffsetY}px)` }
+                              : undefined
+                          }
+                        >
                           <button
                             type="button"
-                            onClick={() => handleRemoveItem(idx)}
-                            className="p-1.5 rounded-lg text-slate-400 hover:text-red-500 hover:bg-red-500/10 transition-colors cursor-pointer shrink-0"
-                            title="Remove item"
+                            ref={(el) => {
+                              gripRefs.current[idx] = el;
+                            }}
+                            className="pm-fse-grip"
+                            aria-label={`Reorder item ${idx + 1}`}
+                            title="Drag or use arrow keys"
+                            onKeyDown={(e) => handleGripKeyDown(e, idx)}
+                            onPointerDown={(e) => handleGripPointerDown(e, idx)}
+                            onPointerMove={(e) => handleGripPointerMove(e, idx)}
+                            onPointerUp={(e) => handleGripPointerUp(e, idx)}
+                            onPointerCancel={clearDrag}
+                            onLostPointerCapture={clearDrag}
                           >
-                            <X className="w-4 h-4" />
+                            <TemplateIcon name="grip" />
+                          </button>
+                          <input
+                            maxLength={100}
+                            aria-label={`English item ${idx + 1}`}
+                            value={row.en}
+                            onChange={(e) => updateRowField(idx, 'en', e.target.value)}
+                          />
+                          <input
+                            lang="bn"
+                            maxLength={100}
+                            aria-label={`${nativeLabel} item ${idx + 1}`}
+                            value={row.bn}
+                            onChange={(e) => updateRowField(idx, 'bn', e.target.value)}
+                          />
+                          <button
+                            type="button"
+                            aria-label={`Remove item ${idx + 1}`}
+                            onClick={() => removeRow(idx)}
+                          >
+                            <TemplateIcon name="close" />
                           </button>
                         </div>
                       ))}
                     </div>
 
-                    {/* Add Item Button */}
-                    <div className="flex items-center gap-3 pt-1">
+                    <div className="pm-fse-addRow">
                       <button
+                        ref={addItemBtnRef}
                         type="button"
-                        disabled={includedItems.length >= MAX_INCLUDED_ITEMS}
-                        onClick={handleAddItem}
-                        className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg border text-xs font-bold transition-colors ${
-                          includedItems.length >= MAX_INCLUDED_ITEMS
-                            ? 'opacity-40 cursor-not-allowed border-slate-300 dark:border-slate-700 text-slate-400'
-                            : 'border-orange-500/40 text-orange-600 dark:text-orange-400 hover:bg-orange-500/10 cursor-pointer'
-                        }`}
+                        className="pm-fse-add"
+                        disabled={includedRows.length >= MAX_INCLUDED_ITEMS}
+                        onClick={addRow}
                       >
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>Add item ({includedItems.length}/{MAX_INCLUDED_ITEMS})</span>
+                        <TemplateIcon name="plus" />
+                        Add item ({includedRows.length}/{MAX_INCLUDED_ITEMS})
                       </button>
-                      <span className="text-[11px] text-slate-500 dark:text-slate-400">
-                        {includedItems.length >= MAX_INCLUDED_ITEMS
-                          ? 'Maximum 4 items reached.'
-                          : 'Maximum 4 items allowed. Each item has English & Native language names.'}
-                      </span>
+                      <p>
+                        Up to {MAX_INCLUDED_ITEMS} items.{' '}
+                        <span className="pm-fse-mobile">Drag the dots to reorder.</span>
+                        <span className="pm-fse-wide">{nativeLabel} fields are optional.</span>
+                      </p>
                     </div>
                   </div>
                 ) : (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 pt-1">
-                    <div>
-                      <label className="text-xs font-semibold block mb-1 text-slate-700 dark:text-slate-300">
-                        Description text (English)
-                      </label>
+                  <div className="pm-fse-stack">
+                    <label>
+                      Short description (English)
                       <textarea
+                        ref={descInputRef}
+                        maxLength={350}
                         rows={3}
-                        placeholder="e.g. Flame-grilled Angus patty with melted Wisconsin cheddar & secret sauce..."
                         value={subtitle}
                         onChange={(e) => setSubtitle(e.target.value)}
-                        className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm focus:outline-none focus:border-orange-500 transition-colors resize-none ${
-                          isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                        }`}
                       />
-                    </div>
-                    <div>
-                      <label className="text-xs font-semibold block mb-1 text-slate-700 dark:text-slate-300">
-                        Description text ({nativeLang.nativeName}) <span className="text-[10px] text-slate-400 font-normal">(ঐচ্ছিক)</span>
-                      </label>
+                    </label>
+                    <label>
+                      Short description ({nativeLabel})
                       <textarea
+                        lang="bn"
+                        maxLength={350}
                         rows={3}
-                        placeholder="যেমন: দুটি স্ম্যাশড বিফ প্যাটি, ক্যারামেলাইজড পেঁয়াজ ও সিক্রেট সস..."
                         value={subtitleNative}
                         onChange={(e) => setSubtitleNative(e.target.value)}
-                        className={`w-full px-3.5 py-2.5 rounded-lg border text-xs sm:text-sm focus:outline-none focus:border-orange-500 transition-colors resize-none ${
-                          isDark ? 'bg-[#0A0F1D] border-slate-700 text-white placeholder-slate-600' : 'bg-white border-slate-300 text-slate-900 placeholder-slate-400'
-                        }`}
                       />
-                    </div>
+                    </label>
                   </div>
                 )}
-              </div>
-
-              {/* CARD 3: Images */}
-              <div className={`p-4 sm:p-5 rounded-xl border space-y-3.5 ${
-                isDark ? 'bg-[#121B30] border-slate-800/80 shadow-sm' : 'bg-white border-slate-200/90 shadow-xs'
-              }`}>
-                <div className="flex items-center gap-2 pb-0.5">
-                  <ImageIcon className="w-4 h-4 text-orange-500" />
-                  <h3 className="text-sm font-bold tracking-tight">Images</h3>
-                </div>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-                  {/* Food photo box */}
-                  <div className={`p-3 rounded-xl border flex items-center gap-3 ${
-                    isDark ? 'bg-[#0A0F1D] border-slate-800' : 'bg-slate-50 border-slate-200'
-                  }`}>
-                    <div className="w-14 h-14 rounded-lg bg-black/10 dark:bg-black/30 border border-slate-200 dark:border-slate-700 flex items-center justify-center p-1 shrink-0 overflow-hidden">
-                      {foodImage ? (
-                        <img src={foodImage} alt="Food cutout" className="w-full h-full object-contain" />
-                      ) : (
-                        <Utensils className="w-5 h-5 text-slate-400" />
-                      )}
-                    </div>
-                    <div className="min-w-0">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white">Food photo</p>
-                      <p className="text-[11px] text-slate-500 dark:text-slate-400">From menu item</p>
-                    </div>
-                  </div>
-
-                  {/* Background box */}
-                  <div className={`p-3 rounded-xl border flex items-center gap-3 ${
-                    isDark ? 'bg-[#0A0F1D] border-slate-800' : 'bg-slate-50 border-slate-200'
-                  }`}>
-                    <div className="w-14 h-14 rounded-lg bg-black/20 border border-slate-200 dark:border-slate-700 flex items-center justify-center shrink-0 overflow-hidden relative">
-                      {bgImage ? (
-                        <img src={bgImage} alt="Background preview" className="w-full h-full object-cover" />
-                      ) : (
-                        <div className="w-full h-full bg-gradient-to-br from-[#2b170c] via-[#1a0e06] to-[#0a0502] flex items-center justify-center">
-                          <ImageIcon className="w-4 h-4 text-amber-500/60" />
-                        </div>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      <p className="text-xs font-bold text-slate-900 dark:text-white">Background</p>
-                      <label className="inline-flex items-center gap-1 text-[11px] font-bold text-orange-600 dark:text-orange-400 hover:underline cursor-pointer mt-0.5">
-                        <Upload className="w-3 h-3" />
-                        <span>{isUploadingBg ? 'Uploading...' : 'Change'}</span>
-                        <input
-                          type="file"
-                          accept="image/png,image/jpeg,image/webp"
-                          className="hidden"
-                          disabled={isUploadingBg}
-                          onChange={handleBgUpload}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Subtext and reset background */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-500 dark:text-slate-400 gap-1.5 pt-0.5">
-                  <span>Optional background · 16:9 · No text or food</span>
-                  {bgImage && (
-                    <button
-                      type="button"
-                      onClick={() => setBgImage('')}
-                      className="inline-flex items-center gap-1 text-orange-600 dark:text-orange-400 font-semibold hover:underline cursor-pointer"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      <span>Use default background</span>
-                    </button>
-                  )}
-                </div>
-              </div>
-
+              </section>
             </div>
 
-            {/* RIGHT COLUMN: Live preview (5 Cols) */}
-            <div className="lg:col-span-5 flex flex-col space-y-3">
-
-              {/* Live Preview Header & Tabs */}
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-slate-900 dark:text-white">
-                    <Eye className="w-3.5 h-3.5 text-orange-500" />
-                    <span>Live preview</span>
-                  </div>
-                  <p className="text-[10px] text-slate-500 dark:text-slate-400">Updates as you type.</p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  {/* Language switch toggle: EN vs Native */}
-                  <div className={`flex items-center p-0.5 rounded-lg border text-[11px] ${
-                    isDark ? 'bg-[#0A0F1D] border-slate-800' : 'bg-slate-100 border-slate-200'
-                  }`}>
+            <div className="pm-fse-right">
+              {/* Live Preview Card */}
+              <section className="pm-fse-box pm-fse-preview">
+                <div className="pm-fse-row">
+                  <h2>
+                    <TemplateIcon name="eye" />
+                    Live preview
+                  </h2>
+                  <div className="pm-fse-seg pm-fse-languages">
                     <button
                       type="button"
+                      aria-pressed={previewLang === 'en'}
                       onClick={() => setPreviewLang('en')}
-                      className={`px-2 py-0.5 rounded font-bold transition-all cursor-pointer ${
-                        previewLang === 'en'
-                          ? 'bg-white dark:bg-[#1A243B] text-orange-600 dark:text-orange-400 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                      }`}
-                      title="Preview English version"
                     >
                       EN
                     </button>
                     <button
                       type="button"
+                      aria-pressed={previewLang === 'bn'}
                       onClick={() => setPreviewLang('bn')}
-                      className={`px-2 py-0.5 rounded font-bold transition-all cursor-pointer ${
-                        previewLang === 'bn'
-                          ? 'bg-white dark:bg-[#1A243B] text-orange-600 dark:text-orange-400 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                      }`}
-                      title={`Preview ${nativeLang.nativeName || 'বাংলা'} version`}
                     >
-                      {nativeLang.nativeName || 'বাংলা'}
-                    </button>
-                  </div>
-
-                  {/* Tab switch pills */}
-                  <div className={`flex items-center p-1 rounded-lg border text-xs ${
-                    isDark ? 'bg-[#0A0F1D] border-slate-800' : 'bg-slate-100 border-slate-200'
-                  }`}>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewTab('slider')}
-                      className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                        previewTab === 'slider'
-                          ? 'bg-white dark:bg-[#1A243B] text-orange-600 dark:text-orange-400 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Menu slider
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setPreviewTab('details')}
-                      className={`px-3 py-1 rounded-md font-bold transition-all cursor-pointer ${
-                        previewTab === 'details'
-                          ? 'bg-white dark:bg-[#1A243B] text-orange-600 dark:text-orange-400 shadow-xs'
-                          : 'text-slate-500 hover:text-slate-800 dark:hover:text-slate-200'
-                      }`}
-                    >
-                      Food details
+                      {nativeLabel}
                     </button>
                   </div>
                 </div>
-              </div>
 
-              {/* Phone Frame */}
-              <div className="w-full bg-[#07090E] border border-zinc-800 rounded-[28px] p-3.5 sm:p-4 shadow-2xl relative select-none">
+                <div className="pm-fse-seg">
+                  <button
+                    type="button"
+                    aria-pressed={previewView === 'menu'}
+                    onClick={() => setPreviewView('menu')}
+                  >
+                    Menu slider
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={previewView === 'details'}
+                    onClick={() => setPreviewView('details')}
+                  >
+                    Food details
+                  </button>
+                </div>
 
-                {previewTab === 'slider' ? (
-                  /* TAB 1: MENU SLIDER PREVIEW */
-                  <div>
-                    {/* Header inside phone */}
-                    <div className="flex items-center justify-between mb-3 px-1 text-xs">
-                      <div className="flex items-center gap-1.5 text-[#F59E0B] font-black tracking-wider text-[11px]">
-                        <Flame className="w-3.5 h-3.5 fill-[#F59E0B]" />
-                        <span>{isBnPreview ? 'স্পেশাল অফার সমূহ' : 'FEATURED SPECIALS'}</span>
+                <div
+                  className={`pm-fse-screen ${previewView === 'details' ? 'pm-fse-details' : ''}`}
+                  lang={previewLang}
+                >
+                  {previewView === 'details' ? (
+                    <>
+                      <div className="pm-fse-row">
+                        <h2>{previewFoodTitle}</h2>
+                        <button
+                          type="button"
+                          className="pm-fse-x"
+                          aria-label="Back to slider"
+                          onClick={() => setPreviewView('menu')}
+                        >
+                          <TemplateIcon name="close" />
+                        </button>
                       </div>
-                      <span className="text-zinc-500 font-bold text-[10px]">
-                        {isBnPreview ? '০১ / ০১' : '01 / 01'}
-                      </span>
-                    </div>
 
-                    {/* Exact Card matching Image 1: 200px unified layout */}
-                    <div className="relative overflow-hidden rounded-2xl border border-[#F59E0B]/50 shadow-xl bg-[#140D07] h-[200px]">
-                      {/* Background */}
-                      {bgImage ? (
-                        <>
-                          <img
-                            src={bgImage}
-                            alt={previewTitle}
-                            className="absolute inset-0 w-full h-full object-cover object-center"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-r from-black/95 via-black/80 to-transparent pointer-events-none z-10" />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/85 via-transparent to-black/35 pointer-events-none z-10" />
-                        </>
-                      ) : (
-                        <>
-                          <div className="absolute inset-0 bg-gradient-to-br from-[#231409] via-[#170c04] to-[#0d0703]" />
-                          <div className="absolute -right-8 -bottom-8 w-44 h-44 rounded-full bg-[#F59E0B]/15 blur-3xl pointer-events-none" />
-                          <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent pointer-events-none z-10" />
-                        </>
-                      )}
-
-                      {/* Food cutout on right side */}
-                      <div className="absolute right-1 top-1/2 -translate-y-1/2 w-40 h-40 flex items-center justify-center z-15 pointer-events-none">
-                        {foodImage ? (
-                          <img
-                            src={foodImage}
-                            alt={previewTitle}
-                            className="w-full h-full object-contain drop-shadow-[0_12px_24px_rgba(0,0,0,0.85)] scale-110"
-                          />
-                        ) : (
-                          <div className="w-16 h-16 rounded-full bg-orange-500/20 border border-orange-500/40 flex items-center justify-center text-orange-400">
-                            <Utensils className="w-6 h-6" />
-                          </div>
+                      <div className="pm-fse-meta">
+                        {selectedFood?.tag && (
+                          <span className="pm-fse-chip">{selectedFood.tag}</span>
+                        )}
+                        {selectedFood?.subcategory && (
+                          <small>{selectedFood.subcategory}</small>
+                        )}
+                        {hasRealRating && (
+                          <small>
+                            <b>★</b>{' '}
+                            {isBn
+                              ? `${toBengaliDigits(selectedFood.rating)}${selectedFood.ratingCount ? ` (${toBengaliDigits(selectedFood.ratingCount)})` : ''}`
+                              : `${selectedFood.rating}${selectedFood.ratingCount ? ` (${selectedFood.ratingCount})` : ''}`}
+                          </small>
                         )}
                       </div>
 
-                      {/* Left Content: Badge, Title, Price & Explore Combo */}
-                      <div className="relative z-20 h-full p-4 flex flex-col justify-between max-w-[58%]">
-                        <div className="space-y-1.5">
-                          <div className="inline-flex items-center px-2.5 py-0.5 rounded-full border border-[#F59E0B] bg-black/40 text-[#F59E0B] text-[10px] font-black uppercase tracking-wider w-fit">
-                            {previewBadge}
-                          </div>
-                          <h4 className={`text-white font-black text-lg leading-snug line-clamp-2 ${isBnPreview ? 'tracking-normal [word-spacing:0.18em]' : 'tracking-tight'}`}>
-                            {previewTitle}
-                          </h4>
-                        </div>
+                      <p>
+                        {includedType === 'description'
+                          ? previewDescText
+                          : previewItems.join(' + ')}
+                      </p>
 
-                        <div className="pt-2 mt-auto space-y-2">
-                          <span className="text-[#F59E0B] font-black text-2xl tracking-tight tabular-nums block leading-none">
-                            {previewPriceDisplay}
-                          </span>
-                          <div className="inline-flex items-center gap-1 px-3 py-1.5 rounded-full bg-[#F59E0B] text-black font-black text-xs shadow-md w-fit">
-                            <span>{previewBtnText}</span>
-                            <ArrowRight className="w-3.5 h-3.5 stroke-[2.8]" />
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-
-                    {/* Pagination Dots indicator */}
-                    <div className="flex items-center justify-center gap-2 mt-3">
-                      <div className="w-6 h-1.5 rounded-full bg-[#F59E0B] shadow-[0_0_8px_rgba(245,158,11,0.6)]" />
-                      <div className="w-1.5 h-1.5 rounded-full bg-white/20" />
-                      <div className="w-1.5 h-1.5 rounded-full bg-white/20" />
-                    </div>
-
-                    <p className="text-[11px] text-center text-zinc-500 mt-2">
-                      {isBnPreview ? 'এক্সপ্লোর করুন বাটনে ক্লিক করলে ফুড বিস্তারিত ওপেন হবে।' : 'Explore combo opens the selected food item.'}
-                    </p>
-                  </div>
-                ) : (
-                  /* TAB 2: FOOD DETAILS MODAL PREVIEW */
-                  <div className="space-y-3">
-                    <div className="flex items-center justify-between pb-1">
-                      <h4 className={`text-white font-black text-base leading-tight line-clamp-1 ${isBnPreview ? 'tracking-normal [word-spacing:0.18em]' : 'tracking-tight'}`}>
-                        {previewTitle}
-                      </h4>
-                      <div className="w-6 h-6 rounded-full bg-zinc-800 flex items-center justify-center text-zinc-400">
-                        <X className="w-3.5 h-3.5" />
-                      </div>
-                    </div>
-
-                    {/* Tags row */}
-                    <div className="flex items-center gap-2 text-[10px]">
-                      <span className="px-2 py-0.5 rounded-full border border-orange-500/80 bg-orange-500/10 text-orange-400 font-bold uppercase">
-                        {isBnPreview ? 'বেস্ট সেলার' : 'BEST SELLER'}
-                      </span>
-                      <span className="text-zinc-500">|</span>
-                      <span className="text-zinc-400">{isBnPreview ? 'স্ম্যাশ বার্গার' : 'Smash Burgers'}</span>
-                      <span className="text-zinc-500">|</span>
-                      <span className="flex items-center gap-1 text-zinc-300">
-                        <Star className="w-3 h-3 text-amber-400 fill-amber-400" />
-                        <span>{isBnPreview ? `${toBengaliDigits('4.9')} (${toBengaliDigits('142')})` : '4.9 (142)'}</span>
-                      </span>
-                    </div>
-
-                    <p className="text-zinc-400 text-[11px] leading-relaxed line-clamp-2">
-                      {previewSubtitle}
-                    </p>
-
-                    {/* The Card inside Food Details Modal (Exact match with Image 2) */}
-                    <div className="relative overflow-hidden rounded-2xl border border-[#F59E0B]/50 shadow-xl bg-[#140D07] min-h-[290px]">
-                      {/* Background */}
-                      {bgImage ? (
-                        <>
-                          <img
-                            src={bgImage}
-                            alt={previewTitle}
-                            className="absolute inset-0 w-full h-full object-cover object-center"
-                          />
-                          <div className="absolute inset-0 bg-gradient-to-r from-black/95 via-black/80 to-transparent pointer-events-none z-10" />
-                          <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-transparent to-black/40 pointer-events-none z-10" />
-                        </>
-                      ) : (
-                        <>
-                          <div className="absolute inset-0 bg-gradient-to-br from-[#231409] via-[#170c04] to-[#0d0703]" />
-                          <div className="absolute -right-8 -bottom-8 w-44 h-44 rounded-full bg-[#F59E0B]/15 blur-3xl pointer-events-none" />
-                          <div className="absolute inset-0 bg-gradient-to-r from-black/90 via-black/60 to-transparent pointer-events-none z-10" />
-                        </>
-                      )}
-
-                      {/* Food cutout on bottom right */}
-                      <div className="absolute right-0 bottom-0 w-44 h-40 z-15 flex items-end justify-end pointer-events-none pr-1 pb-1">
-                        {foodImage ? (
-                          <img
-                            src={foodImage}
-                            alt={previewTitle}
-                            className="w-full h-full object-contain drop-shadow-[0_16px_32px_rgba(0,0,0,0.9)] scale-105"
-                          />
-                        ) : (
-                          <div className="w-14 h-14 rounded-full bg-orange-500/20 border border-orange-500/40 flex items-center justify-center text-orange-400 m-2">
-                            <Utensils className="w-5 h-5" />
-                          </div>
+                      <div className="pm-fse-promo" style={promoBgStyle}>
+                        {previewImgSrc && <img src={previewImgSrc} alt="" />}
+                        {previewBadgeText && (
+                          <span className="pm-fse-chip">{previewBadgeText}</span>
                         )}
-                      </div>
-
-                      {/* Left Content (Z-index 20) */}
-                      <div className="relative z-20 p-3.5 flex flex-col justify-between h-full min-h-[290px] max-w-[65%]">
-                        <div className="space-y-1.5">
-                          <div className="inline-flex items-center px-2 py-0.5 rounded-full border border-[#F59E0B] bg-black/40 text-[#F59E0B] text-[9px] font-black uppercase tracking-wider w-fit">
-                            {previewBadge}
-                          </div>
-                          <h4 className={`text-white font-black text-base leading-snug ${isBnPreview ? 'tracking-normal [word-spacing:0.18em]' : 'tracking-tight'}`}>
-                            {previewTitle}
-                          </h4>
-
-                          <div className="pt-1 space-y-1">
-                            {includedType === 'description' && previewSubtitle ? (
-                              <p className="text-slate-300 text-[11px] leading-relaxed line-clamp-3">
-                                {previewSubtitle}
-                              </p>
-                            ) : (
-                              <div>
-                                <p className="text-[10px] font-bold text-white mb-1">
-                                  {previewHeading}
-                                </p>
-                                <div className="space-y-0.5">
-                                  {previewDisplayItems.slice(0, MAX_INCLUDED_ITEMS).map((item, idx) => (
-                                    <div key={idx} className="flex items-center gap-1.5 text-[11px] font-medium text-slate-200">
-                                      <span className="w-1.5 h-1.5 rounded-full bg-[#F59E0B] shrink-0 shadow-[0_0_6px_rgba(245,158,11,0.8)]" />
-                                      <span className="line-clamp-1">{item}</span>
-                                    </div>
-                                  ))}
-                                </div>
-                              </div>
-                            )}
-                          </div>
+                        <h3>{previewTitleText}</h3>
+                        <div className="pm-fse-desc">
+                          {previewHeadingText && <b>{previewHeadingText}</b>}
+                          {includedType === 'description' ? (
+                            <>
+                              <br />
+                              {previewDescText}
+                            </>
+                          ) : (
+                            <ul>
+                              {previewItems.map((name, i) => (
+                                <li key={i}>{name}</li>
+                              ))}
+                            </ul>
+                          )}
                         </div>
+                        <div className="pm-fse-amount">{formattedPrice}</div>
+                      </div>
 
-                        <div className="pt-2 mt-auto">
-                          <span className="text-[#F59E0B] font-black text-xl tracking-tight tabular-nums">
-                            {previewPriceDisplay}
-                          </span>
+                      <div className="pm-fse-total pm-fse-row">
+                        <div>
+                          <small>{isBn ? 'সর্বমোট মূল্য' : 'Item total'}</small>
+                          <strong>{formattedPrice}</strong>
+                        </div>
+                        <button
+                          type="button"
+                          className="pm-fse-gold"
+                          onClick={() =>
+                            notify(
+                              isBn
+                                ? 'এটি প্রিভিউ। কোনো অর্ডার করা হয়নি।'
+                                : 'Preview only. No order was placed.'
+                            )
+                          }
+                        >
+                          <TemplateIcon name="plus" />
+                          {isBn ? 'অর্ডার তালিকায় যোগ করুন' : 'Add to order list'}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="pm-fse-row pm-fse-previewTitle">
+                        {isBn ? 'স্পেশাল অফার' : 'FEATURED SPECIALS'}
+                        <small>{isBn ? '০১ / ০১' : '01 / 01'}</small>
+                      </div>
+
+                      <div className="pm-fse-promo" style={promoBgStyle}>
+                        {previewImgSrc && <img src={previewImgSrc} alt="" />}
+                        <div className="pm-fse-menuCopy">
+                          {previewBadgeText && (
+                            <span className="pm-fse-chip">{previewBadgeText}</span>
+                          )}
+                          <h3>{previewTitleText}</h3>
+                          <div className="pm-fse-amount">{formattedPrice}</div>
+                          <button
+                            type="button"
+                            className="pm-fse-gold"
+                            onClick={() => setPreviewView('details')}
+                          >
+                            {isBn ? 'কম্বো দেখুন' : 'Explore combo'}{' '}
+                            <TemplateIcon name="arrow" />
+                          </button>
                         </div>
                       </div>
-                    </div>
 
-                    {/* Bottom bar preview */}
-                    <div className="pt-2 border-t border-zinc-800 flex items-center justify-between">
-                      <div>
-                        <span className="text-[9px] uppercase tracking-wider text-zinc-500 font-bold block">
-                          {isBnPreview ? 'আইটেমের মোট মূল্য' : 'ITEM TOTAL AMOUNT'}
-                        </span>
-                        <span className="text-[#F59E0B] font-black text-base">
-                          {previewPriceDisplay}
-                        </span>
-                      </div>
-                      <div className="px-3.5 py-1.5 rounded-full bg-[#F59E0B] text-black font-black text-[11px] flex items-center gap-1">
-                        <Plus className="w-3.5 h-3.5" />
-                        <span>{isBnPreview ? 'অর্ডার তালিকায় যোগ করুন' : 'ADD TO ORDER LIST'}</span>
-                      </div>
+                      <div className="pm-fse-dots">● ●</div>
+                    </>
+                  )}
+                </div>
+
+                <p className="pm-fse-hint">
+                  <TemplateIcon name="info" />
+                  <span>
+                    {previewView === 'details'
+                      ? 'Preview only. No order will be placed.'
+                      : 'Explore combo opens the selected food item.'}
+                  </span>
+                </p>
+              </section>
+
+              {/* Images Card */}
+              <section className="pm-fse-box pm-fse-imagesPanel">
+                <h2>
+                  <TemplateIcon name="pic" />
+                  Images
+                </h2>
+                <div className="pm-fse-images">
+                  <div className="pm-fse-tile">
+                    <img className="pm-fse-thumb" src={previewImgSrc || ''} alt="" />
+                    <div>
+                      Food photo
+                      <small>From menu</small>
                     </div>
                   </div>
-                )}
-
-              </div>
+                  <button
+                    type="button"
+                    className="pm-fse-tile"
+                    disabled={isUploadingBg}
+                    onClick={handleBgButtonClick}
+                  >
+                    <span
+                      className="pm-fse-thumb pm-fse-swatch"
+                      style={bgImage ? { backgroundImage: `url("${bgImage}")` } : undefined}
+                    />
+                    <span>
+                      Background
+                      <small className="pm-fse-change">
+                        <TemplateIcon name="upload" />
+                        {isUploadingBg ? 'Uploading...' : 'Change'}
+                      </small>
+                    </span>
+                  </button>
+                </div>
+                <p>Optional background · 16:9 · No food or text</p>
+                <input
+                  ref={fileInputRef}
+                  hidden
+                  type="file"
+                  accept="image/jpeg,image/webp,image/png"
+                  onChange={handleBgFileChange}
+                />
+              </section>
             </div>
+          </article>
+        </main>
 
-          </div>
-        </div>
-
-        {/* Modal Footer Controls */}
-        <div className={`px-6 py-4 border-t flex items-center justify-between shrink-0 ${
-          isDark ? 'border-slate-800/80 bg-[#0A0F1D]' : 'border-slate-200 bg-slate-50/70'
-        }`}>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={handleClose}
-              className={`px-4 py-2 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
-                isDark ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-300 text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              Cancel
-            </button>
-          </div>
-
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              disabled={!canSave}
-              onClick={() => handleSave(false)}
-              className={`px-4 py-2 rounded-lg border text-xs font-bold cursor-pointer transition-colors disabled:opacity-50 ${
-                isDark
-                  ? 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
-                  : 'border-slate-300 bg-white text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              Save draft
-            </button>
-
-            <button
-              type="button"
-              disabled={!canSave}
-              onClick={() => handleSave(true)}
-              className="px-5 py-2 rounded-lg bg-orange-600 hover:bg-orange-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-md cursor-pointer transition-transform active:scale-95 disabled:opacity-50"
-            >
-              <span>{editingSlider ? 'Update slider' : 'Publish slider'}</span>
-            </button>
-          </div>
-        </div>
-
+        <footer className="pm-fse-footer">
+          <button
+            type="button"
+            className="pm-fse-cancel"
+            disabled={isSaving}
+            onClick={requestClose}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className="pm-fse-draft"
+            disabled={isSaving || isUploadingBg}
+            onClick={() => handleSubmit(true)}
+          >
+            {isSaving ? 'Saving...' : 'Save draft'}
+          </button>
+          <button
+            type="button"
+            className="pm-fse-primary"
+            disabled={isSaving || isUploadingBg}
+            onClick={() => handleSubmit(false)}
+          >
+            {isSaving ? 'Saving...' : editingSlider ? 'Update slider' : 'Publish slider'}
+          </button>
+        </footer>
       </div>
+
+      {/* Sub-dialog: Food Picker / Background Actions / Discard Confirm */}
+      {subDialog && (
+        <div
+          className="pm-fse-dialog-backdrop"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setSubDialog(null);
+          }}
+        >
+          <div className="pm-fse-dialog" role="dialog" aria-modal="true">
+            {subDialog === 'foodPicker' && (
+              <>
+                <div className="pm-fse-row">
+                  <h2>Choose food item</h2>
+                  <button
+                    type="button"
+                    className="pm-fse-x"
+                    aria-label="Close dialog"
+                    onClick={() => setSubDialog(null)}
+                  >
+                    <TemplateIcon name="close" />
+                  </button>
+                </div>
+                <p>Changing food loads its photo, price and title.</p>
+                {foods.length === 0 ? (
+                  <p style={{ marginTop: 12 }}>No food items found in this restaurant menu.</p>
+                ) : (
+                  foods.map((food) => {
+                    const isSel = String(food.id) === String(selectedFoodId);
+                    return (
+                      <button
+                        key={String(food.id)}
+                        type="button"
+                        className={`pm-fse-foodOption ${isSel ? 'pm-fse-foodOption-active' : ''}`}
+                        onClick={() => handlePickFood(food)}
+                      >
+                        <img className="pm-fse-thumb" src={food.image || ''} alt="" />
+                        <span className="pm-fse-foodName">
+                          <strong>{food.title}</strong>
+                          <small>
+                            {food.category || 'Menu'} · {currency}
+                            {Number(food.price || 0).toFixed(2)}
+                          </small>
+                        </span>
+                      </button>
+                    );
+                  })
+                )}
+              </>
+            )}
+
+            {subDialog === 'bgActions' && (
+              <>
+                <div className="pm-fse-row">
+                  <h2>Offer background</h2>
+                  <button
+                    type="button"
+                    className="pm-fse-x"
+                    aria-label="Close dialog"
+                    onClick={() => setSubDialog(null)}
+                  >
+                    <TemplateIcon name="close" />
+                  </button>
+                </div>
+                <div className="pm-fse-stack">
+                  <button
+                    type="button"
+                    className="pm-fse-btn"
+                    onClick={() => {
+                      setSubDialog(null);
+                      fileInputRef.current?.click();
+                    }}
+                  >
+                    Replace image
+                  </button>
+                  <button
+                    type="button"
+                    className="pm-fse-btn"
+                    onClick={() => {
+                      setSubDialog(null);
+                      setBgImage('');
+                      notify('Default background restored.');
+                    }}
+                  >
+                    Restore default
+                  </button>
+                </div>
+              </>
+            )}
+
+            {subDialog === 'discardConfirm' && (
+              <>
+                <div className="pm-fse-row">
+                  <h2>Discard unsaved changes?</h2>
+                  <button
+                    type="button"
+                    className="pm-fse-x"
+                    aria-label="Close dialog"
+                    onClick={() => setSubDialog(null)}
+                  >
+                    <TemplateIcon name="close" />
+                  </button>
+                </div>
+                <div className="pm-fse-stack">
+                  <p>Your last saved version will be kept.</p>
+                  <button
+                    type="button"
+                    className="pm-fse-btn"
+                    onClick={() => setSubDialog(null)}
+                  >
+                    Keep editing
+                  </button>
+                  <button
+                    type="button"
+                    className="pm-fse-btn pm-fse-primary"
+                    onClick={() => {
+                      setSubDialog(null);
+                      onClose();
+                    }}
+                  >
+                    Discard changes
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
+      {toastMsg && (
+        <div className="pm-fse-toast" role="status">
+          {toastMsg}
+        </div>
+      )}
     </div>
   );
 }
