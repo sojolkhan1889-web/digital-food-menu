@@ -24,21 +24,21 @@
   -webkit-user-select: text;
 }
 
-.pm-fse-host *,
-.pm-fse-host *::before,
-.pm-fse-host *::after {
+:where(.pm-fse-host) *,
+:where(.pm-fse-host) *::before,
+:where(.pm-fse-host) *::after {
   box-sizing: border-box;
   min-width: 0;
 }
 
-.pm-fse-host button,
-.pm-fse-host input,
-.pm-fse-host textarea {
+:where(.pm-fse-host) button,
+:where(.pm-fse-host) input,
+:where(.pm-fse-host) textarea {
   font: inherit;
   color: inherit;
 }
 
-.pm-fse-host button {
+:where(.pm-fse-host) button {
   border: 0;
   background: none;
   cursor: pointer;
@@ -51,48 +51,48 @@
   touch-action: manipulation;
 }
 
-.pm-fse-host button:hover:not(:disabled) {
+:where(.pm-fse-host) button:hover:not(:disabled) {
   filter: brightness(0.95);
 }
 
-.pm-fse-host button:active:not(:disabled) {
+:where(.pm-fse-host) button:active:not(:disabled) {
   transform: scale(0.98);
 }
 
-.pm-fse-host button:disabled {
+:where(.pm-fse-host) button:disabled {
   opacity: 0.55;
   cursor: default;
 }
 
-.pm-fse-host button:focus-visible,
-.pm-fse-host input:focus,
-.pm-fse-host textarea:focus {
+:where(.pm-fse-host) button:focus-visible,
+:where(.pm-fse-host) input:focus,
+:where(.pm-fse-host) textarea:focus {
   outline: 2px solid #ff8d48;
   outline-offset: 1px;
 }
 
-.pm-fse-host svg {
+:where(.pm-fse-host) svg {
   width: 18px;
   height: 18px;
   flex: none;
   vertical-align: middle;
 }
 
-.pm-fse-host h1,
-.pm-fse-host h2,
-.pm-fse-host h3,
-.pm-fse-host p {
+:where(.pm-fse-host) h1,
+:where(.pm-fse-host) h2,
+:where(.pm-fse-host) h3,
+:where(.pm-fse-host) p {
   margin: 0;
 }
 
-.pm-fse-host h1 {
+:where(.pm-fse-host) h1 {
   font-size: clamp(16px, 4.8vw, 20px);
   letter-spacing: -0.4px;
   font-weight: 700;
   line-height: 1.25;
 }
 
-.pm-fse-host h2 {
+:where(.pm-fse-host) h2 {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -101,14 +101,14 @@
   line-height: 1.3;
 }
 
-.pm-fse-host h2 svg {
+:where(.pm-fse-host) h2 svg {
   color: var(--orange);
   width: 20px;
   height: 20px;
 }
 
-.pm-fse-host p,
-.pm-fse-host small {
+:where(.pm-fse-host) p,
+:where(.pm-fse-host) small {
   font-size: 12px;
   color: var(--sub);
   display: block;
@@ -246,20 +246,20 @@
 }
 
 .pm-fse-label,
-.pm-fse-host label {
+:where(.pm-fse-host) label {
   font-size: 13px;
   color: #344157;
   font-weight: 700;
   display: block;
 }
 
-.pm-fse-host em {
+:where(.pm-fse-host) em {
   font-style: normal;
   color: var(--orange);
 }
 
-.pm-fse-host input,
-.pm-fse-host textarea,
+:where(.pm-fse-host) input,
+:where(.pm-fse-host) textarea,
 .pm-fse-pick {
   border: 1px solid #cdd5df;
   border-radius: 9px;
@@ -274,17 +274,17 @@
   color: #111c30;
 }
 
-.pm-fse-host label input,
-.pm-fse-host label textarea,
+:where(.pm-fse-host) label input,
+:where(.pm-fse-host) label textarea,
 .pm-fse-pick {
   margin-top: 8px;
 }
 
-.pm-fse-host textarea {
+:where(.pm-fse-host) textarea {
   resize: vertical;
 }
 
-.pm-fse-host label small,
+:where(.pm-fse-host) label small,
 .pm-fse-hint {
   margin-top: 10px;
   font-weight: 400;
@@ -397,8 +397,8 @@
 }
 
 .pm-fse-item input {
-  padding: 8px;
-  font-size: 13px;
+  padding: 8px 10px;
+  font-size: 14px;
 }
 
 .pm-fse-item button {
@@ -437,6 +437,7 @@
   border-radius: 10px;
   height: 42px;
   font-size: 13px;
+  padding-inline: 14px;
 }
 
 .pm-fse-addRow {
@@ -591,8 +592,10 @@
   color: #170e05 !important;
   min-height: 38px;
   border-radius: 24px;
-  padding: 7px 12px;
+  padding: 7px 14px;
   font-size: 13px;
+  gap: 7px;
+  white-space: nowrap;
 }
 
 .pm-fse-menuCopy {
@@ -743,10 +746,41 @@
 }
 
 .pm-fse-foodOption {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 12px;
+  text-align: left;
+  width: 100%;
+  padding: 9px 11px;
   border: 1px solid var(--line) !important;
   border-radius: 10px;
   margin-top: 12px;
   background: #ffffff;
+}
+
+.pm-fse-dialog .pm-fse-foodOption .pm-fse-foodName {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  text-align: left;
+}
+
+.pm-fse-dialog .pm-fse-foodOption .pm-fse-foodName strong {
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+}
+
+.pm-fse-dialog .pm-fse-foodOption .pm-fse-foodName small {
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.3;
+}
+
+.pm-fse-dialog .pm-fse-foodOption .pm-fse-thumb {
+  width: 48px;
+  height: 48px;
 }
 
 .pm-fse-foodOption-active {
@@ -978,8 +1012,8 @@
   }
 
   .pm-fse-item input {
-    font-size: 12px;
-    padding-inline: 5px;
+    font-size: 14px;
+    padding-inline: 7px;
   }
 
   .pm-fse-foodName {

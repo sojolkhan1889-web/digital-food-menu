@@ -1840,3 +1840,13 @@ This file records all architectural specifications, resolved issues, feature imp
 - **Awaited Slider Save Pipeline (`menuStore.js`, `App.jsx`, `RestaurantPanel.jsx`):**
   - `syncSliderToSupabase()` invalidates remote cache before & after `upsert` and returns `{ ok, error }`.
   - `handleAddFeaturedSlider` and `<FeaturedSliderWizard onSave>` await DB confirmation, keep the modal open on error, and show draft/update/create success notices accurately.
+
+### Fix: `FeaturedSliderWizard` CSS Specificity Alignment, `14px` Input/Description & Food Picker Popup (Dec 20, 2026)
+- **Root Cause:** Base element resets inside `featuredSliderEditor.css` used `.pm-fse-host button` and `.pm-fse-host p` (specificity `(0,1,1)`), which overrode single-class component styles `.pm-fse-foodOption`, `.pm-fse-gold`, `.pm-fse-hint`, and `.pm-fse-add` (specificity `(0,1,0)`). In addition, `.pm-fse-foodName` switched to `display: flex` on `>= 760px`, distorting rows inside the Food Picker popup dialog.
+- **Fixes Applied:**
+  - `featuredSliderEditor.css`: Switched all base element resets to `:where(.pm-fse-host) <tag>` (zero wrapper specificity) so button padding, borders, backgrounds, flex alignment, and inline `(i)` hint layout match the approved HTML template across all breakpoints.
+  - Added `.pm-fse-dialog .pm-fse-foodOption .pm-fse-foodName` (`display: grid; gap: 3px; flex: 1; text-align: left;`) and `48×48` thumbnail sizing so Food Picker rows stack Title + `Category · Price` cleanly on the left at all viewports.
+  - Restored `.pm-fse-gold` padding/spacing (`padding: 7px 14px; gap: 7px; white-space: nowrap;`) and `.pm-fse-add` border/background (`#fff8f3`, `1px solid #ffbd97`, `padding-inline: 14px`).
+  - Set `.pm-fse-item input` (`What's included` item inputs) to `font-size: 14px` (including `<= 395px`).
+  - `App.jsx`: Updated frontend **Food Details & Customization** modal description to `text-[14px] leading-[1.6] mt-3.5 mb-1.5` with clean header padding (`pb-4` / `pb-1`).
+- **Permanent Prevention Rule (Template CSS Scoping):** Whenever porting standalone HTML template CSS under a wrapper class (e.g., `.pm-fse-host`), **ALWAYS** wrap base element resets in `:where(.pm-fse-host) <tag>` so they NEVER override single-class component rules (`.btn`, `.gold`, `.hint`, `.add`, `.foodOption`), and always explicitly scope dialog children against desktop breakpoint overrides before running `npm run build`.

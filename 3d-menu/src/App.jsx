@@ -5536,7 +5536,7 @@ export default function App() {
             </div>
 
             {/* Header: Title, Category & Description */}
-            <div className={`pt-1 sm:pt-1.5 shrink-0 ${(hasCustomOptions && !currentFeaturedOffer) ? 'pb-3 border-b border-white/10' : 'pb-0'}`}>
+            <div className={`pt-1 sm:pt-1.5 shrink-0 ${(hasCustomOptions && !currentFeaturedOffer) ? 'pb-4 border-b border-white/10' : 'pb-1'}`}>
               <div className="mb-3 sm:mb-3.5">
                 <h2 className={`text-white font-black text-xl sm:text-2xl leading-tight ${customerLanguage === 'bn' ? 'tracking-normal [word-spacing:0.18em] font-bengali' : 'tracking-tight'}`}>
                   {translateFoodTitle(activeFood, customerLanguage)}
@@ -5574,7 +5574,7 @@ export default function App() {
                   </span>
                 </span>
               </div>
-              <p className="text-slate-300 text-xs sm:text-sm leading-relaxed font-normal">
+              <p className="text-slate-300 text-[14px] leading-[1.6] font-normal mt-3.5 mb-1.5">
                 {translateFoodDescription(activeFood, customerLanguage)}
               </p>
             </div>
