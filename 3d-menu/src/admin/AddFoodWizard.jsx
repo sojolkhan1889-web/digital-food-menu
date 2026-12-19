@@ -71,6 +71,8 @@ export default function AddFoodWizard({
 
   // Global delete confirmation modal state
   const [deleteConfirm, setDeleteConfirm] = useState(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
   const requestDelete = (title, onConfirm) => {
     setDeleteConfirm({ title, onConfirm });
   };
@@ -155,6 +157,7 @@ export default function AddFoodWizard({
     setCurrentStep(1);
     setShowGuidelines(false);
     setOpenSizeIndex(0);
+    setSaveError('');
     if (editingFood) {
       setFoodName(editingFood.title || '');
       setFoodNameNative(
@@ -208,18 +211,22 @@ export default function AddFoodWizard({
                     choiceGroupName: p.addonsConfig.choiceGroupName || (p.name ? `${p.name} Add-ons` : 'Extra Add-ons'),
                     selectionType: p.addonsConfig.selectionType || 'multiple',
                     maxSelections: Number(p.addonsConfig.maxSelections || 3),
-                    extraOptions: Array.isArray(p.addonsConfig.addons)
-                      ? p.addonsConfig.addons.map(a => ({
-                          name: a.name || '',
-                          nameNative: a.name_native || a.name_bn || a.nameNative || '',
-                          price: String(a.price || 0)
-                        }))
-                      : []
+                    extraOptions: (Array.isArray(p.addonsConfig.addons)
+                      ? p.addonsConfig.addons
+                      : (Array.isArray(p.addonsConfig.extraOptions) ? p.addonsConfig.extraOptions : [])
+                    ).map(a => ({
+                      name: a.name || '',
+                      nameNative: a.name_native || a.name_bn || a.nameNative || '',
+                      price: String(a.price ?? 0)
+                    }))
                   }
                 : undefined
             };
           }));
-        setDefaultSizeIndex(0);
+        const savedDefIdx = editingFood.customizable?.defaultSizeIndex !== undefined
+          ? Number(editingFood.customizable.defaultSizeIndex)
+          : Math.max(0, editingFood.customizable.portions.findIndex(p => p.isDefault));
+        setDefaultSizeIndex(Number.isFinite(savedDefIdx) && savedDefIdx >= 0 ? savedDefIdx : 0);
         setSinglePrice('');
         setSingleOldPrice('');
         setDiscountMode('none');
@@ -265,7 +272,12 @@ export default function AddFoodWizard({
 
       const hasGlobalAddons = editingFood.customizable?.addons && editingFood.customizable.addons.length > 0;
       const firstPortionAddonIdx = hasPortions
-        ? editingFood.customizable.portions.findIndex(p => Array.isArray(p?.addonsConfig?.addons) && p.addonsConfig.addons.length > 0)
+        ? editingFood.customizable.portions.findIndex(p => {
+            const list = Array.isArray(p?.addonsConfig?.addons)
+              ? p.addonsConfig.addons
+              : (Array.isArray(p?.addonsConfig?.extraOptions) ? p.addonsConfig.extraOptions : []);
+            return list.length > 0;
+          })
         : -1;
       const hasPortionWiseAddons = firstPortionAddonIdx >= 0 || Boolean(editingFood.customizable?.portionWiseAddons);
 
@@ -725,7 +737,10 @@ export default function AddFoodWizard({
     : singlePrice !== '' && !isNaN(Number(singlePrice));
 
   // Save Execution
-  const handleFinalSave = () => {
+  const handleFinalSave = async () => {
+    if (isSaving) return;
+    setIsSaving(true);
+    setSaveError('');
     try {
       const activeDefaultPortion = hasDifferentSizes ? (portions[defaultSizeIndex] || portions[0]) : null;
       const basePriceNum = hasDifferentSizes ? Number(activeDefaultPortion?.price || 0) : Number(singlePrice || 0);
@@ -867,11 +882,18 @@ export default function AddFoodWizard({
         customizable: Object.keys(customizableData).length > 0 ? customizableData : undefined
       };
 
-      onSave(newFood);
+      const saveResult = await onSave(newFood);
+      if (saveResult && saveResult.ok === false) {
+        setSaveError(saveResult.error || 'Could not save changes to database. Please try again.');
+        return;
+      }
       resetForm();
       onClose();
     } catch (err) {
       console.error('Error saving food item:', err);
+      setSaveError(err?.message || 'Error saving food item. Please try again.');
+    } finally {
+      setIsSaving(false);
     }
   };
 
@@ -1036,6 +1058,12 @@ export default function AddFoodWizard({
             ? 'flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 md:p-6 space-y-5'
             : 'flex-1 overflow-y-auto p-5 sm:p-7 space-y-6'
         }>
+
+          {saveError && (
+            <div className="p-3 rounded-xl border border-red-500/40 bg-red-500/10 text-red-400 text-xs font-semibold">
+              {saveError}
+            </div>
+          )}
 
           {isMobileOrTablet && currentStep < 4 ? (
             <AddFoodWizardMobile
@@ -2758,6 +2786,7 @@ export default function AddFoodWizard({
             currentStep={currentStep}
             setCurrentStep={setCurrentStep}
             isOptimizingImage={isOptimizingImage}
+            isSaving={isSaving}
             canProceedStep1={canProceedStep1}
             canProceedStep2={canProceedStep2}
             resetForm={resetForm}
@@ -2802,15 +2831,20 @@ export default function AddFoodWizard({
             {editingFood && currentStep < 4 && (
               <button
                 type="button"
-                disabled={isOptimizingImage || !canProceedStep1}
+                disabled={isOptimizingImage || isSaving || !canProceedStep1}
                 onClick={handleFinalSave}
                 className={`px-5 py-2.5 rounded-lg font-semibold text-xs flex items-center gap-1.5 transition-colors cursor-pointer shadow-sm ${
-                  isOptimizingImage || !canProceedStep1
+                  isOptimizingImage || isSaving || !canProceedStep1
                     ? 'bg-emerald-600/50 text-white/70 cursor-not-allowed'
                     : 'bg-[#059669] hover:bg-[#047857] text-white'
                 }`}
               >
-                {isOptimizingImage ? (
+                {isSaving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : isOptimizingImage ? (
                   <>
                     <Loader2 className="w-3.5 h-3.5 animate-spin" />
                     <span>Uploading...</span>
@@ -2852,12 +2886,21 @@ export default function AddFoodWizard({
             ) : (
               <button
                 type="button"
-                disabled={isOptimizingImage}
+                disabled={isOptimizingImage || isSaving}
                 onClick={handleFinalSave}
-                className="px-6 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 text-white font-semibold text-xs flex items-center gap-2 cursor-pointer transition-colors shadow-sm"
+                className="px-6 py-2.5 rounded-lg bg-orange-600 hover:bg-orange-500 disabled:opacity-60 text-white font-semibold text-xs flex items-center gap-2 cursor-pointer transition-colors shadow-sm"
               >
-                <span>{editingFood ? 'Save changes' : 'Publish Food Item'}</span>
-                <ChevronRight className="w-4 h-4" />
+                {isSaving ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    <span>Saving...</span>
+                  </>
+                ) : (
+                  <>
+                    <span>{editingFood ? 'Save changes' : 'Publish Food Item'}</span>
+                    <ChevronRight className="w-4 h-4" />
+                  </>
+                )}
               </button>
             )}
           </div>

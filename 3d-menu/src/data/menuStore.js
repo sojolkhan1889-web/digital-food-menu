@@ -1107,11 +1107,17 @@ export const syncFoodToSupabase = async (food, restaurantId) => {
       }
     };
 
+    invalidateRemoteDataCache(payload.restaurant_id);
     const { error } = await supabase.from('food_items').upsert([payload]);
-    if (error) console.warn('Supabase food sync warning:', error);
-    else invalidateRemoteDataCache(payload.restaurant_id);
+    if (error) {
+      console.warn('Supabase food sync warning:', error);
+      return { ok: false, error: error.message || 'Database save failed' };
+    }
+    invalidateRemoteDataCache(payload.restaurant_id);
+    return { ok: true, error: null };
   } catch (err) {
     console.warn('Supabase food sync caught:', err);
+    return { ok: false, error: err?.message || 'Network error while saving food item' };
   }
 };
 

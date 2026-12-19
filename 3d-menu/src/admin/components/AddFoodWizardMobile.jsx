@@ -144,6 +144,7 @@ export function MobileWizardFooter({
   currentStep,
   setCurrentStep,
   isOptimizingImage,
+  isSaving = false,
   canProceedStep1,
   canProceedStep2,
   resetForm,
@@ -188,15 +189,20 @@ export function MobileWizardFooter({
         {editingFood && currentStep < 4 && (
           <button
             type="button"
-            disabled={isOptimizingImage || !canProceedStep1}
+            disabled={isOptimizingImage || isSaving || !canProceedStep1}
             onClick={handleFinalSave}
             className={`h-[38px] min-h-[38px] px-4 md:px-5 rounded-[9px] font-bold text-[13px] inline-flex items-center justify-center text-center gap-1.5 active:scale-98 transition-all cursor-pointer shadow-sm ${
-              isOptimizingImage || !canProceedStep1
+              isOptimizingImage || isSaving || !canProceedStep1
                 ? 'bg-emerald-600/50 text-white/70 cursor-not-allowed'
                 : 'bg-gradient-to-r from-[#009b71] to-[#008863] hover:brightness-110 text-white'
             }`}
           >
-            {isOptimizingImage ? (
+            {isSaving ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Saving...</span>
+              </>
+            ) : isOptimizingImage ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
                 <span className="hidden sm:inline">Uploading...</span>
@@ -239,12 +245,21 @@ export function MobileWizardFooter({
         ) : (
           <button
             type="button"
-            disabled={isOptimizingImage}
+            disabled={isOptimizingImage || isSaving}
             onClick={handleFinalSave}
-            className="h-[38px] min-h-[38px] min-w-[44%] md:min-w-[170px] px-4 rounded-[9px] bg-gradient-to-r from-[#009b71] to-[#008863] hover:brightness-110 text-white font-bold text-[13px] inline-flex items-center justify-center text-center gap-1.5 active:scale-98 cursor-pointer transition-all shadow-sm"
+            className="h-[38px] min-h-[38px] min-w-[44%] md:min-w-[170px] px-4 rounded-[9px] bg-gradient-to-r from-[#009b71] to-[#008863] hover:brightness-110 disabled:opacity-60 text-white font-bold text-[13px] inline-flex items-center justify-center text-center gap-1.5 active:scale-98 cursor-pointer transition-all shadow-sm"
           >
-            <Check className="w-4 h-4 stroke-[2.8]" />
-            <span>{editingFood ? 'Save changes' : 'Publish Food Item'}</span>
+            {isSaving ? (
+              <>
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                <span>Saving...</span>
+              </>
+            ) : (
+              <>
+                <Check className="w-4 h-4 stroke-[2.8]" />
+                <span>{editingFood ? 'Save changes' : 'Publish Food Item'}</span>
+              </>
+            )}
           </button>
         )}
       </div>

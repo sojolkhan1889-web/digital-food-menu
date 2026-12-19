@@ -1404,7 +1404,7 @@ export default function App() {
   }, [activeFeaturedSliders, publishedFoods]);
 
   // Handlers for Restaurant Manager (Local Storage + Supabase sync)
-  const handleAddFoodFromPanel = (savedFood) => {
+  const handleAddFoodFromPanel = async (savedFood) => {
     const exists = foodsList.some(f => String(f.id) === String(savedFood.id));
     let updated;
     if (exists) {
@@ -1415,8 +1415,8 @@ export default function App() {
     setFoodsList(updated);
     saveStoredFoods(updated, currentRestoId);
 
-    // Sync to Supabase scoped to current restaurant
-    syncFoodToSupabase(savedFood, currentRestoId);
+    // Sync to Supabase scoped to current restaurant and await confirmation
+    const syncResult = await syncFoodToSupabase(savedFood, currentRestoId);
 
     // Immediately update any featured slider linked to this food item so the new image reflects instantly
     setFeaturedSliders(prev => {
@@ -1454,6 +1454,7 @@ export default function App() {
       setActiveCategory('All Items');
       setCurrentIndex(0);
     }
+    return syncResult;
   };
 
   const handleDeleteFoodFromPanel = (foodId) => {

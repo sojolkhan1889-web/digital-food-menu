@@ -5079,9 +5079,13 @@ export default function RestaurantPanel({
           setIsWizardOpen(false);
           setEditingFood(null);
         }}
-        onSave={(savedFood) => {
-          onAddFood(savedFood);
+        onSave={async (savedFood) => {
+          const result = await onAddFood(savedFood);
+          if (result && result.ok === false) {
+            return result;
+          }
           setEditingFood(null);
+          return result;
         }}
         categories={categories}
         editingFood={editingFood}

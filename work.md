@@ -1822,3 +1822,11 @@ This file records all architectural specifications, resolved issues, feature imp
   - Changed the `useEffect` reset dependency from `[isOpen, editingFood]` to `[isOpen, editingFood?.id]` so parent object refreshes do not wipe in-progress edits.
 - **`Extra price` Currency Symbol Size (`AddFoodWizardMobile.jsx`):**
   - Wrapped `{currency}` in `<span className="font-noto-bengali text-[15px] leading-none font-bold inline-block align-middle">{currency}</span>` so `৳` clearly matches the `Extra price` label height.
+
+### Fix: Permanent Persistence for Food Save & Portion-Wise Extra Choices (`menuStore.js`, `App.jsx`, `RestaurantPanel.jsx`, `AddFoodWizard.jsx`, `AddFoodWizardMobile.jsx`, Dec 19, 2026)
+- **Root Cause:** `syncFoodToSupabase()` was invoked fire-and-forget from `App.jsx`, so clicking `Update` / `Save changes` closed the modal immediately before Supabase `upsert` completed. Reloading the page right away aborted the request or failed silently (leaving `Double Smash Burger Combo` in `food_items` without its new `portions` / `addonsConfig`).
+- **Fix:**
+  - `menuStore.js`: Invalidated remote cache before and after `food_items` `upsert` and returned `{ ok, error }`.
+  - `App.jsx` & `RestaurantPanel.jsx`: Made `handleAddFoodFromPanel` and `<AddFoodWizard onSave>` `async`, awaiting DB confirmation and keeping the modal open on error.
+  - `AddFoodWizard.jsx` & `AddFoodWizardMobile.jsx`: Added `isSaving` / `saveError` states, disabled save buttons with spinner (`Saving...`) until Supabase confirms save, showed inline error banner on failure, and hardened `resetForm()` to hydrate both `addonsConfig.addons` and `addonsConfig.extraOptions` plus saved `defaultSizeIndex`.
+- **Verification:** `npm run build` passed cleanly (`Exit code 0`).
