@@ -932,8 +932,21 @@
     margin-inline: -5px;
   }
 
-  .pm-fse-editor {
+  .pm-fse-host {
+    display: flex;
+    align-items: stretch;
+    justify-content: flex-start;
+    top: var(--vv-top, 0px);
+    bottom: auto;
     height: var(--visible, 100dvh);
+    background: var(--pale);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .pm-fse-editor {
+    height: 100%;
+    width: 100%;
   }
 }
 

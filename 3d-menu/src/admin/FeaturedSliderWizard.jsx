@@ -198,14 +198,17 @@ export default function FeaturedSliderWizard({
     const syncHeight = () => {
       if (hostRef.current && window.visualViewport && window.visualViewport.scale === 1) {
         hostRef.current.style.setProperty('--visible', `${window.visualViewport.height}px`);
+        hostRef.current.style.setProperty('--vv-top', `${window.visualViewport.offsetTop}px`);
       }
     };
     syncHeight();
     window.visualViewport?.addEventListener('resize', syncHeight);
+    window.visualViewport?.addEventListener('scroll', syncHeight);
 
     return () => {
       document.body.style.overflow = prevOverflow;
       window.visualViewport?.removeEventListener('resize', syncHeight);
+      window.visualViewport?.removeEventListener('scroll', syncHeight);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
       if (prevFocusRef.current && typeof prevFocusRef.current.focus === 'function') {
         try {
@@ -1274,14 +1277,25 @@ export default function FeaturedSliderWizard({
           >
             {isSaving ? 'Saving...' : 'Save draft'}
           </button>
-          <button
-            type="button"
-            className="pm-fse-primary"
-            disabled={isSaving || isUploadingBg}
-            onClick={() => handleSubmit(false)}
-          >
-            {isSaving ? 'Saving...' : editingSlider ? 'Update slider' : 'Publish slider'}
-          </button>
+          {!isWide && activeTab !== 'preview' ? (
+            <button
+              type="button"
+              className="pm-fse-primary"
+              disabled={isSaving}
+              onClick={() => switchTab(activeTab === 'offer' ? 'includes' : 'preview')}
+            >
+              Next
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="pm-fse-primary"
+              disabled={isSaving || isUploadingBg}
+              onClick={() => handleSubmit(false)}
+            >
+              {isSaving ? 'Saving...' : editingSlider ? 'Update Slider' : 'Publish Slider'}
+            </button>
+          )}
         </footer>
       </div>
 
