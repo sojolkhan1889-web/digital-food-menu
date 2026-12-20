@@ -139,7 +139,10 @@ import {
   unlockBrowserAudio
 } from './super/voiceOrderAlertService';
 import {
+  AVAILABLE_LANGUAGES,
   getRestaurantPrimaryLanguage,
+  getQuickCategorySuggestions,
+  getCommonFoodTypeSuggestions,
   initialCategoryTranslations,
   initialSubcategoryTranslations
 } from '../utils/translations';
@@ -315,11 +318,6 @@ export default function RestaurantPanel({
   );
   const isPremiumActive = hasDashboardAccess || hasOrderManageAccess || hasPaymentsAccess;
 
-  // Dynamic primary native language for the registered restaurant country
-  const nativeLang = useMemo(() => {
-    return getRestaurantPrimaryLanguage(restaurantProfile || activeRestaurant || { currency: restaurantProfile?.currency || '৳' });
-  }, [restaurantProfile, activeRestaurant]);
-
   // Helper to determine initial active tab from URL query param or hash (Supports Open in New Tab)
   const getInitialActiveTab = () => {
     if (typeof window !== 'undefined') {
@@ -494,6 +492,8 @@ export default function RestaurantPanel({
     password: restaurantProfile?.password || 'admin123',
     confirmPassword: restaurantProfile?.password || 'admin123',
     currency: restaurantProfile?.currency || '৳',
+    nativeLanguage: restaurantProfile?.nativeLanguage || restaurantProfile?.language || getRestaurantPrimaryLanguage(restaurantProfile, activeRestaurant).code,
+    language: restaurantProfile?.nativeLanguage || restaurantProfile?.language || getRestaurantPrimaryLanguage(restaurantProfile, activeRestaurant).code,
     tableCount: restaurantProfile?.tableCount || 12,
     vatEnabled: restaurantProfile?.vatEnabled !== undefined ? Boolean(restaurantProfile.vatEnabled) : (restaurantProfile?.vat_enabled !== undefined ? Boolean(restaurantProfile.vat_enabled) : true),
     vatType: restaurantProfile?.vatType || 'percentage', // 'percentage' | 'flat'
@@ -575,6 +575,7 @@ export default function RestaurantPanel({
         email: restaurantProfile.email || '',
         phone: restaurantProfile.phone || '',
         currency: restaurantProfile.currency || '',
+        nativeLanguage: restaurantProfile.nativeLanguage || restaurantProfile.language || '',
         tableCount: restaurantProfile.tableCount || '',
         vatEnabled: remoteVatEnabled,
         vatType: restaurantProfile.vatType || '',
@@ -596,6 +597,8 @@ export default function RestaurantPanel({
         email: restaurantProfile.email || prev.email,
         phone: restaurantProfile.phone || prev.phone,
         currency: restaurantProfile.currency || prev.currency,
+        nativeLanguage: restaurantProfile.nativeLanguage || restaurantProfile.language || prev.nativeLanguage,
+        language: restaurantProfile.nativeLanguage || restaurantProfile.language || prev.language,
         tableCount: restaurantProfile.tableCount || prev.tableCount,
         vatEnabled: remoteVatEnabled !== undefined ? remoteVatEnabled : prev.vatEnabled,
         vatType: restaurantProfile.vatType || prev.vatType,
@@ -619,6 +622,16 @@ export default function RestaurantPanel({
   const [chatInput, setChatInput] = useState('');
 
   const currency = profileForm.currency || '$';
+
+  // Dynamic primary native language synced live with the Settings dropdown
+  const nativeLang = useMemo(() => {
+    return getRestaurantPrimaryLanguage({
+      ...(restaurantProfile || {}),
+      nativeLanguage: profileForm.nativeLanguage || restaurantProfile?.nativeLanguage,
+      language: profileForm.nativeLanguage || restaurantProfile?.language,
+      currency: profileForm.currency || restaurantProfile?.currency || '৳'
+    }, activeRestaurant);
+  }, [restaurantProfile, activeRestaurant, profileForm.nativeLanguage, profileForm.currency]);
 
   // De-duplicate categories for filter dropdowns
   const uniqueCategories = useMemo(() => {
@@ -3247,27 +3260,18 @@ export default function RestaurantPanel({
 
                 <div className="flex flex-wrap items-center gap-2 mt-4 pt-3 border-t border-slate-200 dark:border-slate-800">
                   <span className="text-xs text-slate-500 font-semibold">Quick Suggestions:</span>
-                  {[
-                    { en: 'Main Course', native: 'প্রধান খাবার' },
-                    { en: 'Appetizers', native: 'অ্যাপেটাইজার' },
-                    { en: 'Beverages', native: 'পানীয়' },
-                    { en: 'Dessert', native: 'ডেজার্ট' },
-                    { en: 'Chef Specials', native: 'শেফ স্পেশাল' },
-                    { en: 'Seafood', native: 'সামুদ্রিক খাবার' },
-                    { en: 'Snacks', native: 'স্ন্যাক্স' },
-                    { en: 'Fast Food', native: 'ফাস্ট ফুড' }
-                  ].map(cat => (
+                  {getQuickCategorySuggestions(nativeLang.code).map(cat => (
                     <button
                       key={cat.en}
                       type="button"
                       onClick={() => {
                         setNewCategoryName(cat.en);
-                        setNewCategoryNameNative(cat.native);
+                        setNewCategoryNameNative(cat.native || '');
                       }}
                       className={`px-2.5 py-1 rounded-[5px] text-xs border cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
                         }`}
                     >
-                      + {cat.en} <span className="opacity-70 text-xs">({cat.native})</span>
+                      + {cat.en}{cat.native ? <span className="opacity-70 text-xs"> ({cat.native})</span> : null}
                     </button>
                   ))}
                 </div>
@@ -3564,27 +3568,18 @@ export default function RestaurantPanel({
 
                 <div className="flex flex-wrap items-center gap-2 mt-4 pt-3 border-t border-slate-200 dark:border-slate-800">
                   <span className="text-xs text-slate-500 font-semibold">Common Food Types:</span>
-                  {[
-                    { en: 'Biryani & Rice', native: 'বিরিয়ানি ও রাইস' },
-                    { en: 'Burgers', native: 'বার্গার' },
-                    { en: 'Sourdough Pizza', native: 'সাওয়ারডাফ পিজ্জা' },
-                    { en: 'Crispy Chicken', native: 'ক্রিস্পি চিকেন' },
-                    { en: 'Chilled Coffee', native: 'কোল্ড কফি' },
-                    { en: 'Mocktails', native: 'মকটেল' },
-                    { en: 'Kunafa & Sweets', native: 'কুনাফা ও সুইটস' },
-                    { en: 'Artisan Gelato', native: 'আর্টিসান জেলাটো' }
-                  ].map(type => (
+                  {getCommonFoodTypeSuggestions(nativeLang.code).map(type => (
                     <button
                       key={type.en}
                       type="button"
                       onClick={() => {
                         setNewSubcategoryName(type.en);
-                        setNewSubcategoryNameNative(type.native);
+                        setNewSubcategoryNameNative(type.native || '');
                       }}
                       className={`px-2.5 py-1 rounded-[5px] text-xs border cursor-pointer ${isDark ? 'bg-slate-800 border-slate-700 text-slate-300 hover:text-white' : 'bg-slate-100 border-slate-200 text-slate-700 hover:bg-slate-200'
                         }`}
                     >
-                      + {type.en} <span className="opacity-70 text-xs">({type.native})</span>
+                      + {type.en}{type.native ? <span className="opacity-70 text-xs"> ({type.native})</span> : null}
                     </button>
                   ))}
                 </div>
@@ -3990,6 +3985,31 @@ export default function RestaurantPanel({
                           <option value="₹">INR (₹)</option>
                           <option value="AED">AED (د.إ)</option>
                           <option value="SAR">SAR (﷼)</option>
+                        </select>
+                        <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label className={`text-xs sm:text-sm font-semibold block mb-2 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
+                        Native Menu Language
+                      </label>
+                      <div className="relative">
+                        <select
+                          value={profileForm.nativeLanguage || nativeLang.code}
+                          onChange={(e) => setProfileForm({
+                            ...profileForm,
+                            nativeLanguage: e.target.value,
+                            language: e.target.value
+                          })}
+                          className={`w-full appearance-none pl-3.5 pr-10 py-2.5 rounded-[5px] border text-sm sm:text-base font-semibold focus:outline-none focus:border-orange-500 cursor-pointer ${isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                            }`}
+                        >
+                          {AVAILABLE_LANGUAGES.filter(l => l.code !== 'en').map(langOpt => (
+                            <option key={langOpt.code} value={langOpt.code}>
+                              {langOpt.flag} {langOpt.country ? `${langOpt.country} — ` : ''}{langOpt.name} ({langOpt.nativeName})
+                            </option>
+                          ))}
                         </select>
                         <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                       </div>
@@ -5090,7 +5110,11 @@ export default function RestaurantPanel({
         categories={categories}
         editingFood={editingFood}
         currency={currency}
-        restaurant={restaurantProfile || activeRestaurant}
+        restaurant={{
+          ...(restaurantProfile || activeRestaurant || {}),
+          nativeLanguage: profileForm.nativeLanguage || restaurantProfile?.nativeLanguage,
+          language: profileForm.nativeLanguage || restaurantProfile?.language
+        }}
         theme={theme}
       />
 
@@ -5127,7 +5151,11 @@ export default function RestaurantPanel({
         foods={foods}
         editingSlider={editingSlider}
         currency={currency}
-        restaurant={restaurantProfile}
+        restaurant={{
+          ...(restaurantProfile || activeRestaurant || {}),
+          nativeLanguage: profileForm.nativeLanguage || restaurantProfile?.nativeLanguage,
+          language: profileForm.nativeLanguage || restaurantProfile?.language
+        }}
         theme={theme}
       />
 

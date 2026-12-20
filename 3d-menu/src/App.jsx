@@ -508,18 +508,20 @@ export default function App() {
   // Keep formatPrice and localization synced with active customer language
   setGlobalAppLanguage(customerLanguage);
 
-  // Sync document language attribute and font helper class on customer language change
+  // Sync document language attribute, direction (RTL/LTR), and font helper class
   useEffect(() => {
     setGlobalAppLanguage(customerLanguage || 'en');
     if (typeof document !== 'undefined') {
       document.documentElement.lang = customerLanguage || 'en';
+      document.documentElement.dir =
+        customerLanguage !== 'en' && restaurantPrimaryLang?.dir === 'rtl' ? 'rtl' : 'ltr';
       if (customerLanguage === 'bn') {
         document.body.classList.add('lang-bn');
       } else {
         document.body.classList.remove('lang-bn');
       }
     }
-  }, [customerLanguage]);
+  }, [customerLanguage, restaurantPrimaryLang?.dir]);
 
   const [tableNumber, setTableNumber] = useState(() => {
     if (typeof window !== 'undefined') {
@@ -5328,8 +5330,8 @@ export default function App() {
             title="Change Language"
           >
             <Globe className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
-            <span className={`leading-none select-none whitespace-nowrap ${customerLanguage === 'bn' ? 'font-bold text-[12px] tracking-normal font-bengali' : 'font-extrabold text-xs uppercase tracking-wider'}`}>
-              {customerLanguage === 'bn' ? 'বাংলা' : 'EN'}
+            <span className={`leading-none select-none whitespace-nowrap ${customerLanguage === 'bn' ? 'font-bold text-[12px] tracking-normal font-bengali' : customerLanguage !== 'en' ? 'font-bold text-[12px] tracking-normal' : 'font-extrabold text-xs uppercase tracking-wider'}`}>
+              {customerLanguage !== 'en' ? (restaurantPrimaryLang?.nativeName || 'বাংলা') : 'EN'}
             </span>
             <ChevronDown className="w-2.5 h-2.5 text-white/80 stroke-[2.5] shrink-0" />
           </button>
@@ -5623,15 +5625,15 @@ export default function App() {
                     <div className="space-y-2">
                       {/* Badge */}
                       <div className="inline-flex items-center px-3 py-1 rounded-full border border-[#F59E0B] bg-black/40 text-[#F59E0B] text-[11px] sm:text-xs font-bold uppercase tracking-wider w-fit shadow-xs">
-                        {customerLanguage === 'bn' && (currentFeaturedOffer.badge_bn || currentFeaturedOffer.badge_native)
-                          ? (currentFeaturedOffer.badge_bn || currentFeaturedOffer.badge_native)
+                        {customerLanguage !== 'en' && (currentFeaturedOffer.badge_native || currentFeaturedOffer.badge_bn)
+                          ? (currentFeaturedOffer.badge_native || currentFeaturedOffer.badge_bn)
                           : formatBadgeText(currentFeaturedOffer.badge || 'DHAMAKA OFFER', customerLanguage)}
                       </div>
 
                       {/* Title */}
                       <h3 className={`text-white font-black text-xl sm:text-2xl leading-tight ${customerLanguage === 'bn' ? 'tracking-normal [word-spacing:0.18em] font-bengali' : 'tracking-tight'}`}>
-                        {customerLanguage === 'bn' && (currentFeaturedOffer.title_bn || currentFeaturedOffer.title_native)
-                          ? (currentFeaturedOffer.title_bn || currentFeaturedOffer.title_native)
+                        {customerLanguage !== 'en' && (currentFeaturedOffer.title_native || currentFeaturedOffer.title_bn)
+                          ? (currentFeaturedOffer.title_native || currentFeaturedOffer.title_bn)
                           : translateFoodTitle(currentFeaturedOffer.title, customerLanguage)}
                       </h3>
 
@@ -5639,15 +5641,15 @@ export default function App() {
                       <div className="pt-1.5 space-y-1.5">
                         {isDescription ? (
                           <p className="text-slate-300 text-xs sm:text-sm leading-relaxed line-clamp-3">
-                            {(customerLanguage === 'bn' && (currentFeaturedOffer.subtitle_bn || currentFeaturedOffer.subtitle_native))
-                              ? (currentFeaturedOffer.subtitle_bn || currentFeaturedOffer.subtitle_native)
+                            {(customerLanguage !== 'en' && (currentFeaturedOffer.subtitle_native || currentFeaturedOffer.subtitle_bn))
+                              ? (currentFeaturedOffer.subtitle_native || currentFeaturedOffer.subtitle_bn)
                               : currentFeaturedOffer.subtitle}
                           </p>
                         ) : (
                           <div>
                             <p className="text-xs sm:text-[13px] font-bold text-white mb-1.5">
-                              {(customerLanguage === 'bn' && (currentFeaturedOffer.includedHeading_bn || currentFeaturedOffer.includedHeading_native))
-                                ? (currentFeaturedOffer.includedHeading_bn || currentFeaturedOffer.includedHeading_native)
+                              {(customerLanguage !== 'en' && (currentFeaturedOffer.includedHeading_native || currentFeaturedOffer.includedHeading_bn))
+                                ? (currentFeaturedOffer.includedHeading_native || currentFeaturedOffer.includedHeading_bn)
                                 : (currentFeaturedOffer.includedHeading || t('combo_includes', customerLanguage))}
                             </p>
                             <div className="space-y-1">

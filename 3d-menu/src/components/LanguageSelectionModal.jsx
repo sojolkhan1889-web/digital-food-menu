@@ -81,7 +81,10 @@ export default function LanguageSelectionModal({
                 <h3 className="text-white font-inter font-bold sm:font-extrabold text-lg sm:text-[19px] tracking-tight leading-snug">
                   Choose your language
                 </h3>
-                <p className="text-[13px] text-slate-300 font-hind-siliguri font-medium sm:font-semibold leading-tight mt-0.5">
+                <p
+                  dir={nativeLang.dir || 'ltr'}
+                  className="text-[13px] text-slate-300 font-hind-siliguri font-medium sm:font-semibold leading-tight mt-0.5"
+                >
                   {nativeLang.subtitle || "আপনার পছন্দের ভাষা বেছে নিন"}
                 </p>
               </div>
@@ -93,6 +96,7 @@ export default function LanguageSelectionModal({
               {/* Native Language (e.g., বাংলা) */}
               <button
                 type="button"
+                dir={nativeLang.dir || 'ltr'}
                 onClick={() => setSelectedCode(nativeLang.code)}
                 className={`p-3.5 sm:p-4 rounded-2xl flex items-center justify-between border-2 transition-all cursor-pointer select-none backdrop-blur-md ${
                   selectedCode === nativeLang.code

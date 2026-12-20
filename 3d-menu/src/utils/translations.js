@@ -2,27 +2,158 @@
 // Supports English, Bengali, and easily expandable to other international languages
 
 export const AVAILABLE_LANGUAGES = [
-  { code: 'en', name: 'English', nativeName: 'English', flag: '🇺🇸', dir: 'ltr' },
-  { code: 'bn', name: 'Bengali', nativeName: 'বাংলা', flag: '🇧🇩', dir: 'ltr' },
-  // Prepared for future international expansion:
-  { code: 'ar', name: 'Arabic', nativeName: 'العربية', flag: '🇸🇦', dir: 'rtl' },
-  { code: 'hi', name: 'Hindi', nativeName: 'हिन्दी', flag: '🇮🇳', dir: 'ltr' },
-  { code: 'ur', name: 'Urdu', nativeName: 'اردو', flag: '🇵🇰', dir: 'rtl' },
-  { code: 'zh', name: 'Chinese', nativeName: '中文', flag: '🇨🇳', dir: 'ltr' },
-  { code: 'es', name: 'Spanish', nativeName: 'Español', flag: '🇪🇸', dir: 'ltr' },
-  { code: 'fr', name: 'French', nativeName: 'Français', flag: '🇫🇷', dir: 'ltr' },
+  { code: 'bn', name: 'Bengali', country: 'Bangladesh', nativeName: 'বাংলা', subtitle: 'আপনার পছন্দের ভাষা বেছে নিন', optionalLabel: 'ঐচ্ছিক', flag: '🇧🇩', dir: 'ltr' },
+  { code: 'ur', name: 'Urdu', country: 'Pakistan', nativeName: 'اُردُو', subtitle: 'اپنی پسندیدہ زبان منتخب کریں', optionalLabel: 'اختیاری', flag: '🇵🇰', dir: 'rtl' },
+  { code: 'hi', name: 'Hindi', country: 'India', nativeName: 'हिन्दी', subtitle: 'अपनी पसंदीदा भाषा चुनें', optionalLabel: 'वैकल्पिक', flag: '🇮🇳', dir: 'ltr' },
+  { code: 'ar', name: 'Arabic', country: 'Saudi Arabia / UAE', nativeName: 'العربية', subtitle: 'اختر لغتك المفضلة', optionalLabel: 'اختياري', flag: '🇸🇦', dir: 'rtl' },
+  { code: 'ms', name: 'Malay', country: 'Malaysia', nativeName: 'Bahasa Melayu', subtitle: 'Pilih bahasa pilihan anda', optionalLabel: 'Pilihan', flag: '🇲🇾', dir: 'ltr' },
+  { code: 'id', name: 'Indonesian', country: 'Indonesia', nativeName: 'Bahasa Indonesia', subtitle: 'Pilih bahasa pilihan Anda', optionalLabel: 'Opsional', flag: '🇮🇩', dir: 'ltr' },
+  { code: 'tr', name: 'Turkish', country: 'Turkey', nativeName: 'Türkçe', subtitle: 'Tercih ettiğiniz dili seçin', optionalLabel: 'İsteğe bağlı', flag: '🇹🇷', dir: 'ltr' },
+  { code: 'es', name: 'Spanish', country: 'Spain / LatAm', nativeName: 'Español', subtitle: 'Elige tu idioma preferido', optionalLabel: 'Opcional', flag: '🇪🇸', dir: 'ltr' },
+  { code: 'fr', name: 'French', country: 'France', nativeName: 'Français', subtitle: 'Choisissez votre langue préférée', optionalLabel: 'Optionnel', flag: '🇫🇷', dir: 'ltr' },
+  { code: 'de', name: 'German', country: 'Germany', nativeName: 'Deutsch', subtitle: 'Wählen Sie Ihre bevorzugte Sprache', optionalLabel: 'Optional', flag: '🇩🇪', dir: 'ltr' },
+  { code: 'zh', name: 'Chinese', country: 'China', nativeName: '中文', subtitle: '选择您偏好的语言', optionalLabel: '可选', flag: '🇨🇳', dir: 'ltr' },
+  { code: 'th', name: 'Thai', country: 'Thailand', nativeName: 'ไทย', subtitle: 'เลือกภาษาที่คุณต้องการ', optionalLabel: 'ไม่บังคับ', flag: '🇹🇭', dir: 'ltr' },
+  { code: 'ne', name: 'Nepali', country: 'Nepal', nativeName: 'नेपाली', subtitle: 'आफ्नो मनपर्ने भाषा छान्नुहोस्', optionalLabel: 'ऐच्छिक', flag: '🇳🇵', dir: 'ltr' },
+  { code: 'ta', name: 'Tamil', country: 'Sri Lanka / India', nativeName: 'தமிழ்', subtitle: 'உங்கள் விருப்பமான மொழியைத் தேர்ந்தெடுக்கவும்', optionalLabel: 'விருப்பம்', flag: '🇱🇰', dir: 'ltr' },
+  { code: 'en', name: 'English', country: 'International', nativeName: 'English', subtitle: 'Choose your preferred language', optionalLabel: 'Optional', flag: '🇺🇸', dir: 'ltr' },
 ];
 
+export const getQuickCategorySuggestions = (langCode = 'bn') => {
+  const presets = {
+    bn: [
+      { en: 'Main Course', native: 'প্রধান খাবার' },
+      { en: 'Appetizers', native: 'অ্যাপেটাইজার' },
+      { en: 'Beverages', native: 'পানীয়' },
+      { en: 'Dessert', native: 'ডেজার্ট' },
+      { en: 'Chef Specials', native: 'শেফ স্পেশাল' },
+      { en: 'Seafood', native: 'সামুদ্রিক খাবার' },
+      { en: 'Snacks', native: 'স্ন্যাক্স' },
+      { en: 'Fast Food', native: 'ফাস্ট ফুড' }
+    ],
+    ur: [
+      { en: 'Main Course', native: 'مین کورس' },
+      { en: 'Appetizers', native: 'اسٹارٹرز' },
+      { en: 'Beverages', native: 'مشروبات' },
+      { en: 'Dessert', native: 'میٹھا' },
+      { en: 'Chef Specials', native: 'شیف اسپیشل' },
+      { en: 'Seafood', native: 'سی فوڈ' },
+      { en: 'Snacks', native: 'اسنیکس' },
+      { en: 'Fast Food', native: 'فاسٹ فوڈ' }
+    ],
+    hi: [
+      { en: 'Main Course', native: 'मुख्य भोजन' },
+      { en: 'Appetizers', native: 'स्टार्टर्स' },
+      { en: 'Beverages', native: 'पेय पदार्थ' },
+      { en: 'Dessert', native: 'मिठाई' },
+      { en: 'Chef Specials', native: 'शेफ स्पेशल' },
+      { en: 'Seafood', native: 'सीफूड' },
+      { en: 'Snacks', native: 'स्नैक्स' },
+      { en: 'Fast Food', native: 'फास्ट फूड' }
+    ],
+    ar: [
+      { en: 'Main Course', native: 'الطبق الرئيسي' },
+      { en: 'Appetizers', native: 'المقبلات' },
+      { en: 'Beverages', native: 'المشروبات' },
+      { en: 'Dessert', native: 'الحلويات' },
+      { en: 'Chef Specials', native: 'أطباق الشيف' },
+      { en: 'Seafood', native: 'المأكولات البحرية' },
+      { en: 'Snacks', native: 'وجبات خفيفة' },
+      { en: 'Fast Food', native: 'وجبات سريعة' }
+    ]
+  };
+  if (presets[langCode]) return presets[langCode];
+  return [
+    { en: 'Main Course', native: '' },
+    { en: 'Appetizers', native: '' },
+    { en: 'Beverages', native: '' },
+    { en: 'Dessert', native: '' },
+    { en: 'Chef Specials', native: '' },
+    { en: 'Seafood', native: '' },
+    { en: 'Snacks', native: '' },
+    { en: 'Fast Food', native: '' }
+  ];
+};
+
+export const getCommonFoodTypeSuggestions = (langCode = 'bn') => {
+  const presets = {
+    bn: [
+      { en: 'Biryani & Rice', native: 'বিরিয়ানি ও রাইস' },
+      { en: 'Burgers', native: 'বার্গার' },
+      { en: 'Sourdough Pizza', native: 'সাওয়ারডাফ পিজ্জা' },
+      { en: 'Crispy Chicken', native: 'ক্রিস্পি চিকেন' },
+      { en: 'Chilled Coffee', native: 'কোল্ড কফি' },
+      { en: 'Mocktails', native: 'মকটেল' },
+      { en: 'Kunafa & Sweets', native: 'কুনাফা ও সুইটস' },
+      { en: 'Artisan Gelato', native: 'আর্টিসান জেলাটো' }
+    ],
+    ur: [
+      { en: 'Biryani & Rice', native: 'بریانی اور چاول' },
+      { en: 'Burgers', native: 'برگرز' },
+      { en: 'Sourdough Pizza', native: 'پیزا' },
+      { en: 'Crispy Chicken', native: 'کرسپی چکن' },
+      { en: 'Chilled Coffee', native: 'کولڈ کافی' },
+      { en: 'Mocktails', native: 'موکٹیلز' },
+      { en: 'Kunafa & Sweets', native: 'کنافہ اور مٹھائیاں' },
+      { en: 'Artisan Gelato', native: 'آئس کریم' }
+    ],
+    hi: [
+      { en: 'Biryani & Rice', native: 'बिरयानी और चावल' },
+      { en: 'Burgers', native: 'बर्गर' },
+      { en: 'Sourdough Pizza', native: 'पिज़्ज़ा' },
+      { en: 'Crispy Chicken', native: 'क्रिस्पी चिकन' },
+      { en: 'Chilled Coffee', native: 'कोल्ड कॉफ़ी' },
+      { en: 'Mocktails', native: 'मॉकटेल' },
+      { en: 'Kunafa & Sweets', native: 'कुनाफ़ा और मिठाई' },
+      { en: 'Artisan Gelato', native: 'जिलेटो' }
+    ],
+    ar: [
+      { en: 'Biryani & Rice', native: 'برياني وأرز' },
+      { en: 'Burgers', native: 'برجر' },
+      { en: 'Sourdough Pizza', native: 'بيتزا' },
+      { en: 'Crispy Chicken', native: 'دجاج مقرمش' },
+      { en: 'Chilled Coffee', native: 'قهوة باردة' },
+      { en: 'Mocktails', native: 'موكتيل' },
+      { en: 'Kunafa & Sweets', native: 'كنافة وحلويات' },
+      { en: 'Artisan Gelato', native: 'جيلاتو' }
+    ]
+  };
+  if (presets[langCode]) return presets[langCode];
+  return [
+    { en: 'Biryani & Rice', native: '' },
+    { en: 'Burgers', native: '' },
+    { en: 'Sourdough Pizza', native: '' },
+    { en: 'Crispy Chicken', native: '' },
+    { en: 'Chilled Coffee', native: '' },
+    { en: 'Mocktails', native: '' },
+    { en: 'Kunafa & Sweets', native: '' },
+    { en: 'Artisan Gelato', native: '' }
+  ];
+};
+
 export const getRestaurantPrimaryLanguage = (profile, restaurant) => {
+  // 1. Explicit native language selected in Restaurant Panel Settings (highest priority)
+  const explicitCode =
+    profile?.nativeLanguage ||
+    profile?.native_language ||
+    profile?.language ||
+    restaurant?.nativeLanguage ||
+    restaurant?.native_language ||
+    restaurant?.language;
+
+  if (explicitCode) {
+    const found = AVAILABLE_LANGUAGES.find(l => l.code === explicitCode);
+    if (found) return found;
+  }
+
   const country = (profile?.country || restaurant?.country || '').toLowerCase();
   const phone = (profile?.phone || restaurant?.phone || '').trim();
   const currency = (profile?.currency || restaurant?.currency || '').trim();
   const address = (profile?.address || restaurant?.address || '').toLowerCase();
 
-  // If explicit primary language is set in profile/settings
-  if (profile?.language) {
-    const found = AVAILABLE_LANGUAGES.find(l => l.code === profile.language);
-    if (found) return found;
+  // Pakistan
+  if (country.includes('pakistan') || phone.startsWith('+92')) {
+    return AVAILABLE_LANGUAGES.find(l => l.code === 'ur');
   }
 
   // Bangladesh (default for current accounts)
@@ -36,26 +167,12 @@ export const getRestaurantPrimaryLanguage = (profile, restaurant) => {
     address.includes('chattogram') ||
     address.includes('uttara')
   ) {
-    return {
-      code: 'bn',
-      name: 'Bengali',
-      nativeName: 'বাংলা',
-      subtitle: 'আপনার পছন্দের ভাষা বেছে নিন',
-      flag: '🇧🇩',
-      dir: 'ltr'
-    };
+    return AVAILABLE_LANGUAGES.find(l => l.code === 'bn');
   }
 
   // India
   if (country.includes('india') || phone.startsWith('+91') || currency === '₹') {
-    return {
-      code: 'hi',
-      name: 'Hindi',
-      nativeName: 'हिन्दी',
-      subtitle: 'अपनी पसंदीदा भाषा चुनें',
-      flag: '🇮🇳',
-      dir: 'ltr'
-    };
+    return AVAILABLE_LANGUAGES.find(l => l.code === 'hi');
   }
 
   // Middle East / Arabic
@@ -66,27 +183,14 @@ export const getRestaurantPrimaryLanguage = (profile, restaurant) => {
     phone.startsWith('+966') ||
     phone.startsWith('+971') ||
     currency === '﷼' ||
-    currency === 'AED'
+    currency === 'AED' ||
+    currency === 'SAR'
   ) {
-    return {
-      code: 'ar',
-      name: 'Arabic',
-      nativeName: 'العربية',
-      subtitle: 'اختر لغتك المفضلة',
-      flag: '🇸🇦',
-      dir: 'rtl'
-    };
+    return AVAILABLE_LANGUAGES.find(l => l.code === 'ar');
   }
 
-  // Default to Bengali
-  return {
-    code: 'bn',
-    name: 'Bengali',
-    nativeName: 'বাংলা',
-    subtitle: 'আপনার পছন্দের ভাষা বেছে নিন',
-    flag: '🇧🇩',
-    dir: 'ltr'
-  };
+  // Default to Bengali for legacy restaurants without explicit native_language
+  return AVAILABLE_LANGUAGES.find(l => l.code === 'bn');
 };
 
 export const translations = {
@@ -322,6 +426,114 @@ export const translations = {
     cat_drinks: 'ড্রিংকস',
     cat_dessert: 'ডেজার্ট ও মিষ্টি',
     cat_chinese: 'চাইনিজ',
+  },
+  ur: {
+    choose_language: 'Choose your language',
+    choose_language_sub: 'اپنی پسندیدہ زبان منتخب کریں',
+    continue: 'جاری رکھیں',
+    welcome_guest: 'خوش آمدید، معزز مہمان',
+    location: 'لوکیشن',
+    open_in_maps: 'میپ پر دیکھیں',
+    menu: 'مینو',
+    table: 'ٹیبل',
+    following: 'فالو کیا گیا',
+    follow: '+ فالو',
+    details: 'تفصیلات',
+    limited_deal: 'محدود آفر',
+    view_order_list: 'اپنی آرڈر لسٹ دیکھیں',
+    menu_and_specials: 'مینو اور اسپیشل',
+    more_offers: 'مزید آفرز',
+    featured_specials: 'خصوصی آفرز',
+    explore_combo: 'کومبو دیکھیں',
+    menu_categories: 'مینو کیٹیگریز',
+    all_items: 'تمام آئٹمز',
+    combo_includes: 'کومبو میں شامل',
+    item_total_amount: 'آئٹم کی کل رقم',
+    add_to_order_list: 'آرڈر لسٹ میں شامل کریں',
+    update_order_list: 'آرڈر لسٹ اپڈیٹ کریں',
+    portion_size: 'سائز',
+    addons: 'ایڈ آنز',
+    your_order_list: 'آپ کی آرڈر لسٹ',
+    live_price_summary: 'کل بل کی تفصیل',
+    subtotal: 'سب ٹوٹل',
+    vat: 'ویٹ',
+    service_charge: 'سروس چارج',
+    grand_total: 'کل رقم',
+    back_to_menu: 'مینو پر واپس',
+    confirm_your_order: 'آرڈر کنفرم کریں',
+    update_your_order: 'آرڈر اپڈیٹ کریں'
+  },
+  ar: {
+    choose_language: 'Choose your language',
+    choose_language_sub: 'اختر لغتك المفضلة',
+    continue: 'متابعة',
+    welcome_guest: 'أهلاً بك، ضيفنا العزيز',
+    location: 'الموقع',
+    open_in_maps: 'افتح في الخرائط',
+    menu: 'القائمة',
+    table: 'طاولة',
+    following: 'تتابع',
+    follow: '+ متابعة',
+    details: 'التفاصيل',
+    limited_deal: 'عرض محدود',
+    view_order_list: 'عرض قائمة طلباتك',
+    menu_and_specials: 'القائمة والعروض',
+    more_offers: 'المزيد من العروض',
+    featured_specials: 'عروض مميزة',
+    explore_combo: 'استكشف العرض',
+    menu_categories: 'فئات القائمة',
+    all_items: 'الكل',
+    combo_includes: 'يشمل العرض',
+    item_total_amount: 'إجمالي الصنف',
+    add_to_order_list: 'أضف إلى قائمة الطلب',
+    update_order_list: 'تحديث قائمة الطلب',
+    portion_size: 'الحجم',
+    addons: 'الإضافات',
+    your_order_list: 'قائمة طلباتك',
+    live_price_summary: 'ملخص السعر المباشر',
+    subtotal: 'المجموع الفرعي',
+    vat: 'الضريبة',
+    service_charge: 'رسوم الخدمة',
+    grand_total: 'الإجمالي الكلي',
+    back_to_menu: 'العودة للقائمة',
+    confirm_your_order: 'تأكيد الطلب',
+    update_your_order: 'تحديث الطلب'
+  },
+  hi: {
+    choose_language: 'Choose your language',
+    choose_language_sub: 'अपनी पसंदीदा भाषा चुनें',
+    continue: 'आगे बढ़ें',
+    welcome_guest: 'स्वागत है, प्रिय अतिथि',
+    location: 'लोकेशन',
+    open_in_maps: 'मैप में खोलें',
+    menu: 'मेनू',
+    table: 'टेबल',
+    following: 'फ़ॉलो किया गया',
+    follow: '+ फ़ॉलो करें',
+    details: 'विवरण',
+    limited_deal: 'सीमित ऑफ़र',
+    view_order_list: 'अपनी ऑर्डर सूची देखें',
+    menu_and_specials: 'मेनू और स्पेशल',
+    more_offers: 'और ऑफ़र',
+    featured_specials: 'विशेष ऑफ़र',
+    explore_combo: 'कॉम्बो देखें',
+    menu_categories: 'मेनू श्रेणियाँ',
+    all_items: 'सभी आइटम',
+    combo_includes: 'कॉम्बो में शामिल',
+    item_total_amount: 'कुल राशि',
+    add_to_order_list: 'ऑर्डर सूची में जोड़ें',
+    update_order_list: 'ऑर्डर सूची अपडेट करें',
+    portion_size: 'साइज़',
+    addons: 'ऐड-ऑन',
+    your_order_list: 'आपकी ऑर्डर सूची',
+    live_price_summary: 'लाइव मूल्य सारांश',
+    subtotal: 'उप-योग',
+    vat: 'वैट',
+    service_charge: 'सर्विस चार्ज',
+    grand_total: 'कुल योग',
+    back_to_menu: 'मेनू पर वापस',
+    confirm_your_order: 'ऑर्डर कन्फर्म करें',
+    update_your_order: 'ऑर्डर अपडेट करें'
   }
 };
 
@@ -573,11 +785,11 @@ export const translateCategoryName = (categoryName, lang = 'en', customTranslati
  */
 export const translateSubcategoryName = (subName, lang = 'en', subcategories = null) => {
   if (!subName) return '';
-  if (lang !== 'bn') return subName;
+  if (lang === 'en') return subName;
 
   const clean = subName.trim();
 
-  // 1. Direct match in provided subcategories array
+  // 1. Direct match in provided subcategories array (works for ALL native languages)
   if (Array.isArray(subcategories)) {
     const found = subcategories.find(s => s && s.name && s.name.toLowerCase() === clean.toLowerCase());
     if (found && (found.name_native || found.name_bn)) {
@@ -601,14 +813,16 @@ export const translateSubcategoryName = (subName, lang = 'en', subcategories = n
     }
   } catch (e) {}
 
-  // 3. Initial Subcategory translations dictionary
-  if (initialSubcategoryTranslations[clean]) {
-    return initialSubcategoryTranslations[clean];
-  }
+  // 3. Bengali dictionary fallback only when active language is Bengali
+  if (lang === 'bn') {
+    if (initialSubcategoryTranslations[clean]) {
+      return initialSubcategoryTranslations[clean];
+    }
 
-  const lower = clean.toLowerCase();
-  const lowerKey = Object.keys(initialSubcategoryTranslations).find(k => k.toLowerCase() === lower);
-  if (lowerKey) return initialSubcategoryTranslations[lowerKey];
+    const lower = clean.toLowerCase();
+    const lowerKey = Object.keys(initialSubcategoryTranslations).find(k => k.toLowerCase() === lower);
+    if (lowerKey) return initialSubcategoryTranslations[lowerKey];
+  }
 
   return clean;
 };
@@ -621,14 +835,16 @@ export const translatePortionName = (portionOrName, lang = 'en') => {
   const isObj = typeof portionOrName === 'object' && portionOrName !== null;
   const defaultName = isObj ? (portionOrName.name || '') : String(portionOrName);
 
-  if (lang !== 'bn') return defaultName;
+  if (lang === 'en') return defaultName;
 
-  // 1. If explicit native or Bengali name exists on the portion object, prioritize it
+  // 1. If explicit native or Bengali name exists on the portion object, ALWAYS prioritize it
   if (isObj) {
-    if (portionOrName.name_bn || portionOrName.name_native || portionOrName.nameNative) {
-      return portionOrName.name_bn || portionOrName.name_native || portionOrName.nameNative;
+    if (portionOrName.name_native || portionOrName.nameNative || portionOrName.name_bn) {
+      return portionOrName.name_native || portionOrName.nameNative || portionOrName.name_bn;
     }
   }
+
+  if (lang !== 'bn') return defaultName;
 
   const clean = defaultName.trim();
   const lower = clean.toLowerCase();
@@ -695,14 +911,16 @@ export const translateAddonName = (addonOrName, lang = 'en') => {
   const isObj = typeof addonOrName === 'object' && addonOrName !== null;
   const defaultName = isObj ? (addonOrName.name || '') : String(addonOrName);
 
-  if (lang !== 'bn') return defaultName;
+  if (lang === 'en') return defaultName;
 
-  // 1. If explicit native or Bengali name exists on the addon object, prioritize it
+  // 1. If explicit native or Bengali name exists on the addon object, ALWAYS prioritize it
   if (isObj) {
-    if (addonOrName.name_bn || addonOrName.name_native || addonOrName.nameNative) {
-      return addonOrName.name_bn || addonOrName.name_native || addonOrName.nameNative;
+    if (addonOrName.name_native || addonOrName.nameNative || addonOrName.name_bn) {
+      return addonOrName.name_native || addonOrName.nameNative || addonOrName.name_bn;
     }
   }
+
+  if (lang !== 'bn') return defaultName;
 
   const clean = defaultName.trim();
   const lower = clean.toLowerCase();

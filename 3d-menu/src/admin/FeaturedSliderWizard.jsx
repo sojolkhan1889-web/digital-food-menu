@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { compressImage } from '../lib/imageCompressor';
 import { uploadMediaFile } from '../lib/mediaStorageService';
-import { getRestaurantPrimaryLanguage, toBengaliDigits } from '../utils/translations';
+import { getRestaurantPrimaryLanguage, toBengaliDigits, t } from '../utils/translations';
 import './featuredSliderEditor.css';
 
 const MAX_INCLUDED_ITEMS = 4;
@@ -681,11 +681,13 @@ export default function FeaturedSliderWizard({
 
   // Derived preview values (strictly from live form state & linked restaurant food)
   const isBn = previewLang === 'bn';
+  const isNativeBn = isBn && nativeLang?.code === 'bn';
+  const activePreviewLangCode = isBn ? (nativeLang?.code || 'bn') : 'en';
   const tr = (en, bn) => (isBn && bn && String(bn).trim() ? String(bn) : String(en || ''));
   const currencyCode = getCurrencyCode(currency);
   const priceOk = isValidPositivePrice(customPrice);
   const formattedPrice = priceOk
-    ? isBn
+    ? isNativeBn
       ? `${currency}${toBengaliDigits(Number(customPrice).toLocaleString('en-US', { maximumFractionDigits: 2 }))}`
       : `${currency}${Number(customPrice).toLocaleString('en-US', { maximumFractionDigits: 2 })}`
     : '—';
@@ -705,7 +707,10 @@ export default function FeaturedSliderWizard({
   const promoBgStyle = bgImage
     ? { backgroundImage: `linear-gradient(90deg, #080603ed, #09050477), url("${bgImage}")` }
     : undefined;
-  const nativeLabel = nativeLang?.nativeLabel || 'বাংলা';
+  const nativeLabel = nativeLang?.nativeName || 'বাংলা';
+  const nativeCode = nativeLang?.code || 'bn';
+  const nativeDir = nativeLang?.dir || 'ltr';
+  const nativeOptionalLabel = nativeLang?.optionalLabel || 'Optional';
 
   const costInputNode = (
     <label className="pm-fse-cost">
@@ -858,7 +863,8 @@ export default function FeaturedSliderWizard({
                   <label>
                     Badge text ({nativeLabel})
                     <input
-                      lang="bn"
+                      lang={nativeCode}
+                      dir={nativeDir}
                       maxLength={60}
                       value={badgeTextNative}
                       onChange={(e) => setBadgeTextNative(e.target.value)}
@@ -881,7 +887,8 @@ export default function FeaturedSliderWizard({
                   <label>
                     Main title ({nativeLabel})
                     <input
-                      lang="bn"
+                      lang={nativeCode}
+                      dir={nativeDir}
                       maxLength={120}
                       value={titleNative}
                       onChange={(e) => setTitleNative(e.target.value)}
@@ -929,7 +936,8 @@ export default function FeaturedSliderWizard({
                   <label>
                     Heading ({nativeLabel})
                     <input
-                      lang="bn"
+                      lang={nativeCode}
+                      dir={nativeDir}
                       maxLength={60}
                       value={includedHeadingNative}
                       onChange={(e) => setIncludedHeadingNative(e.target.value)}
@@ -943,7 +951,7 @@ export default function FeaturedSliderWizard({
                       <div className="pm-fse-item pm-fse-labels">
                         <span />
                         <strong>English</strong>
-                        <strong>{nativeLabel} (ঐচ্ছিক)</strong>
+                        <strong>{nativeLabel} ({nativeOptionalLabel})</strong>
                       </div>
                       {includedRows.map((row, idx) => (
                         <div
@@ -982,7 +990,8 @@ export default function FeaturedSliderWizard({
                             onChange={(e) => updateRowField(idx, 'en', e.target.value)}
                           />
                           <input
-                            lang="bn"
+                            lang={nativeCode}
+                            dir={nativeDir}
                             maxLength={100}
                             aria-label={`${nativeLabel} item ${idx + 1}`}
                             value={row.bn}
@@ -1032,7 +1041,8 @@ export default function FeaturedSliderWizard({
                     <label>
                       Short description ({nativeLabel})
                       <textarea
-                        lang="bn"
+                        lang={nativeCode}
+                        dir={nativeDir}
                         maxLength={350}
                         rows={3}
                         value={subtitleNative}
@@ -1115,7 +1125,7 @@ export default function FeaturedSliderWizard({
                         {hasRealRating && (
                           <small>
                             <b>★</b>{' '}
-                            {isBn
+                            {isNativeBn
                               ? `${toBengaliDigits(selectedFood.rating)}${selectedFood.ratingCount ? ` (${toBengaliDigits(selectedFood.ratingCount)})` : ''}`
                               : `${selectedFood.rating}${selectedFood.ratingCount ? ` (${selectedFood.ratingCount})` : ''}`}
                           </small>
@@ -1154,7 +1164,7 @@ export default function FeaturedSliderWizard({
 
                       <div className="pm-fse-total pm-fse-row">
                         <div>
-                          <small>{isBn ? 'সর্বমোট মূল্য' : 'Item total'}</small>
+                          <small>{isBn ? t('item_total', activePreviewLangCode) : 'Item total'}</small>
                           <strong>{formattedPrice}</strong>
                         </div>
                         <button
@@ -1162,22 +1172,22 @@ export default function FeaturedSliderWizard({
                           className="pm-fse-gold"
                           onClick={() =>
                             notify(
-                              isBn
+                              isNativeBn
                                 ? 'এটি প্রিভিউ। কোনো অর্ডার করা হয়নি।'
                                 : 'Preview only. No order was placed.'
                             )
                           }
                         >
                           <TemplateIcon name="plus" />
-                          {isBn ? 'অর্ডার তালিকায় যোগ করুন' : 'Add to order list'}
+                          {isBn ? t('add_to_order_list', activePreviewLangCode) : 'Add to order list'}
                         </button>
                       </div>
                     </>
                   ) : (
                     <>
                       <div className="pm-fse-row pm-fse-previewTitle">
-                        {isBn ? 'স্পেশাল অফার' : 'FEATURED SPECIALS'}
-                        <small>{isBn ? '০১ / ০১' : '01 / 01'}</small>
+                        {isBn ? t('featured_specials', activePreviewLangCode) : 'FEATURED SPECIALS'}
+                        <small>{isNativeBn ? '০১ / ০১' : '01 / 01'}</small>
                       </div>
 
                       <div className="pm-fse-promo" style={promoBgStyle}>
@@ -1193,7 +1203,7 @@ export default function FeaturedSliderWizard({
                             className="pm-fse-gold"
                             onClick={() => setPreviewView('details')}
                           >
-                            {isBn ? 'কম্বো দেখুন' : 'Explore combo'}{' '}
+                            {isBn ? t('explore_combo', activePreviewLangCode) : 'Explore combo'}{' '}
                             <TemplateIcon name="arrow" />
                           </button>
                         </div>
