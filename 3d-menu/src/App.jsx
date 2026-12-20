@@ -513,8 +513,8 @@ export default function App() {
     setGlobalAppLanguage(customerLanguage || 'en');
     if (typeof document !== 'undefined') {
       document.documentElement.lang = customerLanguage || 'en';
-      document.documentElement.dir =
-        customerLanguage !== 'en' && restaurantPrimaryLang?.dir === 'rtl' ? 'rtl' : 'ltr';
+      // Always keep layout direction LTR so UI elements, headers, badges, and modals never flip horizontally
+      document.documentElement.dir = 'ltr';
       if (customerLanguage === 'bn') {
         document.body.classList.add('lang-bn');
       } else {
@@ -1818,9 +1818,9 @@ export default function App() {
     }
     const shareUrl = `${origin}${primaryPath}${urlParams.toString() ? `?${urlParams.toString()}` : ''}`;
 
-    const offerTitle = (customerLanguage === 'bn' && (primaryOffer?.title_bn || primaryOffer?.title_native))
-      ? (primaryOffer?.title_bn || primaryOffer?.title_native)
-      : (primaryOffer?.title ? translateFoodTitle(primaryOffer.title, customerLanguage) : (rMeta?.name || 'Special Offer'));
+    const offerTitle = customerLanguage !== 'en'
+      ? ((customerLanguage === 'bn' ? (primaryOffer?.title_bn || primaryOffer?.title_native) : (primaryOffer?.title_native || primaryOffer?.title_bn)) || (primaryOffer?.title ? translateFoodTitle(primaryOffer.title, customerLanguage) : (rMeta?.name || 'Special Offer')))
+      : (primaryOffer?.title || rMeta?.name || 'Special Offer');
     const priceStr = primaryOffer?.price ? `${rMeta.currency || '৳'}${formatPrice(primaryOffer.price)}` : '';
     const shareTitle = `${rMeta.name} — ${offerTitle}`;
     const shareText = customerLanguage === 'bn'
@@ -1897,8 +1897,8 @@ export default function App() {
 
     showShareFeedbackToast(
       usedClipboard
-        ? (customerLanguage === 'bn' ? 'অফার ও লিংক কপি হয়েছে! শেয়ার করতে পেস্ট করুন।' : 'Offer invite & link copied! Paste anywhere to share.')
-        : (customerLanguage === 'bn' ? 'অফারটি শেয়ার করা হয়েছে!' : 'Offer shared successfully!')
+        ? t('offer_copied_toast', customerLanguage)
+        : t('offer_shared_toast', customerLanguage)
     );
 
     setSocialDeltaMap((prev) => ({
@@ -5296,7 +5296,7 @@ export default function App() {
                 {formatBadgeText(uniformDiscountBadge, customerLanguage)}
               </span>
               <span className="text-[10px] text-white/80 font-medium hidden sm:inline">
-                • {customerLanguage === 'bn' ? 'সীমিত অফার' : 'Limited Deal'}
+                • {t('limited_deal', customerLanguage)}
               </span>
             </div>
           </div>
@@ -5858,7 +5858,7 @@ export default function App() {
                             {/* Price Tag with larger digit */}
                             <span className={`text-base sm:text-lg font-black tabular-nums ${isSelected ? 'text-[#F59E0B]' : 'text-slate-300'}`}>
                               {isIncludedMode && Number(addon.price || 0) === 0
-                                ? (customerLanguage === 'bn' ? 'অন্তর্ভুক্ত' : 'Included')
+                                ? t('included', customerLanguage)
                                 : `+${currency}${formatPrice(addon.price * (isSelected ? addonQty : 1))}`}
                             </span>
                           </div>
@@ -6079,12 +6079,10 @@ export default function App() {
                   </div>
                   <div className="space-y-1.5">
                     <p className="text-white font-extrabold text-lg sm:text-xl tracking-tight">
-                      {customerLanguage === 'bn' ? 'আপনার অর্ডার লিস্ট খালি' : 'Your order list is empty'}
+                      {t('empty_order_list_title', customerLanguage)}
                     </p>
                     <p className="text-xs sm:text-sm text-slate-400 max-w-[260px] mx-auto leading-relaxed">
-                      {customerLanguage === 'bn'
-                        ? 'অর্ডার করতে মেনু থেকে আপনার পছন্দের খাবার যোগ করুন।'
-                        : 'Add your favorite food from the menu to place an order.'}
+                      {t('empty_order_list_desc', customerLanguage)}
                     </p>
                   </div>
                   <button
@@ -6126,7 +6124,7 @@ export default function App() {
                         ? [
                             {
                               key: 'portion',
-                              label: customerLanguage === 'bn' ? 'পরিমাণ' : 'PORTION',
+                              label: t('portion_label', customerLanguage),
                               isFirst: true,
                               isFinal: !hasGlobalAddons,
                               rows: normalizedPortions.map((p, idx) => {
@@ -6147,7 +6145,7 @@ export default function App() {
                               ? [
                                   {
                                     key: 'addons',
-                                    label: item.addonGroupName || (customerLanguage === 'bn' ? 'অতিরিক্ত অ্যাড-অন' : 'EXTRA ADD-ONS'),
+                                    label: item.addonGroupName || t('extra_addons_label', customerLanguage),
                                     isFirst: false,
                                     isFinal: true,
                                     rows: normalizedAddons.map((addon, idx) => {
@@ -6159,7 +6157,7 @@ export default function App() {
                                         name: translateAddonName(addon, customerLanguage),
                                         qty,
                                         priceText: isFreeIncluded
-                                          ? (customerLanguage === 'bn' ? 'অন্তর্ভুক্ত' : 'Included')
+                                          ? t('included', customerLanguage)
                                           : `+${currency}${formatPrice(price)}`
                                       };
                                     })
@@ -6212,7 +6210,7 @@ export default function App() {
                                   <span
                                     className={`text-[11px] font-bold uppercase tracking-[0.08em] text-slate-400 leading-none pb-1.5 ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : ''}`}
                                   >
-                                    {customerLanguage === 'bn' ? 'পরিমাণ' : 'PORTION'}
+                                    {t('portion_label', customerLanguage)}
                                   </span>
                                 </div>
 
@@ -6305,7 +6303,7 @@ export default function App() {
                                                   </span>
                                                   <span className={`text-[12.5px] sm:text-[13.5px] font-semibold tabular-nums shrink-0 ${isFreeIncluded ? 'text-emerald-400' : 'text-white/90'}`}>
                                                     {isFreeIncluded
-                                                      ? (customerLanguage === 'bn' ? 'অন্তর্ভুক্ত' : 'Included')
+                                                      ? t('included', customerLanguage)
                                                       : `+${currency}${formatPrice(aPrice)}`}
                                                   </span>
                                                 </div>
@@ -6404,7 +6402,7 @@ export default function App() {
 
                             <div className="text-right shrink-0">
                               <span className={`block text-[12px] font-medium text-slate-400 leading-tight ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
-                                {customerLanguage === 'bn' ? 'আইটেম মোট' : 'Item total'}
+                                {t('item_total', customerLanguage)}
                               </span>
                               <span className="block text-base sm:text-lg font-black text-[#F59E0B] tabular-nums leading-tight mt-0.5">
                                 {currency}
@@ -7009,15 +7007,15 @@ export default function App() {
                             <div className="space-y-1.5">
                               {/* Badge */}
                               <div className="inline-flex items-center px-3 py-1 rounded-full border border-[#F59E0B] bg-black/50 text-[#F59E0B] text-[12px] font-bold uppercase tracking-wider w-fit shadow-xs">
-                                {customerLanguage === 'bn' && (offer.badge_bn || offer.badge_native)
-                                  ? (offer.badge_bn || offer.badge_native)
+                                {customerLanguage !== 'en' && (customerLanguage === 'bn' ? (offer.badge_bn || offer.badge_native) : (offer.badge_native || offer.badge_bn))
+                                  ? (customerLanguage === 'bn' ? (offer.badge_bn || offer.badge_native) : (offer.badge_native || offer.badge_bn))
                                   : formatBadgeText(offer.badge || 'DHAMAKA OFFER', customerLanguage)}
                               </div>
 
                               {/* Main Title */}
                               <h3 className={`text-white font-black text-lg sm:text-xl leading-snug line-clamp-2 ${customerLanguage === 'bn' ? 'tracking-normal [word-spacing:0.18em] font-bengali' : 'tracking-tight'}`}>
-                                {customerLanguage === 'bn' && (offer.title_bn || offer.title_native)
-                                  ? (offer.title_bn || offer.title_native)
+                                {customerLanguage !== 'en' && (customerLanguage === 'bn' ? (offer.title_bn || offer.title_native) : (offer.title_native || offer.title_bn))
+                                  ? (customerLanguage === 'bn' ? (offer.title_bn || offer.title_native) : (offer.title_native || offer.title_bn))
                                   : translateFoodTitle(offer.title, customerLanguage)}
                               </h3>
                             </div>
@@ -7233,7 +7231,7 @@ export default function App() {
                             {isRestoFollowed && (
                               <span
                                 className="inline-flex items-center justify-center w-4 h-4 rounded-full bg-[#F59E0B] text-black shrink-0 shadow-sm"
-                                title={customerLanguage === 'bn' ? 'ফলো করা হয়েছে' : 'Following'}
+                                title={t('following', customerLanguage)}
                               >
                                 <Check className="w-2.5 h-2.5 stroke-[3.5]" />
                               </span>
@@ -7297,8 +7295,8 @@ export default function App() {
                           {/* Left Info */}
                           <div className="relative z-10 flex flex-col justify-between gap-2 max-w-[60%] min-w-0">
                             <h5 className={`text-white font-extrabold text-sm sm:text-base leading-snug line-clamp-2 ${customerLanguage === 'bn' ? 'font-bengali tracking-normal' : 'tracking-tight'}`}>
-                              {customerLanguage === 'bn' && (offer.title_bn || offer.title_native)
-                                ? (offer.title_bn || offer.title_native)
+                              {customerLanguage !== 'en' && (customerLanguage === 'bn' ? (offer.title_bn || offer.title_native) : (offer.title_native || offer.title_bn))
+                                ? (customerLanguage === 'bn' ? (offer.title_bn || offer.title_native) : (offer.title_native || offer.title_bn))
                                 : translateFoodTitle(offer.title, customerLanguage)}
                             </h5>
 
@@ -7349,11 +7347,11 @@ export default function App() {
                           type="button"
                           onClick={() => handleReactOffer(campaignId, isSponsored, rMeta, primaryOffer)}
                           className="inline-flex items-center gap-2 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-                          aria-label={customerLanguage === 'bn' ? 'লাইক দিন' : 'Like offer'}
+                          aria-label={t('like_offer', customerLanguage)}
                         >
                           <img
                             src={isLiked ? moreOffersLoveActiveIcon : moreOffersLoveIcon}
-                            alt={customerLanguage === 'bn' ? 'লাইক' : 'Like'}
+                            alt={t('like_short', customerLanguage)}
                             className={`${
                               isLiked ? 'w-[23px] h-[23px] sm:w-6 sm:h-6' : 'w-[21px] h-[21px] sm:w-[23px] sm:h-[23px]'
                             } object-contain select-none shrink-0 ${isBouncing ? 'animate-heart-bounce' : ''}`}
@@ -7368,11 +7366,11 @@ export default function App() {
                           type="button"
                           onClick={() => handleShareOffer(campaignId, isSponsored, rMeta, primaryOffer)}
                           className="inline-flex items-center gap-2 text-white hover:opacity-90 active:scale-95 transition-all cursor-pointer"
-                          aria-label={customerLanguage === 'bn' ? 'শেয়ার করুন' : 'Share offer'}
+                          aria-label={t('share_offer', customerLanguage)}
                         >
                           <img
                             src={moreOffersShareIcon}
-                            alt={customerLanguage === 'bn' ? 'শেয়ার' : 'Share'}
+                            alt={t('share_short', customerLanguage)}
                             className="w-[21px] h-[21px] sm:w-[23px] sm:h-[23px] object-contain select-none shrink-0"
                           />
                           <span className="text-[15px] sm:text-[16px] font-extrabold tabular-nums tracking-tight text-white leading-none">
@@ -7387,7 +7385,7 @@ export default function App() {
                           onClick={() => handleFollowFromMoreOffers(campaignId, isSponsored, rMeta)}
                           className="inline-flex items-center justify-center px-5 h-9 rounded-full border-[1.8px] border-[#FFB800] bg-[#0B0E14]/50 hover:bg-[#FFB800]/15 active:scale-95 text-[#FFB800] text-[13px] sm:text-sm font-extrabold tracking-tight leading-none text-center transition-all cursor-pointer shrink-0"
                         >
-                          <span>{customerLanguage === 'bn' ? 'ফলো করুন' : 'Follow'}</span>
+                          <span>{t('follow_short', customerLanguage)}</span>
                         </button>
                       )}
                     </div>

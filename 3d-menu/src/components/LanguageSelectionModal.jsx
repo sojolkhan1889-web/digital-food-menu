@@ -96,7 +96,6 @@ export default function LanguageSelectionModal({
               {/* Native Language (e.g., বাংলা) */}
               <button
                 type="button"
-                dir={nativeLang.dir || 'ltr'}
                 onClick={() => setSelectedCode(nativeLang.code)}
                 className={`p-3.5 sm:p-4 rounded-2xl flex items-center justify-between border-2 transition-all cursor-pointer select-none backdrop-blur-md ${
                   selectedCode === nativeLang.code
@@ -104,7 +103,7 @@ export default function LanguageSelectionModal({
                     : 'border-white/10 hover:border-white/20 bg-white/[0.04] hover:bg-white/[0.08] text-slate-200'
                 }`}
               >
-                <span className="font-bold text-base sm:text-lg">
+                <span dir={nativeLang.dir || 'ltr'} className="font-bold text-base sm:text-lg">
                   {nativeLang.nativeName || 'বাংলা'}
                 </span>
                 <div

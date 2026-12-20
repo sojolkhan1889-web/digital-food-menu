@@ -1864,4 +1864,15 @@ This file records all architectural specifications, resolved issues, feature imp
   - Passed live selected `nativeLanguage` into `<AddFoodWizard />` and `<FeaturedSliderWizard />`.
 - **Featured Slider Wizard & Customer Menu (`FeaturedSliderWizard.jsx`, `LanguageSelectionModal.jsx`, `App.jsx`):**
   - Fixed `nativeLabel` in `FeaturedSliderWizard.jsx` (`nativeLang?.nativeName`), replaced hardcoded `(ঐচ্ছিক)` with `nativeLang?.optionalLabel`, applied dynamic `lang`/`dir` attributes, and localized preview strings via `t()` / `isNativeBn`.
-  - Updated `LanguageSelectionModal.jsx` and `App.jsx` top-right Language Switcher Pill, RTL `document.documentElement.dir`, and Featured Slider native field checks (`customerLanguage !== 'en'`) so any restaurant-chosen language (e.g., `اُردُو`, `العربية`, `हिन्दी`, `বাংলা`) renders seamlessly on the customer digital menu.
+  - Updated `LanguageSelectionModal.jsx` and `App.jsx` top-right Language Switcher Pill, Featured Slider native field checks (`customerLanguage !== 'en'`), and ensured `document.documentElement.dir = 'ltr'` so any restaurant-chosen language (e.g., `اُردُو`, `العربية`, `हिन्दी`, `বাংলা`) renders seamlessly on the customer digital menu without flipping layout.
+
+### Fix: Keep Digital Menu Layout LTR + Complete International UI & Badge Translations (Dec 21, 2026)
+- **Layout Preservation (`App.jsx`, `LanguageSelectionModal.jsx`):**
+  - Removed `document.documentElement.dir = 'rtl'` for `ur`/`ar` and locked `document.documentElement.dir = 'ltr'` so switching to Urdu/Arabic never flips headers, badges, buttons, icons, or modal layouts horizontally.
+  - Updated `LanguageSelectionModal.jsx` native language button so only the text `<span dir={nativeLang.dir || 'ltr'}>` carries text direction while the button layout remains consistent (radio circle on the right).
+- **Complete Multi-Language UI & Badge Dictionaries (`translations.js`, `App.jsx`):**
+  - Expanded `translations` dictionaries for `ur`, `ar`, `hi`, `ms`, `id`, `tr`, `es`, `fr`, `de`, `zh`, `th`, `ne`, `ta` with all UI keys (`follow_restaurant`, `follow_desc`, `limited_deal`, `empty_order_list_title`, `empty_order_list_desc`, `dishes_in_list`, `browse_menu`, `items_available`, `item_available`, `scroll_for_more`, `no_more_offers`, `loading_offers`, `sponsored_label`, `special_offers`, `view_menu`, `explore_offer`, `like_offer`, `like_short`, `share_offer`, `share_short`, `follow_short`, `included`, `portion_label`, `extra_addons_label`, `item_total`, etc.).
+  - Updated `formatBadgeText()` to localize `XX% OFF`, `FLAT ... OFF`, `POPULAR`, `BEST SELLER`, `CHEF SPECIAL`, `DHAMAKA OFFER`, `WEEKEND SPECIAL`, `NEW`, and `LIMITED DEAL` across all 15 supported languages.
+  - Updated `translateCategoryName()` to honor saved `customTranslations` / `dgm_restaurant_category_i18n` for all non-English languages plus standard category translations for `ur`, `hi`, `ar`.
+  - Replaced remaining hardcoded `customerLanguage === 'bn'` UI fallbacks in `App.jsx` (Discount badge `Limited Deal`, Empty Order List modal, `PORTION` / `Included` / `Item total`, More Offers `Like`/`Share`/`Follow` buttons, Featured & More Offers `title_native`/`badge_native` checks) with `t(..., customerLanguage)` and `customerLanguage !== 'en'`.
+- **Verification:** `npm run build` passed cleanly (`Exit code 0`, 2.77s).
