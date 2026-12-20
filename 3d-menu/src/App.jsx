@@ -6437,7 +6437,7 @@ export default function App() {
                     {isVatActive && (
                       <>
                         <div className="flex justify-between items-center text-slate-300 py-0.5">
-                          <span className="font-medium">{t('vat', customerLanguage)} ({vatType === 'percentage' ? `${customerLanguage === 'bn' ? toBengaliDigits(vatRate) : vatRate}%` : `Flat ${currency}${formatPrice(vatRate)}`})</span>
+                          <span className="font-medium">{t('vat', customerLanguage)} ({vatType === 'percentage' ? `${customerLanguage === 'bn' ? toBengaliDigits(vatRate) : vatRate}%` : `${t('flat_label', customerLanguage)} ${currency}${formatPrice(vatRate)}`})</span>
                           <span className="tabular-nums font-bold text-white">{currency}{formatPrice(selectedListVat)}</span>
                         </div>
                         {/* Divider Line between VAT and Table Service Charge */}
@@ -6574,6 +6574,26 @@ export default function App() {
                           <div className="space-y-2">
                             {directOrderPayments.map((payRow, payIdx) => {
                               const pMeta = getPaymentStatusMeta(payRow.payment_status);
+                              const normalizedPayStatus = String(payRow.payment_status || '').toLowerCase();
+                              const statusKeyMap = {
+                                [PAYMENT_STATUS.AWAITING_COLLECTION]: 'pay_status_awaiting_collection',
+                                [PAYMENT_STATUS.PENDING_VERIFICATION]: 'pay_status_pending_verification',
+                                [PAYMENT_STATUS.VERIFIED]: 'pay_status_verified',
+                                [PAYMENT_STATUS.COLLECTED]: 'pay_status_collected',
+                                [PAYMENT_STATUS.REJECTED]: 'pay_status_rejected',
+                                paid: 'pay_status_paid'
+                              };
+                              const localizedStatusLabel = statusKeyMap[normalizedPayStatus]
+                                ? t(statusKeyMap[normalizedPayStatus], customerLanguage)
+                                : pMeta.label;
+                              const rawProviderLabel = String(payRow.provider_name_snapshot || '').trim();
+                              const localizedProviderLabel =
+                                !rawProviderLabel
+                                  ? t('payment_label', customerLanguage)
+                                  : /^cash(\s+payment)?$/i.test(rawProviderLabel)
+                                  ? t('cash_payment', customerLanguage)
+                                  : rawProviderLabel;
+                              const formattedPayAmount = `${currency}${Number(payRow.expected_amount || 0).toFixed(2)}`;
                               const isRejected = payRow.payment_status === PAYMENT_STATUS.REJECTED;
                               const isResubmittedLater =
                                 isRejected &&
@@ -6592,16 +6612,20 @@ export default function App() {
                                   <div className="flex items-center justify-between gap-2 text-xs">
                                     <div className="flex items-center gap-2 min-w-0">
                                       <Wallet className="w-3.5 h-3.5 text-[#F59E0B] shrink-0" />
-                                      <span className="text-slate-200 font-semibold truncate">
-                                        {directOrderPayments.length > 1 ? `Payment #${payIdx + 1} · ` : ''}
-                                        {payRow.provider_name_snapshot || 'Payment'}
+                                      <span className={`text-slate-200 font-semibold truncate ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
+                                        {directOrderPayments.length > 1
+                                          ? `${t('payment_num_prefix', customerLanguage, {
+                                              num: customerLanguage === 'bn' ? toBengaliDigits(payIdx + 1) : payIdx + 1
+                                            })} · `
+                                          : ''}
+                                        {localizedProviderLabel}
                                       </span>
                                       <span className="font-mono text-[11px] font-bold text-[#F59E0B] shrink-0">
-                                        {currency}{Number(payRow.expected_amount || 0).toFixed(2)}
+                                        {customerLanguage === 'bn' ? toBengaliDigits(formattedPayAmount) : formattedPayAmount}
                                       </span>
                                     </div>
                                     <span
-                                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${
+                                      className={`px-2.5 py-0.5 rounded-full text-[11px] font-bold border shrink-0 ${customerLanguage === 'bn' ? 'font-bengali' : ''} ${
                                         pMeta.tone === 'emerald'
                                           ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                                           : pMeta.tone === 'rose'
@@ -6609,14 +6633,13 @@ export default function App() {
                                           : 'bg-amber-500/20 text-amber-300 border-amber-500/40'
                                       }`}
                                     >
-                                      {pMeta.label}
+                                      {localizedStatusLabel}
                                     </span>
                                   </div>
                                   {isRejected && !isResubmittedLater && (
                                     <div className="space-y-2 pt-1 border-t border-rose-500/20">
-                                      <p className="text-[11px] text-rose-200/90">
-                                        {payRow.rejection_reason ||
-                                          'Your submitted payment could not be verified by the restaurant.'}
+                                      <p className={`text-[11px] text-rose-200/90 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
+                                        {payRow.rejection_reason || t('payment_rejected_default', customerLanguage)}
                                       </p>
                                       {isCustomerPaymentCheckoutEnabled && (
                                         <button
@@ -6626,9 +6649,9 @@ export default function App() {
                                             setResubmitTargetPayment(payRow);
                                             setIsCustomerPaymentModalOpen(true);
                                           }}
-                                          className="w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer"
+                                          className={`w-full py-2 px-3 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}
                                         >
-                                          Submit Payment Again
+                                          {t('submit_payment_again', customerLanguage)}
                                         </button>
                                       )}
                                     </div>
@@ -6867,7 +6890,7 @@ export default function App() {
                     </div>
                     <div className="min-w-0">
                       <span className="text-[10px] uppercase font-bold text-amber-400 tracking-wider block">
-                        🔥 Special Offer Just Received
+                        🔥 {t('special_offer_received', customerLanguage)}
                       </span>
                       <h4 className="text-white font-bold text-sm tracking-tight truncate">
                         {followerNotification.title}
@@ -6885,7 +6908,7 @@ export default function App() {
                     }}
                     className="px-3.5 py-1.5 rounded-full bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs shrink-0 flex items-center gap-1 shadow-[0_0_12px_rgba(245,158,11,0.4)] cursor-pointer"
                   >
-                    <span>View in 3D</span>
+                    <span>{t('view_in_3d', customerLanguage)}</span>
                   </button>
                 </div>
               )}
@@ -7714,23 +7737,23 @@ export default function App() {
               <div className="pt-3 border-t border-white/10 space-y-2">
                 <div className="space-y-1 text-xs text-slate-300">
                   <div className="flex justify-between">
-                    <span>Subtotal</span>
+                    <span>{t('subtotal', customerLanguage)}</span>
                     <span>{currency}{formatPrice(subtotal)}</span>
                   </div>
                   {isVatActive && (
                     <div className="flex justify-between text-slate-400">
-                      <span>VAT ({vatType === 'percentage' ? `${vatRate}%` : `Flat ${currency}${formatPrice(vatRate)}`})</span>
+                      <span>{t('vat', customerLanguage)} ({vatType === 'percentage' ? `${customerLanguage === 'bn' ? toBengaliDigits(vatRate) : vatRate}%` : `${t('flat_label', customerLanguage)} ${currency}${formatPrice(vatRate)}`})</span>
                       <span>{currency}{formatPrice(tax)}</span>
                     </div>
                   )}
                   {isServiceChargeActive && (
                     <div className="flex justify-between text-slate-400">
-                      <span>Service Charge ({serviceChargeType === 'percentage' ? `${serviceChargeRate}%` : `${currency}${formatPrice(serviceChargeRate)}`})</span>
+                      <span>{t('service_charge', customerLanguage)} ({serviceChargeType === 'percentage' ? `${customerLanguage === 'bn' ? toBengaliDigits(serviceChargeRate) : serviceChargeRate}%` : `${currency}${formatPrice(serviceChargeRate)}`})</span>
                       <span>{currency}{formatPrice(serviceFee)}</span>
                     </div>
                   )}
                   <div className="flex justify-between pt-1.5 border-t border-white/10 text-sm font-extrabold text-white">
-                    <span>Total Amount</span>
+                    <span>{t('total_amount', customerLanguage)}</span>
                     <span className="text-orange-400 text-base">{currency}{formatPrice(grandTotal)}</span>
                   </div>
                 </div>
@@ -7743,7 +7766,7 @@ export default function App() {
                   }}
                   className="w-full py-3.5 rounded-xl cta-order-btn text-sm font-extrabold uppercase tracking-wider flex items-center justify-center gap-2 cursor-pointer"
                 >
-                  <span>Confirm Order • {currency}{formatPrice(grandTotal)}</span>
+                  <span>{t('confirm_order', customerLanguage)} • {currency}{formatPrice(grandTotal)}</span>
                 </button>
               </div>
             )}
@@ -7881,8 +7904,8 @@ export default function App() {
             {checkoutStep === 'processing' && (
               <div className="py-10 flex flex-col items-center justify-center text-center">
                 <div className="w-12 h-12 rounded-full border-3 border-orange-500 border-t-transparent animate-spin mb-3" />
-                <h4 className="text-white font-extrabold text-base mb-1">Sending to Kitchen</h4>
-                <p className="text-xs text-slate-400">Order sent to the chef station...</p>
+                <h4 className="text-white font-extrabold text-base mb-1">{t('sending_to_kitchen', customerLanguage)}</h4>
+                <p className="text-xs text-slate-400">{t('order_sent_chef', customerLanguage)}</p>
               </div>
             )}
 
@@ -7892,8 +7915,8 @@ export default function App() {
                 <div className="w-14 h-14 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto mb-2.5 shadow-lg">
                   <CheckCircle2 className="w-7 h-7" />
                 </div>
-                <h3 className="text-white font-extrabold text-xl mb-0.5">Order Placed!</h3>
-                <p className="text-xs text-slate-300 mb-3">Your food is being prepared fresh.</p>
+                <h3 className="text-white font-extrabold text-xl mb-0.5">{t('order_confirmed_title', customerLanguage)}</h3>
+                <p className="text-xs text-slate-300 mb-3">{t('order_sent_to_restaurant', customerLanguage)}</p>
 
                 <div className="p-3.5 rounded-xl bg-white/5 border border-white/10 text-left space-y-1.5 mb-3 text-xs">
                   <div className="flex justify-between border-b border-white/10 pb-1.5">
@@ -7920,7 +7943,7 @@ export default function App() {
                   onClick={() => setIsCheckoutOpen(false)}
                   className="w-full py-3 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-xs transition-all cursor-pointer"
                 >
-                  Return to Menu
+                  {t('return_to_menu', customerLanguage)}
                 </button>
               </div>
             )}
@@ -7964,7 +7987,7 @@ export default function App() {
             <div className="flex-1 min-w-0 pr-1">
               <div className="flex items-center gap-1.5 mb-0.5">
                 <span className="text-[10px] uppercase font-bold tracking-wider text-amber-400">
-                  {restaurantProfile?.name || 'Moneky Bhai'} • Follower Special
+                  {restaurantProfile?.name || 'Moneky Bhai'} • {t('follower_special', customerLanguage)}
                 </span>
               </div>
               <h4 className="text-sm font-bold text-white tracking-tight line-clamp-1">
@@ -7985,7 +8008,7 @@ export default function App() {
                   className="px-3 py-1.5 rounded-[5px] bg-amber-500 hover:bg-amber-400 text-black font-bold text-xs flex items-center gap-1.5 transition-all shadow-[0_0_12px_rgba(245,158,11,0.4)] cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Explore Special Dish</span>
+                  <span>{t('explore_special_dish', customerLanguage)}</span>
                 </button>
                 <button
                   type="button"
@@ -7995,7 +8018,7 @@ export default function App() {
                   }}
                   className="px-2.5 py-1.5 rounded-[5px] bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white font-medium text-xs transition-colors cursor-pointer"
                 >
-                  Dismiss
+                  {t('dismiss_label', customerLanguage)}
                 </button>
               </div>
             </div>
@@ -8036,6 +8059,7 @@ export default function App() {
         }}
         restaurantId={currentRestoId}
         currency={currency}
+        language={customerLanguage}
         grandTotal={
           paymentModalMode === 'addon_update'
             ? additionalOrderPayableAmount

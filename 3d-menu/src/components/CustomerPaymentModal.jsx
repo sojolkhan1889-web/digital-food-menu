@@ -26,6 +26,7 @@ import {
   formatMoney,
   getProviderVisualMeta
 } from '../data/customerPaymentService';
+import { t, toBengaliDigits } from '../utils/translations';
 
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_SCREENSHOT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -49,9 +50,16 @@ export default function CustomerPaymentModal({
   providers = [],
   existingOrder = null, // non-null for 'addon_update' or 'resubmit'
   modalMode = 'checkout', // 'checkout' | 'addon_update' | 'resubmit'
+  language = 'en',
   onCompleteCashOrder,
   onCompleteOnlinePayment
 }) {
+  const isBn = language === 'bn';
+  const formatLocalizedMoney = (amt) => {
+    const formatted = formatMoney(amt, currency);
+    return isBn ? toBengaliDigits(formatted) : formatted;
+  };
+  const localizedFontClass = isBn ? 'font-bengali' : '';
   const effectiveMode =
     modalMode || (existingOrder ? 'resubmit' : 'checkout');
   const activeProviders = useMemo(
@@ -146,11 +154,11 @@ export default function CustomerPaymentModal({
     setErrorMsg('');
 
     if (!ACCEPTED_SCREENSHOT_TYPES.includes(file.type)) {
-      setErrorMsg('Please upload a JPG, PNG, or WebP screenshot image.');
+      setErrorMsg(t('err_invalid_screenshot_type', language));
       return;
     }
     if (file.size > MAX_SCREENSHOT_BYTES) {
-      setErrorMsg('Screenshot file size must be 5 MB or smaller.');
+      setErrorMsg(t('err_screenshot_too_large', language));
       return;
     }
 
@@ -184,7 +192,7 @@ export default function CustomerPaymentModal({
       setScreenshotUrl(uploaded.url);
       setScreenshotName(file.name || 'payment-screenshot.jpg');
     } catch (err) {
-      setErrorMsg(err.message || 'Could not upload payment screenshot.');
+      setErrorMsg(err.message || t('err_screenshot_upload_failed', language));
     } finally {
       setIsUploadingScreenshot(false);
       e.target.value = '';
@@ -200,16 +208,22 @@ export default function CustomerPaymentModal({
       const ordNum = res?.orderNumber || existingOrder?.orderNumber || 'DGM Order';
       setSuccessResult({
         orderNumber: ordNum,
-        paymentLabel: 'Cash Payment',
+        paymentLabel: t('cash_payment', language),
         paymentStatus: PAYMENT_STATUS.AWAITING_COLLECTION,
         summaryText:
           effectiveMode === 'addon_update'
-            ? `Added items confirmed on ${ordNum}. Please pay ${formatMoney(grandTotal, currency)} extra in cash at the restaurant.`
-            : `Cash order ${ordNum} confirmed. Please pay ${formatMoney(grandTotal, currency)} in cash at the restaurant.`
+            ? t('cash_addon_summary', language, {
+                order: ordNum,
+                amount: formatLocalizedMoney(grandTotal)
+              })
+            : t('cash_order_summary', language, {
+                order: ordNum,
+                amount: formatLocalizedMoney(grandTotal)
+              })
       });
       setStep('success');
     } catch (err) {
-      setErrorMsg(err.message || 'Could not confirm your cash order. Please try again.');
+      setErrorMsg(err.message || t('err_cash_order_failed', language));
     } finally {
       setIsSubmitting(false);
     }
@@ -222,7 +236,11 @@ export default function CustomerPaymentModal({
 
     const cleanCustomerNum = String(customerPaymentNumber || '').trim();
     if (!cleanCustomerNum) {
-      setErrorMsg(`Please enter the ${selectedProvider?.provider_name || 'payment'} number or account ID you paid from.`);
+      setErrorMsg(
+        t('err_enter_payment_number', language, {
+          provider: selectedProvider?.provider_name || t('payment_label', language)
+        })
+      );
       return;
     }
 
@@ -239,16 +257,22 @@ export default function CustomerPaymentModal({
       const ordNum = res?.orderNumber || existingOrder?.orderNumber || 'DGM Order';
       setSuccessResult({
         orderNumber: ordNum,
-        paymentLabel: selectedProvider?.provider_name || 'Online Payment',
+        paymentLabel: selectedProvider?.provider_name || t('online_payment', language),
         paymentStatus: PAYMENT_STATUS.PENDING_VERIFICATION,
         summaryText:
           effectiveMode === 'addon_update'
-            ? `Added items confirmed on ${ordNum} with ${selectedProvider?.provider_name}. Pending verification from the restaurant.`
-            : `Order ${ordNum} confirmed with ${selectedProvider?.provider_name}. Pending verification from the restaurant.`
+            ? t('online_addon_summary', language, {
+                order: ordNum,
+                provider: selectedProvider?.provider_name || t('online_payment', language)
+              })
+            : t('online_order_summary', language, {
+                order: ordNum,
+                provider: selectedProvider?.provider_name || t('online_payment', language)
+              })
       });
       setStep('success');
     } catch (err) {
-      setErrorMsg(err.message || 'Could not submit payment details. Please try again.');
+      setErrorMsg(err.message || t('err_online_submit_failed', language));
     } finally {
       setIsSubmitting(false);
     }
@@ -256,8 +280,10 @@ export default function CustomerPaymentModal({
 
   const providerSummarySubtitle =
     activeProviders.length > 0
-      ? `Pay with ${activeProviders.map((p) => p.provider_name).join(', ')}`
-      : 'Pay via merchant QR';
+      ? t('pay_with_providers', language, {
+          providers: activeProviders.map((p) => p.provider_name).join(', ')
+        })
+      : t('pay_via_merchant_qr', language);
 
   return (
     <div
@@ -265,7 +291,7 @@ export default function CustomerPaymentModal({
       onClick={() => !isSubmitting && onClose && onClose()}
     >
       <div
-        className="w-full max-w-[410px] max-h-[92dvh] overflow-y-auto no-scrollbar rounded-[24px] border border-white/20 text-white shadow-[0_24px_80px_rgba(0,0,0,0.85)]"
+        className={`w-full max-w-[410px] max-h-[92dvh] overflow-y-auto no-scrollbar rounded-[24px] border border-white/20 text-white shadow-[0_24px_80px_rgba(0,0,0,0.85)] ${localizedFontClass}`}
         style={{
           background:
             'radial-gradient(ellipse at 0 4%, rgba(147, 62, 23, 0.16), transparent 34%), linear-gradient(135deg, #10111Bf2, #090B15f5)'
@@ -290,21 +316,29 @@ export default function CustomerPaymentModal({
               <div className="min-w-0 flex-1">
                 <h2 className="text-base sm:text-lg font-extrabold tracking-tight uppercase leading-tight">
                   {step === 'online_form'
-                    ? `${selectedProvider?.provider_name || 'Online'} Payment`
+                    ? t('provider_payment_title', language, {
+                        provider: selectedProvider?.provider_name || t('online_payment', language)
+                      })
                     : effectiveMode === 'addon_update'
-                    ? 'Additional Payment'
+                    ? t('additional_payment_title', language)
                     : effectiveMode === 'resubmit'
-                    ? 'Resubmit Payment'
-                    : 'Payment Method'}
+                    ? t('resubmit_payment_title', language)
+                    : t('payment_method_title', language)}
                 </h2>
                 <p className="text-xs text-slate-300/80 truncate mt-0.5">
                   {step === 'online_form'
-                    ? `Scan & pay then submit your ${selectedProvider?.provider_name || ''} details`
+                    ? t('scan_and_pay_sub', language, {
+                        provider: selectedProvider?.provider_name || ''
+                      })
                     : effectiveMode === 'addon_update'
-                    ? `Pay only for the newly added items on ${existingOrder?.orderNumber || 'your order'}`
+                    ? t('pay_only_added_items', language, {
+                        order: existingOrder?.orderNumber || ''
+                      })
                     : effectiveMode === 'resubmit'
-                    ? `Submit updated payment proof for ${existingOrder?.orderNumber || ''}`
-                    : 'How would you like to pay?'}
+                    ? t('submit_updated_proof', language, {
+                        order: existingOrder?.orderNumber || ''
+                      })
+                    : t('how_would_you_like_to_pay', language)}
                 </p>
               </div>
               <button
@@ -321,10 +355,10 @@ export default function CustomerPaymentModal({
             {/* Amount Banner */}
             <div className="px-4 py-3 rounded-2xl border border-amber-400/25 bg-white/[0.04] flex items-center justify-between mb-4">
               <span className="text-sm font-bold text-slate-200">
-                {step === 'online_form' ? 'Payable Amount' : 'Total to pay'}
+                {step === 'online_form' ? t('payable_amount', language) : t('total_to_pay', language)}
               </span>
               <strong className="text-xl sm:text-2xl font-extrabold text-amber-400 font-mono tracking-tight">
-                {formatMoney(grandTotal, currency)}
+                {formatLocalizedMoney(grandTotal)}
               </strong>
             </div>
 
@@ -354,8 +388,8 @@ export default function CustomerPaymentModal({
                       <div className="flex items-center gap-3 min-w-0">
                         <Banknote className="w-6 h-6 text-amber-400 shrink-0" />
                         <div>
-                          <div className="text-sm sm:text-base font-bold text-white">Cash Payment</div>
-                          <div className="text-xs text-slate-400 mt-0.5">Pay at the restaurant</div>
+                          <div className="text-sm sm:text-base font-bold text-white">{t('cash_payment', language)}</div>
+                          <div className="text-xs text-slate-400 mt-0.5">{t('pay_at_restaurant', language)}</div>
                         </div>
                       </div>
                       <span
@@ -387,7 +421,7 @@ export default function CustomerPaymentModal({
                       <div className="flex items-center gap-3 min-w-0">
                         <Smartphone className="w-6 h-6 text-amber-400 shrink-0" />
                         <div className="min-w-0">
-                          <div className="text-sm sm:text-base font-bold text-white">Online Payment</div>
+                          <div className="text-sm sm:text-base font-bold text-white">{t('online_payment', language)}</div>
                           <div className="text-xs text-slate-400 mt-0.5 truncate">
                             {providerSummarySubtitle}
                           </div>
@@ -457,10 +491,10 @@ export default function CustomerPaymentModal({
                     <Send className="w-4 h-4" />
                     <span>
                       {isSubmitting
-                        ? 'Confirming...'
+                        ? t('confirming_order', language)
                         : effectiveMode === 'addon_update'
-                        ? 'Confirm Cash Payment'
-                        : 'Confirm Cash Order'}
+                        ? t('confirm_cash_payment', language)
+                        : t('confirm_cash_order', language)}
                     </span>
                   </button>
                 )}
@@ -472,7 +506,7 @@ export default function CustomerPaymentModal({
                   className="w-full min-h-[43px] px-4 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/15 text-slate-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  <span>Back to Order List</span>
+                  <span>{t('back_to_order_list', language)}</span>
                 </button>
               </div>
             )}
@@ -501,13 +535,15 @@ export default function CustomerPaymentModal({
                     />
                     <span className="mt-1 inline-flex items-center justify-center gap-1 text-[10px] font-bold text-slate-600">
                       <ZoomIn className="w-3 h-3" />
-                      <span>{qrZoomed ? 'Tap to minimize' : 'Tap to zoom QR'}</span>
+                      <span>{qrZoomed ? t('tap_to_minimize_qr', language) : t('tap_to_zoom_qr', language)}</span>
                     </span>
                   </button>
 
                   <div className="min-w-0">
                     <div className="text-xs text-slate-300">
-                      {selectedProvider.provider_name} Merchant Number
+                      {t('provider_merchant_number', language, {
+                        provider: selectedProvider.provider_name
+                      })}
                     </div>
                     <div className="text-base sm:text-lg font-extrabold font-mono text-white tracking-wide my-1 break-all select-all">
                       {selectedProvider.merchant_number}
@@ -518,7 +554,7 @@ export default function CustomerPaymentModal({
                       className="w-full min-h-[36px] px-3 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/35 text-amber-300 text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                     >
                       {copiedNumber ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-                      <span>{copiedNumber ? 'Copied!' : 'Copy Number'}</span>
+                      <span>{copiedNumber ? t('copied_label', language) : t('copy_number', language)}</span>
                     </button>
                   </div>
                 </div>
@@ -526,7 +562,9 @@ export default function CustomerPaymentModal({
                 {/* Required Customer Payment Number */}
                 <div>
                   <label className="block text-xs sm:text-[13px] font-bold text-slate-100 mb-1.5">
-                    Your {selectedProvider.provider_name} Number / Account{' '}
+                    {t('your_provider_number', language, {
+                      provider: selectedProvider.provider_name
+                    })}{' '}
                     <span className="text-amber-400">*</span>
                   </label>
                   <div className="flex items-center gap-2.5 px-3.5 min-h-[44px] rounded-xl bg-white/[0.04] border border-white/15 focus-within:border-amber-400">
@@ -536,7 +574,7 @@ export default function CustomerPaymentModal({
                       required
                       value={customerPaymentNumber}
                       onChange={(e) => setCustomerPaymentNumber(e.target.value)}
-                      placeholder="Enter the number you paid from"
+                      placeholder={t('enter_paid_number_placeholder', language)}
                       maxLength={80}
                       className="w-full bg-transparent text-white text-sm sm:text-base outline-none placeholder:text-slate-400/80 py-2"
                     />
@@ -546,7 +584,8 @@ export default function CustomerPaymentModal({
                 {/* Optional Transaction ID */}
                 <div>
                   <label className="block text-xs sm:text-[13px] font-bold text-slate-100 mb-1.5">
-                    Transaction ID <span className="font-normal text-slate-400">(optional)</span>
+                    {t('transaction_id_label', language)}{' '}
+                    <span className="font-normal text-slate-400">{t('optional_label', language)}</span>
                   </label>
                   <div className="flex items-center gap-2.5 px-3.5 min-h-[44px] rounded-xl bg-white/[0.04] border border-white/15 focus-within:border-amber-400">
                     <Hash className="w-4 h-4 text-slate-400 shrink-0" />
@@ -554,7 +593,7 @@ export default function CustomerPaymentModal({
                       type="text"
                       value={externalTransactionId}
                       onChange={(e) => setExternalTransactionId(e.target.value)}
-                      placeholder="Enter Trx ID"
+                      placeholder={t('enter_trx_id_placeholder', language)}
                       maxLength={60}
                       className="w-full bg-transparent text-white text-sm sm:text-base outline-none placeholder:text-slate-400/80 py-2 uppercase"
                     />
@@ -564,7 +603,8 @@ export default function CustomerPaymentModal({
                 {/* Optional Screenshot Upload */}
                 <div>
                   <label className="block text-xs sm:text-[13px] font-bold text-slate-100 mb-1.5">
-                    Payment Screenshot <span className="font-normal text-slate-400">(optional)</span>
+                    {t('payment_screenshot_label', language)}{' '}
+                    <span className="font-normal text-slate-400">{t('optional_label', language)}</span>
                   </label>
                   {screenshotUrl ? (
                     <div className="p-2.5 rounded-xl bg-white/[0.05] border border-white/15 flex items-center justify-between gap-3">
@@ -576,9 +616,9 @@ export default function CustomerPaymentModal({
                         />
                         <div className="min-w-0">
                           <div className="text-xs font-bold text-white truncate">
-                            {screenshotName || 'Screenshot uploaded'}
+                            {screenshotName || t('screenshot_uploaded', language)}
                           </div>
-                          <div className="text-[11px] text-emerald-400">Ready to submit</div>
+                          <div className="text-[11px] text-emerald-400">{t('ready_to_submit', language)}</div>
                         </div>
                       </div>
                       <button
@@ -596,7 +636,7 @@ export default function CustomerPaymentModal({
                   ) : (
                     <label className="min-h-[46px] px-4 py-2.5 rounded-xl border border-dashed border-white/25 bg-white/[0.04] hover:border-amber-400/60 flex items-center justify-center gap-2 text-xs sm:text-sm text-slate-200 cursor-pointer transition-colors">
                       <Upload className="w-4 h-4 text-amber-400 shrink-0" />
-                      <span>{isUploadingScreenshot ? 'Uploading screenshot...' : 'Upload screenshot'}</span>
+                      <span>{isUploadingScreenshot ? t('uploading_screenshot', language) : t('upload_screenshot', language)}</span>
                       <input
                         type="file"
                         accept="image/jpeg,image/png,image/webp"
@@ -609,7 +649,7 @@ export default function CustomerPaymentModal({
 
                 <p className="text-xs text-slate-300/80 flex items-start gap-2 pt-0.5">
                   <Info className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
-                  <span>The restaurant will verify your payment after you confirm the order.</span>
+                  <span>{t('payment_verify_note', language)}</span>
                 </p>
 
                 <button
@@ -618,7 +658,7 @@ export default function CustomerPaymentModal({
                   className="w-full min-h-[48px] px-5 rounded-full bg-gradient-to-r from-[#FF7715] to-[#EC5607] hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_7px_24px_rgba(255,97,5,0.3)] cursor-pointer disabled:opacity-60"
                 >
                   <Check className="w-4 h-4" />
-                  <span>{isSubmitting ? 'Submitting Payment...' : 'Payment Done'}</span>
+                  <span>{isSubmitting ? t('submitting_payment', language) : t('payment_done', language)}</span>
                 </button>
 
                 <button
@@ -631,7 +671,7 @@ export default function CustomerPaymentModal({
                   className="w-full min-h-[42px] px-4 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/15 text-slate-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
                 >
                   <ChevronLeft className="w-4 h-4" />
-                  <span>Change Payment Method</span>
+                  <span>{t('change_payment_method', language)}</span>
                 </button>
               </form>
             )}
@@ -643,7 +683,9 @@ export default function CustomerPaymentModal({
               <Check className="w-7 h-7 stroke-[2.5]" />
             </div>
             <h2 className="text-xl font-extrabold text-white">
-              {effectiveMode === 'addon_update' ? 'Order Updated!' : 'Order Confirmed!'}
+              {effectiveMode === 'addon_update'
+                ? t('order_updated_title', language)
+                : t('order_confirmed_title', language)}
             </h2>
             <p className="text-xs sm:text-sm text-slate-300 mt-2 max-w-[290px] mx-auto leading-relaxed">
               {successResult?.summaryText}
@@ -651,19 +693,19 @@ export default function CustomerPaymentModal({
 
             <div className="mt-5 p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 space-y-2 text-left text-xs">
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400">Order ID</span>
+                <span className="text-slate-400">{t('order_id_label', language)}</span>
                 <span className="font-mono font-bold text-amber-400">{successResult?.orderNumber}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400">Payment Method</span>
+                <span className="text-slate-400">{t('payment_method_label', language)}</span>
                 <span className="font-bold text-white">{successResult?.paymentLabel}</span>
               </div>
               <div className="flex items-center justify-between gap-2">
-                <span className="text-slate-400">Payment Status</span>
+                <span className="text-slate-400">{t('payment_status_label', language)}</span>
                 <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/35 font-bold">
                   {successResult?.paymentStatus === PAYMENT_STATUS.AWAITING_COLLECTION
-                    ? 'Awaiting Collection'
-                    : 'Pending Verification'}
+                    ? t('pay_status_awaiting_collection', language)
+                    : t('pay_status_pending_verification', language)}
                 </span>
               </div>
             </div>
@@ -673,7 +715,7 @@ export default function CustomerPaymentModal({
               onClick={onClose}
               className="w-full mt-6 min-h-[46px] rounded-full bg-gradient-to-r from-[#FF7715] to-[#EC5607] hover:brightness-110 text-white font-extrabold text-sm cursor-pointer shadow-lg"
             >
-              Done
+              {t('done_label', language)}
             </button>
           </div>
         )}
