@@ -2702,7 +2702,7 @@ export default function RestaurantDigitalAdsView({
                                 </div>
                                 {notifAudienceType === 'paid' && selectedNotifPackage && (
                                   <div className={`text-[11px] leading-snug pl-6 ${mutedText}`}>
-                                    Up to {Number(selectedNotifPackage.audienceLimitPerSession || 0).toLocaleString('en-US')} Per Notification Send · Total Platform Audience Target {Number(selectedNotifPackage.maxNotifications || (Number(selectedNotifPackage.audienceLimitPerSession || 0) * Number(selectedNotifPackage.sendingSessions || 1))).toLocaleString('en-US')}
+                                    Up to {Number(selectedNotifPackage.audienceLimitPerSession || 0).toLocaleString('en-US')} Notifications Per Send · Total Platform Audience Target {Number(selectedNotifPackage.maxNotifications || (Number(selectedNotifPackage.audienceLimitPerSession || 0) * Number(selectedNotifPackage.sendingSessions || 1))).toLocaleString('en-US')}
                                   </div>
                                 )}
                               </div>

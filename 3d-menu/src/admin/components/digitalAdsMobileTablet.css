@@ -481,7 +481,7 @@
   padding: 0 14px 18px;
 }
 
-.pm-ads-tablet .pm-ads-body {
+.pm-ads-mt.is-tablet .pm-ads-body {
   padding: 0 22px 24px;
 }
 
@@ -557,7 +557,7 @@
   height: 34px;
 }
 
-.pm-ads-mobile .pm-ads-kpis .pm-ads-icon {
+.pm-ads-mt.is-mobile .pm-ads-kpis .pm-ads-icon {
   background: none;
   width: 26px;
   height: 30px;
@@ -575,15 +575,15 @@
   font-size: 11.5px;
 }
 
-.pm-ads-mobile .pm-ads-kpis > .pm-ads-r:nth-child(n + 3) {
+.pm-ads-mt.is-mobile .pm-ads-kpis > .pm-ads-r:nth-child(n + 3) {
   border-top: 1px solid var(--st);
 }
 
-.pm-ads-mobile .pm-ads-kpis > .pm-ads-r:nth-child(even) {
+.pm-ads-mt.is-mobile .pm-ads-kpis > .pm-ads-r:nth-child(even) {
   padding-left: 12px;
 }
 
-.pm-ads-tablet .pm-ads-kpis > .pm-ads-r:nth-child(n + 4) {
+.pm-ads-mt.is-tablet .pm-ads-kpis > .pm-ads-r:nth-child(n + 4) {
   border-top: 1px solid var(--st);
 }
 
@@ -601,7 +601,7 @@
   border-top: 1px solid var(--st);
 }
 
-.pm-ads-tablet .pm-ads-channel-card {
+.pm-ads-mt.is-tablet .pm-ads-channel-card {
   display: flex;
   flex-direction: column;
   gap: 12px;

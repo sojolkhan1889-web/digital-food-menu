@@ -1189,7 +1189,7 @@ export default function DigitalAdsMobileTabletView({
                 <b>{selectedTotalTarget.toLocaleString('en-US')}</b>
               </div>
               <small style={{ marginTop: 2, marginBottom: 8, lineHeight: 1.45 }}>
-                Up to {selectedPerSend.toLocaleString('en-US')} Per Notification Send · Total Platform Audience Target {selectedTotalTarget.toLocaleString('en-US')}
+                Up to {selectedPerSend.toLocaleString('en-US')} Notifications Per Send · Total Platform Audience Target {selectedTotalTarget.toLocaleString('en-US')}
               </small>
             </>
           ) : (
@@ -1262,7 +1262,7 @@ export default function DigitalAdsMobileTabletView({
 
   // ====== MAIN VIEW ======
   return (
-    <div className={rootClass} style={{ paddingBottom: isMobile ? 88 : 0 }}>
+    <div className={rootClass} style={{ marginBottom: isMobile ? 76 : 0 }}>
       {/* 3-Tab Nav (uses Restaurant Panel's own Top Bar above; no duplicate header bar) */}
       <div className="pm-ads-r pm-ads-bt pm-ads-tabs pm-ads-nav" style={{ paddingRight: !isMobile ? 16 : undefined }}>
         <div className="pm-ads-r" style={{ gap: isMobile ? 0 : 8, flex: isMobile ? 1 : 'none' }}>
@@ -1415,6 +1415,16 @@ export default function DigitalAdsMobileTabletView({
                         )}
                         {wizardStep === 1 && (
                           <>
+                            <div className="pm-ads-sec"><h2>Schedule notification</h2></div>
+                            <div className="pm-ads-card">
+                              <div className="pm-ads-r">
+                                <div className="pm-ads-icon"><Users size={18} /></div>
+                                <div>
+                                  <b style={{ display: 'block', fontSize: 14 }}>Your Followers</b>
+                                  <small>{Number(notifAudienceCounts?.native || 0).toLocaleString('en-US')} eligible · Free</small>
+                                </div>
+                              </div>
+                            </div>
                             {renderFreeSchedule()}
                             {renderNoteField()}
                           </>
