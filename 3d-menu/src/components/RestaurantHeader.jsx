@@ -107,6 +107,8 @@ export default function RestaurantHeader({
         <div className="restaurant-info">
           <div
             className={`restaurant-brand ${
+              currentLanguage !== "en" ? "is-native-script" : ""
+            } ${currentLanguage === "bn" ? "font-bengali" : ""} ${
               statusState === "open"
                 ? "restaurant-brand--open"
                 : statusState === "closed"

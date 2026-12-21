@@ -161,7 +161,8 @@ import LanguageSelectionModal from './components/LanguageSelectionModal';
 import {
   hasConfiguredOpeningHours,
   isRestaurantOpen,
-  buildGoogleMapsDirectionsUrl
+  buildGoogleMapsDirectionsUrl,
+  optimizeFaviconForBrowserTab
 } from './utils/restaurantHours';
 import {
   t,
@@ -4940,40 +4941,81 @@ export default function App() {
     };
   }, []);
 
-  // Dynamic Browser Tab (Site Title & Favicon)
+  // Dynamic Browser Tab (Site Title, Meta Titles & Crisp Full-Bleed Favicon)
   // Applies on Restaurant Panel, Restaurant Login page (after logout), AND Customer Digital Menu.
   // Resets to default on Super Admin / root landing or when the restaurant has no custom title/favicon.
   useEffect(() => {
     if (typeof document === 'undefined') return;
+    let cancelled = false;
+
     const isTenantView = currentView === 'admin' || currentView === 'menu';
     const customTitle = isTenantView ? String(restaurantProfile?.siteTitle || '').trim() : '';
     const customFavicon = isTenantView ? String(restaurantProfile?.faviconUrl || '').trim() : '';
+    const resolvedTitle = customTitle || '3D AR Digital Menu';
 
-    document.title = customTitle || '3D AR Digital Menu';
+    document.title = resolvedTitle;
 
-    const selector = 'link[rel="icon"][data-pm-favicon="true"]';
-    const existing = document.head.querySelector(selector);
+    const syncMetaTag = (attrName, attrVal, content) => {
+      let meta = document.head.querySelector(`meta[${attrName}="${attrVal}"]`);
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.setAttribute(attrName, attrVal);
+        document.head.appendChild(meta);
+      }
+      meta.setAttribute('content', content);
+    };
+    syncMetaTag('name', 'apple-mobile-web-app-title', resolvedTitle);
+    syncMetaTag('name', 'application-name', resolvedTitle);
+    syncMetaTag('property', 'og:title', resolvedTitle);
+
+    const iconSel = 'link[rel="icon"][data-pm-favicon="true"]';
+    const touchSel = 'link[rel="apple-touch-icon"][data-pm-touch-icon="true"]';
+
+    const setManagedLink = (selector, attrs) => {
+      let el = document.head.querySelector(selector);
+      if (!el) {
+        el = document.createElement('link');
+        Object.entries(attrs).forEach(([k, v]) => el.setAttribute(k, v));
+        document.head.appendChild(el);
+      } else if (el.getAttribute('href') !== attrs.href) {
+        el.setAttribute('href', attrs.href);
+      }
+    };
+
     if (customFavicon) {
       const resolvedHref = resolveMediaUrl(customFavicon, '');
       if (resolvedHref) {
-        if (existing) {
-          if (existing.getAttribute('href') !== resolvedHref) {
-            existing.setAttribute('href', resolvedHref);
-          }
-        } else {
-          const link = document.createElement('link');
-          link.rel = 'icon';
-          link.type = 'image/png';
-          link.setAttribute('data-pm-favicon', 'true');
-          link.href = resolvedHref;
-          document.head.appendChild(link);
-        }
-      } else if (existing) {
-        existing.remove();
+        Promise.all([
+          optimizeFaviconForBrowserTab(resolvedHref, 32),
+          optimizeFaviconForBrowserTab(resolvedHref, 180)
+        ]).then(([tabIconUrl, touchIconUrl]) => {
+          if (cancelled) return;
+          setManagedLink(iconSel, {
+            rel: 'icon',
+            type: 'image/png',
+            sizes: '32x32',
+            'data-pm-favicon': 'true',
+            href: tabIconUrl || resolvedHref
+          });
+          setManagedLink(touchSel, {
+            rel: 'apple-touch-icon',
+            sizes: '180x180',
+            'data-pm-touch-icon': 'true',
+            href: touchIconUrl || resolvedHref
+          });
+        });
+      } else {
+        document.head.querySelector(iconSel)?.remove();
+        document.head.querySelector(touchSel)?.remove();
       }
-    } else if (existing) {
-      existing.remove();
+    } else {
+      document.head.querySelector(iconSel)?.remove();
+      document.head.querySelector(touchSel)?.remove();
     }
+
+    return () => {
+      cancelled = true;
+    };
   }, [currentView, restaurantProfile?.siteTitle, restaurantProfile?.faviconUrl, currentRestoId]);
 
   const hoursConfigured = hasConfiguredOpeningHours(restaurantProfile?.openingHours);
@@ -4999,13 +5041,24 @@ export default function App() {
 
   const headerMapsLink = useMemo(() => {
     const dest = (restaurantProfile?.mapsDestination || '').trim();
+    const rName = restaurantProfile?.name || activeRestaurant?.name || '';
+    const fallbackTarget = headerShortAddress
+      ? (rName ? `${rName}, ${headerShortAddress}` : headerShortAddress)
+      : rName;
+
     if (dest) {
-      return buildGoogleMapsDirectionsUrl(dest, restaurantProfile?.mapsPlaceId || '')?.url || '';
+      const parsed = buildGoogleMapsDirectionsUrl(dest, restaurantProfile?.mapsPlaceId || '');
+      // Short links (maps.app.goo.gl) open a white loading popup on mobile instead of direct
+      // turn-by-turn routing. Fall back to direct /maps/dir/?api=1&destination=...&travelmode=driving
+      // whenever a short link is saved and we have a restaurant name/address.
+      if (parsed?.short && fallbackTarget) {
+        return buildGoogleMapsDirectionsUrl(fallbackTarget)?.url || parsed.url;
+      }
+      if (parsed?.url) return parsed.url;
     }
-    const fallbackAddr = headerShortAddress;
-    if (fallbackAddr) {
-      const rName = restaurantProfile?.name || activeRestaurant?.name || '';
-      return buildGoogleMapsDirectionsUrl(rName ? `${rName}, ${fallbackAddr}` : fallbackAddr)?.url || '';
+
+    if (fallbackTarget) {
+      return buildGoogleMapsDirectionsUrl(fallbackTarget)?.url || '';
     }
     return '';
   }, [

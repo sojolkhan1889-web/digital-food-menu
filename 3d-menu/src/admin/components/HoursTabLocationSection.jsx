@@ -25,7 +25,8 @@ import {
   getNextOpeningHint,
   buildGoogleMapsDirectionsUrl,
   validateFaviconPngFile,
-  getAvailableTimeZones
+  getAvailableTimeZones,
+  optimizeFaviconForBrowserTab
 } from '../../utils/restaurantHours';
 import { resolveMediaUrl, uploadMediaFile } from '../../lib/mediaStorageService';
 import './hoursTabLocation.css';
@@ -47,6 +48,7 @@ export default function HoursTabLocationSection({
   const [fileError, setFileError] = useState('');
   const [faviconUploading, setFaviconUploading] = useState(false);
   const [localNote, setLocalNote] = useState({ text: '', isError: false });
+  const [optimizedFaviconPreview, setOptimizedFaviconPreview] = useState('');
   const fileInputRef = useRef(null);
 
   // Minute-boundary + visibilitychange timer for live Open Now / Closed indicator
@@ -102,7 +104,23 @@ export default function HoursTabLocationSection({
 
   const resolvedFavicon = faviconUrl ? resolveMediaUrl(faviconUrl, '') : '';
   const resolvedBrandLogo = restaurantLogo ? resolveMediaUrl(restaurantLogo, '') : '';
-  const previewIconSrc = resolvedFavicon || resolvedBrandLogo || '';
+  const rawPreviewIconSrc = resolvedFavicon || resolvedBrandLogo || '';
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!rawPreviewIconSrc) {
+      setOptimizedFaviconPreview('');
+      return () => { cancelled = true; };
+    }
+    optimizeFaviconForBrowserTab(rawPreviewIconSrc, 64).then((optUrl) => {
+      if (!cancelled) setOptimizedFaviconPreview(optUrl || rawPreviewIconSrc);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawPreviewIconSrc]);
+
+  const previewIconSrc = optimizedFaviconPreview || rawPreviewIconSrc;
 
   const updateHours = (patch) => {
     setLocalNote({ text: '', isError: false });
@@ -229,7 +247,7 @@ export default function HoursTabLocationSection({
       return 'Enter a valid address, coordinates, or Google Maps HTTPS link.';
     }
     if (routeResult.short) {
-      return 'Short link accepted. For direct turn-by-turn routing, a full address or coordinates is recommended.';
+      return 'Short links (maps.app.goo.gl) open a loading popup on mobile instead of direct turn-by-turn routes. Paste your full address, coordinates (e.g. 23.8759, 90.3795), or the full Google Maps URL for exact instant routing.';
     }
     return 'Search for your restaurant or paste a Google Maps link.';
   })();
@@ -431,7 +449,7 @@ export default function HoursTabLocationSection({
 
             {showGuide && (
               <div className="pm-hours-panel pm-hours-guide">
-                Use a 512 × 512 transparent PNG (minimum 32 × 32). Leave 10% padding and avoid small text. Check the icon at actual sizes below.
+                Use a 512 × 512 transparent PNG (minimum 32 × 32). Favicons are automatically edge-trimmed and sharpened for 16 px / 32 px browser tabs so they appear larger and clearer. Bold, simple full-bleed emblems look clearest at small sizes.
                 <div className="pm-hours-guide-samples">
                   <span className="pm-hours-guide-sample">
                     {previewIconSrc && (

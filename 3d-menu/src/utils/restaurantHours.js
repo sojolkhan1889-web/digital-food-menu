@@ -223,6 +223,7 @@ export function buildGoogleMapsDirectionsUrl(rawDest, placeId = '') {
   url.searchParams.set('api', '1');
   url.searchParams.set('destination', q);
   if (id) url.searchParams.set('destination_place_id', id);
+  url.searchParams.set('travelmode', 'driving');
   return { url: url.href };
 }
 
@@ -283,6 +284,128 @@ export async function validateFaviconPngFile(file) {
   }
 
   return { ok: true, width: dims.width, height: dims.height, dataUrl };
+}
+
+/**
+ * Crops excess transparent padding around a PNG/image favicon and performs progressive
+ * multi-step high-quality downscaling so 16px/32px browser tab icons look crisp and full-bleed.
+ * Falls back safely to the original srcUrl if canvas/CORS fails.
+ */
+export async function optimizeFaviconForBrowserTab(srcUrl, targetSize = 32) {
+  if (!srcUrl || typeof window === 'undefined' || typeof document === 'undefined') {
+    return srcUrl || '';
+  }
+
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const el = new Image();
+      if (!srcUrl.startsWith('data:')) {
+        el.crossOrigin = 'anonymous';
+      }
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error('Image load failed'));
+      el.src = srcUrl;
+    });
+
+    const natW = img.naturalWidth || img.width;
+    const natH = img.naturalHeight || img.height;
+    if (!natW || !natH) return srcUrl;
+
+    // 1. Draw to working canvas (capped at 512px) to detect tight alpha bounding box
+    const maxWork = 512;
+    const scale = Math.min(1, maxWork / Math.max(natW, natH));
+    const workW = Math.max(1, Math.round(natW * scale));
+    const workH = Math.max(1, Math.round(natH * scale));
+
+    const workCanvas = document.createElement('canvas');
+    workCanvas.width = workW;
+    workCanvas.height = workH;
+    const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+    if (!workCtx) return srcUrl;
+    workCtx.clearRect(0, 0, workW, workH);
+    workCtx.drawImage(img, 0, 0, workW, workH);
+
+    const imgData = workCtx.getImageData(0, 0, workW, workH).data;
+    let minX = workW;
+    let minY = workH;
+    let maxX = -1;
+    let maxY = -1;
+
+    for (let y = 0; y < workH; y += 1) {
+      const rowOff = y * workW * 4;
+      for (let x = 0; x < workW; x += 1) {
+        if (imgData[rowOff + x * 4 + 3] > 16) {
+          if (x < minX) minX = x;
+          if (x > maxX) maxX = x;
+          if (y < minY) minY = y;
+          if (y > maxY) maxY = y;
+        }
+      }
+    }
+
+    // Fallback to full canvas if completely transparent
+    if (maxX < minX || maxY < minY) {
+      minX = 0;
+      minY = 0;
+      maxX = workW - 1;
+      maxY = workH - 1;
+    }
+
+    const cropW = maxX - minX + 1;
+    const cropH = maxY - minY + 1;
+    const cropSide = Math.max(cropW, cropH);
+
+    // 2. Center cropped artwork inside a square canvas with ~3% padding (~94% full-bleed fill)
+    const padRatio = 0.03;
+    const baseSide = Math.max(targetSize, Math.round(cropSide / (1 - padRatio * 2)));
+    const drawSide = Math.min(512, baseSide);
+    const innerMax = drawSide * (1 - padRatio * 2);
+    const fitScale = Math.min(innerMax / cropW, innerMax / cropH);
+    const destW = cropW * fitScale;
+    const destH = cropH * fitScale;
+    const destX = (drawSide - destW) / 2;
+    const destY = (drawSide - destH) / 2;
+
+    let curCanvas = document.createElement('canvas');
+    curCanvas.width = drawSide;
+    curCanvas.height = drawSide;
+    let curCtx = curCanvas.getContext('2d');
+    if (!curCtx) return srcUrl;
+    curCtx.imageSmoothingEnabled = true;
+    curCtx.imageSmoothingQuality = 'high';
+    curCtx.drawImage(workCanvas, minX, minY, cropW, cropH, destX, destY, destW, destH);
+
+    // 3. Progressive step-down halving to prevent single-pass browser downscale blur
+    while (curCanvas.width > targetSize * 2) {
+      const nextSize = Math.max(targetSize, Math.round(curCanvas.width / 2));
+      const nextCanvas = document.createElement('canvas');
+      nextCanvas.width = nextSize;
+      nextCanvas.height = nextSize;
+      const nextCtx = nextCanvas.getContext('2d');
+      if (!nextCtx) break;
+      nextCtx.imageSmoothingEnabled = true;
+      nextCtx.imageSmoothingQuality = 'high';
+      nextCtx.drawImage(curCanvas, 0, 0, nextSize, nextSize);
+      curCanvas = nextCanvas;
+    }
+
+    if (curCanvas.width !== targetSize) {
+      const finalCanvas = document.createElement('canvas');
+      finalCanvas.width = targetSize;
+      finalCanvas.height = targetSize;
+      const finalCtx = finalCanvas.getContext('2d');
+      if (finalCtx) {
+        finalCtx.imageSmoothingEnabled = true;
+        finalCtx.imageSmoothingQuality = 'high';
+        finalCtx.drawImage(curCanvas, 0, 0, targetSize, targetSize);
+        curCanvas = finalCanvas;
+      }
+    }
+
+    return curCanvas.toDataURL('image/png');
+  } catch {
+    return srcUrl;
+  }
 }
 
 /**

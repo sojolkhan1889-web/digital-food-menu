@@ -1903,3 +1903,15 @@ This file records all architectural specifications, resolved issues, feature imp
   - Replaced `"24 DIGITAL"` with live green `Open Now` or red `Closed` (localized, minute-boundary + `visibilitychange` timer) when NOT in Table QR mode. Table QR mode keeps showing `Table 01` as requested.
   - Wired `short_address` and `maps_destination` directions link into `<RestaurantHeader />` (static pill when no link; omitted when empty) and increased `.restaurant-location-pill` height slightly downward with cleaner bottom padding in `.restaurant-header` so it never touches the lower edge.
 - **Verification:** `npm run build` passed cleanly (`Exit code 0`, 2.63s).
+
+### Fix: Native Open/Closed Font Size, Direct Google Maps Routing, Meta Titles & Crisp Full-Bleed Favicon (Dec 21, 2026)
+- **Native Open/Closed Readability (`RestaurantHeader.jsx`, `RestaurantHeader.css`):** Added `is-native-script` (and `font-bengali` for `bn`) on `.restaurant-brand` for non-English languages so Bangla/native status badges (`বন্ধ`, `এখন খোলা`, etc.) render at `13.5px` (`12.5px` compact mobile) with `7px` status dot and crisp legibility.
+- **Direct Google Maps Turn-by-Turn Routing (`restaurantHours.js`, `App.jsx`, `HoursTabLocationSection.jsx`):**
+  - Appended `travelmode=driving` to `buildGoogleMapsDirectionsUrl()`.
+  - Updated `headerMapsLink` in `App.jsx` so saved `maps.app.goo.gl` short links (which trigger Chrome mobile's white redirect spinner box instead of instant directions) fall back automatically to direct `/maps/dir/?api=1&destination=...&travelmode=driving` using the restaurant's name & short address.
+  - Updated the destination tip inside `HoursTabLocationSection.jsx` to recommend full address, coordinates, or full Google Maps URL over short links.
+- **Crisp Full-Bleed Favicon & Mobile Title Metadata (`restaurantHours.js`, `App.jsx`, `HoursTabLocationSection.jsx`):**
+  - Added `optimizeFaviconForBrowserTab(srcUrl, targetSize)` which auto-crops transparent margins around uploaded PNGs (~3% padding, ~94% full-bleed fill) and performs progressive multi-step halving down to `32px` (tab icon) and `180px` (`apple-touch-icon`) for sharp edge-to-edge rendering.
+  - Synced `apple-mobile-web-app-title`, `application-name`, and `og:title` meta tags alongside `document.title` for mobile Tab Switcher, Bookmarks, and Home Screen shortcuts (noting Chrome Android's `Connection is secure` site-info sheet always displays the domain `phonemenu.online` for browser security).
+  - Updated `HoursTabLocationSection.jsx` to preview the optimized favicon and updated the size guide hint.
+- **Verification:** `npm run build` passed cleanly (`Exit code 0`).
