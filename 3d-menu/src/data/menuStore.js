@@ -1935,7 +1935,13 @@ export const mapSettingsRow = (row) => {
     vatRate: Number(row.vat_rate ?? 5.0),
     serviceChargeEnabled: row.service_charge_enabled === false ? false : (row.service_charge_enabled !== undefined ? Boolean(row.service_charge_enabled) : true),
     serviceChargeType: row.service_charge_type || 'flat',
-    serviceChargeRate: Number(row.service_charge_rate ?? 2.0)
+    serviceChargeRate: Number(row.service_charge_rate ?? 2.0),
+    openingHours: row.opening_hours || null,
+    siteTitle: row.site_title || '',
+    faviconUrl: row.favicon_url || '',
+    shortAddress: row.short_address || '',
+    mapsDestination: row.maps_destination || '',
+    mapsPlaceId: row.maps_place_id || ''
   };
 };
 
@@ -2009,6 +2015,12 @@ export const syncSettingsToSupabase = async (profile, restaurantId) => {
           service_charge_enabled: current.serviceChargeEnabled === false ? false : (current.service_charge_enabled === false ? false : (current.serviceChargeEnabled !== undefined ? Boolean(current.serviceChargeEnabled) : true)),
           service_charge_type: current.serviceChargeType || 'flat',
           service_charge_rate: Number(current.serviceChargeRate ?? 2.0),
+          opening_hours: current.openingHours || null,
+          site_title: (current.siteTitle || '').trim() || null,
+          favicon_url: (current.faviconUrl || '').trim() || null,
+          short_address: (current.shortAddress || '').trim() || null,
+          maps_destination: (current.mapsDestination || '').trim() || null,
+          maps_place_id: (current.mapsPlaceId || '').trim() || null,
           updated_at: new Date().toISOString()
         }]);
         if (settingsErr) console.warn('Supabase restaurant_settings upsert warning:', settingsErr);

@@ -159,6 +159,11 @@ import {
 import RestaurantHeader from './components/RestaurantHeader';
 import LanguageSelectionModal from './components/LanguageSelectionModal';
 import {
+  hasConfiguredOpeningHours,
+  isRestaurantOpen,
+  buildGoogleMapsDirectionsUrl
+} from './utils/restaurantHours';
+import {
   t,
   translateCategoryName,
   getRestaurantPrimaryLanguage,
@@ -1690,7 +1695,7 @@ export default function App() {
     setRestaurantProfile(updatedProfile);
     saveRestaurantProfile(updatedProfile, currentRestoId);
     saveStoredRestaurantProfile(updatedProfile, currentRestoId);
-    syncSettingsToSupabase(updatedProfile, currentRestoId);
+    return syncSettingsToSupabase(updatedProfile, currentRestoId);
   };
 
   const handleAddTicket = (newTicket) => {
@@ -4911,6 +4916,106 @@ export default function App() {
     }));
   }, [categoriesList, foodsList]);
 
+  // Minute-boundary + visibilitychange tick for live Open Now / Closed status
+  const [openStatusTick, setOpenStatusTick] = useState(() => Date.now());
+  useEffect(() => {
+    let timeoutId;
+    const scheduleNext = () => {
+      const msUntilNextMinute = 60000 - (Date.now() % 60000) + 50;
+      timeoutId = window.setTimeout(() => {
+        setOpenStatusTick(Date.now());
+        scheduleNext();
+      }, msUntilNextMinute);
+    };
+    scheduleNext();
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setOpenStatusTick(Date.now());
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearTimeout(timeoutId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, []);
+
+  // Dynamic Browser Tab (Site Title & Favicon)
+  // Applies on Restaurant Panel, Restaurant Login page (after logout), AND Customer Digital Menu.
+  // Resets to default on Super Admin / root landing or when the restaurant has no custom title/favicon.
+  useEffect(() => {
+    if (typeof document === 'undefined') return;
+    const isTenantView = currentView === 'admin' || currentView === 'menu';
+    const customTitle = isTenantView ? String(restaurantProfile?.siteTitle || '').trim() : '';
+    const customFavicon = isTenantView ? String(restaurantProfile?.faviconUrl || '').trim() : '';
+
+    document.title = customTitle || '3D AR Digital Menu';
+
+    const selector = 'link[rel="icon"][data-pm-favicon="true"]';
+    const existing = document.head.querySelector(selector);
+    if (customFavicon) {
+      const resolvedHref = resolveMediaUrl(customFavicon, '');
+      if (resolvedHref) {
+        if (existing) {
+          if (existing.getAttribute('href') !== resolvedHref) {
+            existing.setAttribute('href', resolvedHref);
+          }
+        } else {
+          const link = document.createElement('link');
+          link.rel = 'icon';
+          link.type = 'image/png';
+          link.setAttribute('data-pm-favicon', 'true');
+          link.href = resolvedHref;
+          document.head.appendChild(link);
+        }
+      } else if (existing) {
+        existing.remove();
+      }
+    } else if (existing) {
+      existing.remove();
+    }
+  }, [currentView, restaurantProfile?.siteTitle, restaurantProfile?.faviconUrl, currentRestoId]);
+
+  const hoursConfigured = hasConfiguredOpeningHours(restaurantProfile?.openingHours);
+  const isRestoOpenNow = useMemo(() => {
+    if (!hoursConfigured) return null;
+    return isRestaurantOpen(restaurantProfile.openingHours, new Date(openStatusTick));
+  }, [hoursConfigured, restaurantProfile?.openingHours, openStatusTick]);
+
+  const headerBrandText = isTableMode && tableNumber
+    ? tableNumber
+    : hoursConfigured
+      ? (isRestoOpenNow ? t('open_now', customerLanguage) : t('closed_now', customerLanguage))
+      : '24 DIGITAL';
+
+  const headerStatusState = (!isTableMode && hoursConfigured)
+    ? (isRestoOpenNow ? 'open' : 'closed')
+    : 'default';
+
+  const headerShortAddress = (restaurantProfile?.shortAddress || '').trim()
+    || restaurantProfile?.address
+    || activeRestaurant?.address
+    || '';
+
+  const headerMapsLink = useMemo(() => {
+    const dest = (restaurantProfile?.mapsDestination || '').trim();
+    if (dest) {
+      return buildGoogleMapsDirectionsUrl(dest, restaurantProfile?.mapsPlaceId || '')?.url || '';
+    }
+    const fallbackAddr = headerShortAddress;
+    if (fallbackAddr) {
+      const rName = restaurantProfile?.name || activeRestaurant?.name || '';
+      return buildGoogleMapsDirectionsUrl(rName ? `${rName}, ${fallbackAddr}` : fallbackAddr)?.url || '';
+    }
+    return '';
+  }, [
+    restaurantProfile?.mapsDestination,
+    restaurantProfile?.mapsPlaceId,
+    restaurantProfile?.name,
+    activeRestaurant?.name,
+    headerShortAddress
+  ]);
+
   // ========================================================
   // SUPER ADMIN MASTER SAAS PLATFORM VIEW
   // Accessed via Domain/superadmin or http://localhost:5173/superadmin
@@ -5243,15 +5348,16 @@ export default function App() {
         <RestaurantHeader
           name={restaurantProfile?.name || activeRestaurant?.name || 'Monkey Bhai'}
           logoUrl={restaurantProfile?.logo || activeRestaurant?.logo || null}
-          brand={isTableMode && tableNumber ? tableNumber : "24 DIGITAL"}
-          address={restaurantProfile?.address || activeRestaurant?.address || ''}
+          brand={headerBrandText}
+          statusState={headerStatusState}
+          address={headerShortAddress}
+          mapsUrl={headerMapsLink}
           locationLabel={t('location', customerLanguage)}
           openInMapsText={t('open_in_maps', customerLanguage)}
           menuText={t('menu', customerLanguage)}
           isFollowing={isFollowing}
           onFollow={handleFollowRestaurant}
           onMenuClick={() => setIsMenuOpen(true)}
-          onLogoClick={() => navigateToAdmin(activeRestaurant)}
           currentLanguage={customerLanguage}
           rightExtra={
             adminConfig.premiumFeatures.enableCartPage ? (

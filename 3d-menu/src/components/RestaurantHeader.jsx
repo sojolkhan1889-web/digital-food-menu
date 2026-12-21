@@ -28,7 +28,9 @@ export default function RestaurantHeader({
   name = "Moneky Bhai",
   logoUrl,
   brand = "24 DIGITAL",
+  statusState = "default",
   address = "",
+  mapsUrl = "",
   locationLabel = "Location",
   openInMapsText = "Open In Maps",
   menuText = "MENU",
@@ -63,28 +65,55 @@ export default function RestaurantHeader({
   return (
     <div className="restaurant-header-container">
       <header className="restaurant-header">
-        <button
-          type="button"
-          className={`restaurant-logo-btn ${logoUrl ? "has-image" : "no-image"}`}
-          onClick={onLogoClick}
-          title="Open Restaurant Panel"
-          aria-label="Open Restaurant Panel"
-        >
-          {logoUrl ? (
-            <img
-              className="restaurant-logo"
-              src={logoUrl}
-              alt={`${name} logo`}
-              width="64"
-              height="64"
-            />
-          ) : (
-            <Utensils className="restaurant-logo-fallback" />
-          )}
-        </button>
+        {onLogoClick ? (
+          <button
+            type="button"
+            className={`restaurant-logo-btn ${logoUrl ? "has-image" : "no-image"}`}
+            onClick={onLogoClick}
+            title={`${name} logo`}
+            aria-label={`${name} logo`}
+          >
+            {logoUrl ? (
+              <img
+                className="restaurant-logo"
+                src={logoUrl}
+                alt={`${name} logo`}
+                width="64"
+                height="64"
+              />
+            ) : (
+              <Utensils className="restaurant-logo-fallback" />
+            )}
+          </button>
+        ) : (
+          <div
+            className={`restaurant-logo-btn restaurant-logo-btn--static ${logoUrl ? "has-image" : "no-image"}`}
+            aria-label={`${name} logo`}
+          >
+            {logoUrl ? (
+              <img
+                className="restaurant-logo"
+                src={logoUrl}
+                alt={`${name} logo`}
+                width="64"
+                height="64"
+              />
+            ) : (
+              <Utensils className="restaurant-logo-fallback" />
+            )}
+          </div>
+        )}
 
         <div className="restaurant-info">
-          <div className="restaurant-brand">
+          <div
+            className={`restaurant-brand ${
+              statusState === "open"
+                ? "restaurant-brand--open"
+                : statusState === "closed"
+                ? "restaurant-brand--closed"
+                : ""
+            }`}
+          >
             <span>{brand}</span>
             <span className="brand-dot" aria-hidden="true" />
           </div>
@@ -122,24 +151,33 @@ export default function RestaurantHeader({
             )}
           </div>
 
-          <a
-            href={(() => {
-              const dest = address ? `${name}, ${address}` : name;
-              return `https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(dest)}&travelmode=driving`;
-            })()}
-            target="_blank"
-            rel="noopener noreferrer"
-            onClick={(e) => e.stopPropagation()}
-            className={`restaurant-location-pill ${currentLanguage === 'bn' ? 'font-bengali' : ''}`}
-            title={address ? `${address} — ${openInMapsText}` : openInMapsText}
-            aria-label={`${address || locationLabel} — ${openInMapsText}`}
-          >
-            <MapPin className="restaurant-location-pin" aria-hidden="true" />
-            <span className="restaurant-location-primary">{address || locationLabel}</span>
-            <span className="restaurant-location-sep" aria-hidden="true">|</span>
-            <span className="restaurant-location-cta">{openInMapsText}</span>
-            <ChevronRight className="restaurant-location-arrow" aria-hidden="true" />
-          </a>
+          {(mapsUrl || address) && (
+            mapsUrl ? (
+              <a
+                href={mapsUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={(e) => e.stopPropagation()}
+                className={`restaurant-location-pill ${currentLanguage === 'bn' ? 'font-bengali' : ''}`}
+                title={address ? `${address} — ${openInMapsText}` : openInMapsText}
+                aria-label={`${address || locationLabel} — ${openInMapsText}`}
+              >
+                <MapPin className="restaurant-location-pin" aria-hidden="true" />
+                <span className="restaurant-location-primary">{address || locationLabel}</span>
+                <span className="restaurant-location-sep" aria-hidden="true">|</span>
+                <span className="restaurant-location-cta">{openInMapsText}</span>
+                <ChevronRight className="restaurant-location-arrow" aria-hidden="true" />
+              </a>
+            ) : (
+              <div
+                className={`restaurant-location-pill restaurant-location-pill--static ${currentLanguage === 'bn' ? 'font-bengali' : ''}`}
+                aria-label={address}
+              >
+                <MapPin className="restaurant-location-pin" aria-hidden="true" />
+                <span className="restaurant-location-primary">{address}</span>
+              </div>
+            )
+          )}
         </div>
 
         <div className="restaurant-actions">

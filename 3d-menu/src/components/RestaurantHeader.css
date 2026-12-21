@@ -20,7 +20,7 @@
   gap: 14px;
 
   width: 100%;
-  padding: 12px 16px;
+  padding: 12px 16px 14px;
   border: 1px solid #3a4656;
   border-radius: 24px;
 
@@ -68,6 +68,14 @@
   transform: scale(0.95);
 }
 
+.restaurant-logo-btn--static {
+  cursor: default;
+}
+
+.restaurant-logo-btn--static:active {
+  transform: none;
+}
+
 .restaurant-logo {
   display: block;
   width: 100%;
@@ -108,6 +116,25 @@
   background: #00d992;
   box-shadow: 0 0 8px rgb(0 217 146 / 55%);
   animation: rh-pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+}
+
+.restaurant-brand--open {
+  color: #81e956;
+}
+
+.restaurant-brand--open .brand-dot {
+  background: #68dd47;
+  box-shadow: 0 0 8px rgb(104 221 71 / 65%);
+}
+
+.restaurant-brand--closed {
+  color: #ff8383;
+}
+
+.restaurant-brand--closed .brand-dot {
+  background: #fc5360;
+  box-shadow: 0 0 8px rgb(252 83 96 / 60%);
+  animation: none;
 }
 
 @keyframes rh-pulse {
@@ -232,20 +259,24 @@
 .restaurant-location-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 5.5px;
   max-width: 100%;
-  margin-top: 2px;
-  padding: 3px 8px 3px 6px;
+  margin-top: 3px;
+  padding: 5px 10px 5.5px 8px;
   border: 1.3px solid #f59e0b;
   border-radius: 999px;
   background: linear-gradient(90deg, rgba(134, 52, 6, 0.78) 0%, rgba(68, 22, 4, 0.88) 100%);
   box-shadow: 0 2px 10px rgba(245, 158, 11, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.1);
   color: #ffffff;
   text-decoration: none;
-  font-size: 11px;
+  font-size: 12px;
   line-height: 1.25;
   cursor: pointer;
   transition: transform 150ms ease, border-color 150ms ease, box-shadow 150ms ease, background 150ms ease;
+}
+
+.restaurant-location-pill--static {
+  cursor: default;
 }
 
 .restaurant-location-pill:hover {
@@ -260,8 +291,8 @@
 
 .restaurant-location-pin {
   flex: 0 0 auto;
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   color: #ffb800;
   stroke-width: 2.4;
 }
@@ -291,8 +322,8 @@
 
 .restaurant-location-arrow {
   flex: 0 0 auto;
-  width: 12px;
-  height: 12px;
+  width: 13px;
+  height: 13px;
   color: #ffffff;
   stroke-width: 2.5;
   margin-left: -2px;
@@ -389,7 +420,7 @@
   .restaurant-header {
     grid-template-columns: 54px minmax(0, 1fr) auto;
     gap: 10px;
-    padding: 10px 12px;
+    padding: 10px 12px 12px;
     border-radius: 21px;
   }
 
@@ -439,15 +470,16 @@
   }
 
   .restaurant-location-pill {
-    font-size: 10px;
-    padding: 2.5px 7px 2.5px 5px;
-    gap: 4px;
+    font-size: 11px;
+    margin-top: 3px;
+    padding: 4px 8.5px 4.5px 6.5px;
+    gap: 4.5px;
   }
 
   .restaurant-location-pin,
   .restaurant-location-arrow {
-    width: 11px;
-    height: 11px;
+    width: 12px;
+    height: 12px;
   }
 
   .restaurant-menu-pill {

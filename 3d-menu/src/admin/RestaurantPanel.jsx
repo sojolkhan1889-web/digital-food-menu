@@ -94,6 +94,7 @@ import RestaurantDigitalAdsView from './components/RestaurantDigitalAdsView';
 import RestaurantDashboardView from './components/RestaurantDashboardView';
 import RestaurantPaymentSetupSection from './components/RestaurantPaymentSetupSection';
 import RestaurantPaymentsView from './components/RestaurantPaymentsView';
+import HoursTabLocationSection from './components/HoursTabLocationSection';
 import {
   fetchRestaurantPaymentSetup,
   saveRestaurantPaymentSetup,
@@ -500,7 +501,13 @@ export default function RestaurantPanel({
     vatRate: restaurantProfile?.vatRate !== undefined ? restaurantProfile.vatRate : 5.0,
     serviceChargeEnabled: restaurantProfile?.serviceChargeEnabled !== undefined ? Boolean(restaurantProfile.serviceChargeEnabled) : (restaurantProfile?.service_charge_enabled !== undefined ? Boolean(restaurantProfile.service_charge_enabled) : true),
     serviceChargeType: restaurantProfile?.serviceChargeType || 'flat', // 'percentage' | 'flat'
-    serviceChargeRate: restaurantProfile?.serviceChargeRate !== undefined ? restaurantProfile.serviceChargeRate : 2.0
+    serviceChargeRate: restaurantProfile?.serviceChargeRate !== undefined ? restaurantProfile.serviceChargeRate : 2.0,
+    openingHours: restaurantProfile?.openingHours || null,
+    siteTitle: restaurantProfile?.siteTitle || '',
+    faviconUrl: restaurantProfile?.faviconUrl || '',
+    shortAddress: restaurantProfile?.shortAddress || '',
+    mapsDestination: restaurantProfile?.mapsDestination || '',
+    mapsPlaceId: restaurantProfile?.mapsPlaceId || ''
   });
   const [settingsSuccessMessage, setSettingsSuccessMessage] = useState('');
   const [isSettingsSaving, setIsSettingsSaving] = useState(false);
@@ -582,7 +589,13 @@ export default function RestaurantPanel({
         vatRate: restaurantProfile.vatRate ?? '',
         serviceChargeEnabled: remoteScEnabled,
         serviceChargeType: restaurantProfile.serviceChargeType || '',
-        serviceChargeRate: restaurantProfile.serviceChargeRate ?? ''
+        serviceChargeRate: restaurantProfile.serviceChargeRate ?? '',
+        openingHours: restaurantProfile.openingHours || null,
+        siteTitle: restaurantProfile.siteTitle || '',
+        faviconUrl: restaurantProfile.faviconUrl || '',
+        shortAddress: restaurantProfile.shortAddress || '',
+        mapsDestination: restaurantProfile.mapsDestination || '',
+        mapsPlaceId: restaurantProfile.mapsPlaceId || ''
       });
 
       if (remoteSig === lastSyncedProfileSigRef.current) return;
@@ -605,7 +618,13 @@ export default function RestaurantPanel({
         vatRate: restaurantProfile.vatRate !== undefined ? restaurantProfile.vatRate : prev.vatRate,
         serviceChargeEnabled: remoteScEnabled !== undefined ? remoteScEnabled : prev.serviceChargeEnabled,
         serviceChargeType: restaurantProfile.serviceChargeType || prev.serviceChargeType,
-        serviceChargeRate: restaurantProfile.serviceChargeRate !== undefined ? restaurantProfile.serviceChargeRate : prev.serviceChargeRate
+        serviceChargeRate: restaurantProfile.serviceChargeRate !== undefined ? restaurantProfile.serviceChargeRate : prev.serviceChargeRate,
+        openingHours: restaurantProfile.openingHours !== undefined ? restaurantProfile.openingHours : prev.openingHours,
+        siteTitle: restaurantProfile.siteTitle !== undefined ? restaurantProfile.siteTitle : prev.siteTitle,
+        faviconUrl: restaurantProfile.faviconUrl !== undefined ? restaurantProfile.faviconUrl : prev.faviconUrl,
+        shortAddress: restaurantProfile.shortAddress !== undefined ? restaurantProfile.shortAddress : prev.shortAddress,
+        mapsDestination: restaurantProfile.mapsDestination !== undefined ? restaurantProfile.mapsDestination : prev.mapsDestination,
+        mapsPlaceId: restaurantProfile.mapsPlaceId !== undefined ? restaurantProfile.mapsPlaceId : prev.mapsPlaceId
       }));
     }
   }, [restaurantProfile, activeRestaurant?.id, activeRestaurant?.slug]);
@@ -4160,6 +4179,41 @@ export default function RestaurantPanel({
                     </div>
                   </div>
                 </div>
+
+                {/* 1b. Hours, Browser Tab & Location */}
+                <HoursTabLocationSection
+                  isDark={isDark}
+                  profileForm={profileForm}
+                  savedProfile={restaurantProfile}
+                  onChangeProfile={(patch) => setProfileForm((prev) => ({ ...prev, ...patch }))}
+                  onSaveSection={async (patch) => {
+                    if (isSettingsSaving) return false;
+                    setIsSettingsSaving(true);
+                    try {
+                      const mergedProfile = {
+                        ...(restaurantProfile || {}),
+                        ...patch
+                      };
+                      setProfileForm((prev) => ({ ...prev, ...patch }));
+                      await Promise.resolve(onSaveRestaurantProfile && onSaveRestaurantProfile(mergedProfile));
+                      setSettingsJustSaved(true);
+                      setSettingsSuccessMessage('Hours, browser tab & location settings updated successfully!');
+                      setTimeout(() => setSettingsJustSaved(false), 3500);
+                      setTimeout(() => setSettingsSuccessMessage(''), 5000);
+                      return true;
+                    } catch (err) {
+                      console.warn('Hours/Tab/Location save error:', err);
+                      return false;
+                    } finally {
+                      setIsSettingsSaving(false);
+                    }
+                  }}
+                  isSaving={isSettingsSaving}
+                  deviceTimeZone={deviceTimeZone}
+                  restaurantSlug={activeRestaurant?.slug || activeRestaurant?.id || 'restaurant'}
+                  restaurantLogo={profileForm.logo || restaurantProfile?.logo || activeRestaurant?.logo || ''}
+                  restaurantName={profileForm.name || restaurantProfile?.name || activeRestaurant?.name || ''}
+                />
 
                 {/* 2. Taxes & Service Charges Configuration Card */}
                 {(() => {

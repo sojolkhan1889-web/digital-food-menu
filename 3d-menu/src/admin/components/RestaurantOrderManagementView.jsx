@@ -1778,13 +1778,13 @@ export default function RestaurantOrderManagementView({
                     {detailPays.map((detailPay, idx) => (
                       <div
                         key={detailPay.id}
-                        className={`p-3.5 rounded-xl border flex items-center justify-between gap-2.5 ${
+                        className={`p-3.5 rounded-xl border flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 ${
                           isDark
                             ? 'bg-[#35261E]/60 border-orange-500/30'
                             : 'bg-[#FFF6E9] border-[#FFDBB0]'
                         }`}
                       >
-                        <div className="flex items-center gap-3 min-w-0">
+                        <div className="flex items-center gap-3 min-w-0 flex-1">
                           {renderProviderLogoBox(detailPay, 'w-10 h-10', 'w-7 h-7')}
                           <div className="min-w-0">
                             <div className={`text-[13px] sm:text-sm font-semibold ${highContrastText}`}>
@@ -1805,7 +1805,7 @@ export default function RestaurantOrderManagementView({
                             setSelectedOrder(null);
                             setSelectedPayment(detailPay);
                           }}
-                          className="px-3.5 py-2 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-[13px] sm:text-sm font-bold cursor-pointer shrink-0"
+                          className="w-full sm:w-auto text-center px-4 py-2.5 sm:py-2 rounded-lg bg-[#EA580C] hover:bg-[#D44E06] text-white text-[13px] sm:text-sm font-bold cursor-pointer shrink-0 transition-colors"
                         >
                           {detailPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION
                             ? 'Verify Payment'
