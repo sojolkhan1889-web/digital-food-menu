@@ -352,9 +352,13 @@ export default function RestaurantDigitalAdsView({
     const targetWeek = notifAudienceType === 'native'
       ? getDhakaWeekStart(reqStartDate || getNowInDhaka().dateKey)
       : notifWeekStart;
-    getWeeklyNotificationUsage(restaurantId, targetWeek, null, false).then(u => {
-      if (u) setNotifWeeklyUsage(u);
-    });
+    if (!notifWeekAvail[notifWeekStart]?.days?.length) {
+      refreshNotificationRequestContext(targetWeek, true);
+    } else {
+      getWeeklyNotificationUsage(restaurantId, targetWeek, null, false).then(u => {
+        if (u) setNotifWeeklyUsage(u);
+      });
+    }
   }, [isRequestModalOpen, reqChannel, notifAudienceType, notifWeekStart, reqStartDate, restaurantId]);
 
   const openRequestModal = (channel = 'more_offers', draftReq = null) => {
@@ -1038,6 +1042,7 @@ export default function RestaurantDigitalAdsView({
           notifFreeDailyBlocked={notifFreeDailyBlocked}
           reqNotes={reqNotes}
           setReqNotes={setReqNotes}
+          reqDirty={reqDirty}
           setReqDirty={setReqDirty}
           reqError={reqError}
           setReqError={setReqError}

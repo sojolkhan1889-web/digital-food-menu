@@ -149,6 +149,7 @@ export default function DigitalAdsMobileTabletView({
   notifFreeDailyBlocked = false,
   reqNotes,
   setReqNotes,
+  reqDirty = false,
   setReqDirty,
   reqError,
   setReqError,
@@ -160,6 +161,15 @@ export default function DigitalAdsMobileTabletView({
   const [campPage, setCampPage] = useState(0);
   const [wizardStep, setWizardStep] = useState(0);
   const [showMoreWeeks, setShowMoreWeeks] = useState(false);
+  const [showDiscardConfirm, setShowDiscardConfirm] = useState(false);
+
+  const requestCloseModal = () => {
+    if (reqDirty && !requestSuccessRecord && !reqSubmitting) {
+      setShowDiscardConfirm(true);
+      return;
+    }
+    setIsRequestModalOpen(false);
+  };
 
   // Reset wizard step whenever the Request modal opens or switches channel
   useEffect(() => {
@@ -633,7 +643,7 @@ export default function DigitalAdsMobileTabletView({
   const renderChannelAndPromo = () => (
     <>
       <div className="pm-ads-sec" style={{ marginTop: 14 }}><h2>Choose ad channel</h2></div>
-      <div className="pm-ads-g pm-ads-c3">
+      <div className="pm-ads-g pm-ads-c3 pm-ads-choices-s3">
         <button
           type="button"
           className={`pm-ads-choice ${reqChannel === 'more_offers' ? 'selected' : ''}`}
@@ -642,8 +652,8 @@ export default function DigitalAdsMobileTabletView({
         >
           <Tag size={18} style={{ color: 'var(--or)' }} />
           <div>
-            <b style={{ display: 'block', fontSize: 12.5 }}>More Offers</b>
-            {!isMobile && <small style={{ fontSize: 10.5 }}>Other menus</small>}
+            <b style={{ display: 'block', fontSize: 13 }}>More Offers</b>
+            <small style={{ fontSize: 11 }}>Other menus</small>
           </div>
           <span className="pm-ads-radio">{reqChannel === 'more_offers' && <Check size={11} strokeWidth={3} />}</span>
         </button>
@@ -656,8 +666,8 @@ export default function DigitalAdsMobileTabletView({
         >
           <Bell size={18} style={{ color: 'var(--or)' }} />
           <div>
-            <b style={{ display: 'block', fontSize: 12.5 }}>Notification</b>
-            {!isMobile && <small style={{ fontSize: 10.5 }}>Send alerts</small>}
+            <b style={{ display: 'block', fontSize: 13 }}>Notification</b>
+            <small style={{ fontSize: 11 }}>Send alerts</small>
           </div>
           <span className="pm-ads-radio">{reqChannel === 'notification' && <Check size={11} strokeWidth={3} />}</span>
         </button>
@@ -670,8 +680,8 @@ export default function DigitalAdsMobileTabletView({
         >
           <ImageIcon size={18} />
           <div>
-            <b style={{ display: 'block', fontSize: 12.5 }}>Banner Ads</b>
-            {!isMobile && <small style={{ fontSize: 10.5 }}>Coming soon</small>}
+            <b style={{ display: 'block', fontSize: 13 }}>Banner Ads</b>
+            <small style={{ fontSize: 11 }}>Coming soon</small>
           </div>
         </button>
       </div>
@@ -682,7 +692,7 @@ export default function DigitalAdsMobileTabletView({
           No published Featured Special Sliders found. Publish one from Menu Builder first.
         </div>
       ) : (
-        <div className="pm-ads-g pm-ads-c2">
+        <div className="pm-ads-g pm-ads-c2 pm-ads-foods">
           {activePublishedSliders.map(s => {
             const on = selectedSliderIds.includes(String(s.id));
             return (
@@ -695,19 +705,23 @@ export default function DigitalAdsMobileTabletView({
                 <img
                   src={resolveMediaUrl(s.image, '/Food.gif')}
                   alt=""
-                  width="38"
-                  height="38"
+                  width="42"
+                  height="42"
                   style={{ borderRadius: 9, objectFit: 'cover', flexShrink: 0 }}
                 />
                 <div style={{ minWidth: 0, paddingRight: 18 }}>
-                  <b style={{ display: 'block', fontSize: 12.5, overflowWrap: 'anywhere' }}>{s.title}</b>
-                  <small>{currency}{Number(s.price || 0).toLocaleString('en-US')}</small>
+                  <b style={{ display: 'block', fontSize: 13, lineHeight: 1.25, overflowWrap: 'anywhere' }}>{s.title}</b>
+                  <span className="pm-ads-food-price">{currency}{Number(s.price || 0).toLocaleString('en-US')}</span>
                 </div>
                 <span className="pm-ads-radio">{on && <Check size={11} strokeWidth={3} />}</span>
               </button>
             );
           })}
         </div>
+      )}
+
+      {!isNotif && (
+        <div className="pm-ads-sec" style={{ marginTop: 22 }}><h2>Request details</h2></div>
       )}
 
       <div className="pm-ads-field">
@@ -723,17 +737,25 @@ export default function DigitalAdsMobileTabletView({
       </div>
 
       {!isNotif && (
-        <div className="pm-ads-field">
-          <label htmlFor="pm-mt-start">Preferred start date *</label>
-          <input
-            id="pm-mt-start"
-            className="pm-ads-input"
-            type="date"
-            min={getNowInDhaka().dateKey}
-            value={reqStartDate}
-            onChange={e => { setReqStartDate(e.target.value); setReqDirty(true); }}
-          />
-        </div>
+        <>
+          <div className="pm-ads-field">
+            <label htmlFor="pm-mt-start">Preferred start date *</label>
+            <input
+              id="pm-mt-start"
+              className="pm-ads-input"
+              type="date"
+              min={getNowInDhaka().dateKey}
+              value={reqStartDate}
+              onChange={e => { setReqStartDate(e.target.value); setReqDirty(true); }}
+            />
+          </div>
+          {isMobile && (
+            <div className="pm-ads-callout">
+              <Info size={16} style={{ color: 'var(--or)' }} />
+              <span>Your offer will appear in More Offers on other restaurant menus after approval.</span>
+            </div>
+          )}
+        </>
       )}
     </>
   );
@@ -741,17 +763,18 @@ export default function DigitalAdsMobileTabletView({
   const renderNoteField = () => (
     <div className="pm-ads-field">
       <label htmlFor="pm-mt-note">Short note · Optional</label>
-      <textarea
-        id="pm-mt-note"
-        className="pm-ads-input"
-        rows={2}
-        maxLength={200}
-        placeholder="Add instructions…"
-        value={reqNotes}
-        onChange={e => { setReqNotes(e.target.value); setReqDirty(true); }}
-        style={{ minHeight: 68, resize: 'vertical' }}
-      />
-      <small style={{ textAlign: 'right' }}>{(reqNotes || '').length} / 200</small>
+      <div className="pm-ads-textarea-wrap">
+        <textarea
+          id="pm-mt-note"
+          className="pm-ads-input"
+          rows={2}
+          maxLength={200}
+          placeholder="Add instructions…"
+          value={reqNotes}
+          onChange={e => { setReqNotes(e.target.value); setReqDirty(true); }}
+        />
+        <span className="pm-ads-textarea-count">{(reqNotes || '').length} / 200</span>
+      </div>
     </div>
   );
 
@@ -1005,12 +1028,31 @@ export default function DigitalAdsMobileTabletView({
             );
           })}
         </div>
+
+        <div className="pm-ads-callout">
+          <Info size={16} style={{ color: 'var(--or)' }} />
+          <span>Choose a week with at least {selectedSessions} available {selectedSessions === 1 ? 'slot' : 'slots'}.</span>
+        </div>
       </>
     );
   };
 
   const renderPaidSlots = () => (
     <>
+      {selectedNotifPackage && (
+        <div className="pm-ads-compact-bar">
+          <div style={{ minWidth: 0 }}>
+            <b style={{ display: 'block', fontSize: 13.5 }}>
+              {selectedNotifPackage.name} · {currency}{Number(estimatedBudget || 0).toLocaleString('en-US')}
+            </b>
+            <small>{currentNotifWeekAvail?.label || '—'}</small>
+          </div>
+          <span className="pm-ads-pill yellow">
+            {selectedSessions} {selectedSessions === 1 ? 'send' : 'sends'}
+          </span>
+        </div>
+      )}
+
       <div className="pm-ads-r pm-ads-bt pm-ads-sec">
         <h2>Choose sending slots</h2>
         <span className="pm-ads-pill yellow">
@@ -1020,33 +1062,39 @@ export default function DigitalAdsMobileTabletView({
 
       <div className="pm-ads-card">
         <small style={{ marginBottom: 8 }}>Asia/Dhaka · Tap again to deselect.</small>
-        {(currentNotifWeekAvail?.days || []).map(day => (
-          <div className="pm-ads-slotrow" key={day.dateKey}>
-            <div>
-              <b style={{ display: 'block', fontSize: 13 }}>{day.dayShort}</b>
-              <small>{day.dayLabel}</small>
-            </div>
-            {(day.slots || []).map(slot => {
-              const isOn = notifSelectedSlots.includes(slot.slotId);
-              const isAvail = slot.status === 'Available';
-              const isBooked = slot.status === 'Booked' || slot.status === 'Reserved';
-              const isBookedPast = isBooked && Boolean(slot.isPast);
-              const cls = isOn ? 'on' : isBookedPast ? 'old' : isBooked ? 'taken' : slot.status === 'Past' ? 'past' : '';
-              return (
-                <button
-                  key={slot.slotId}
-                  type="button"
-                  disabled={!isAvail && !isOn}
-                  className={`pm-ads-slot ${cls}`}
-                  onClick={() => handleToggleNotifSlot(slot)}
-                >
-                  {isOn && <Check size={13} />}
-                  <span>{slot.timeLabel}</span>
-                </button>
-              );
-            })}
+        {(!currentNotifWeekAvail?.days || currentNotifWeekAvail.days.length === 0) ? (
+          <div style={{ padding: '18px 0', textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+            Loading available slots...
           </div>
-        ))}
+        ) : (
+          currentNotifWeekAvail.days.map(day => (
+            <div className="pm-ads-slotrow" key={day.dateKey}>
+              <div>
+                <b style={{ display: 'block', fontSize: 13 }}>{day.dayShort}</b>
+                <small>{day.dayLabel}</small>
+              </div>
+              {(day.slots || []).map(slot => {
+                const isOn = notifSelectedSlots.includes(slot.slotId);
+                const isAvail = slot.status === 'Available';
+                const isBooked = slot.status === 'Booked' || slot.status === 'Reserved';
+                const isBookedPast = isBooked && Boolean(slot.isPast);
+                const cls = isOn ? 'on' : isBookedPast ? 'old' : isBooked ? 'taken' : slot.status === 'Past' ? 'past' : '';
+                return (
+                  <button
+                    key={slot.slotId}
+                    type="button"
+                    disabled={!isAvail && !isOn}
+                    className={`pm-ads-slot ${cls}`}
+                    onClick={() => handleToggleNotifSlot(slot)}
+                  >
+                    {isOn && <Check size={13} />}
+                    <span>{slot.timeLabel}</span>
+                  </button>
+                );
+              })}
+            </div>
+          ))
+        )}
         <div className="pm-ads-key">
           <span><i style={{ background: '#91a8c9' }} />Available</span>
           <span><i style={{ background: '#ff711e' }} />Selected</span>
@@ -1171,55 +1219,75 @@ export default function DigitalAdsMobileTabletView({
         <span>{isPaidNotif ? 'Maximum budget' : 'Campaign fee'}</span>
         <b style={{ fontSize: 17, color: 'var(--or)' }}>{currency}{Number(estimatedBudget || 0).toLocaleString('en-US')}</b>
       </div>
+
+      <div className="pm-ads-line">
+        <span>Status</span>
+        {(() => {
+          const incomplete =
+            !selectedOfferObjects.length ||
+            !reqCampaignName.trim() ||
+            (isPaidNotif && notifSelectedSlots.length !== selectedSessions) ||
+            (isNotif && !isPaidNotif && notifFreeDailyBlocked);
+          return (
+            <span className={`pm-ads-pill ${incomplete ? 'yellow' : 'green'}`}>
+              {incomplete ? 'Incomplete' : 'Ready to submit'}
+            </span>
+          );
+        })()}
+      </div>
+    </div>
+  );
+
+  const renderHowItWorksCard = () => (
+    <div className="pm-ads-card" style={{ marginTop: 12 }}>
+      <div className="pm-ads-r" style={{ gap: 7, marginBottom: 4 }}>
+        <Info size={16} style={{ color: 'var(--or)' }} />
+        <b style={{ fontSize: 14 }}>How it works</b>
+      </div>
+      {[
+        ['Send request', 'Submit your campaign details.'],
+        ['PhoneMenu review', 'Our team reviews your request.'],
+        ['Campaign goes live', 'Your ad runs once approved.']
+      ].map(([titleText, subText], i) => (
+        <div className="pm-ads-how-row" key={titleText}>
+          <span className="pm-ads-how-step">{i + 1}</span>
+          <div>
+            <b style={{ display: 'block', fontSize: 13.5 }}>{titleText}</b>
+            <p className="pm-ads-how-sub">{subText}</p>
+          </div>
+        </div>
+      ))}
     </div>
   );
 
   // ====== MAIN VIEW ======
   return (
-    <div className={rootClass} style={{ paddingBottom: isMobile ? 76 : 0 }}>
-      {/* Top Strip */}
-      <div className="pm-ads-r pm-ads-bt pm-ads-top">
-        <div className="pm-ads-r">
-          {restaurantLogo ? (
-            <img
-              className="pm-ads-logo"
-              src={resolveMediaUrl(restaurantLogo, '')}
-              alt=""
-              width={isMobile ? 38 : 44}
-              height={isMobile ? 38 : 44}
-            />
-          ) : (
-            <div className="pm-ads-icon"><Megaphone size={18} /></div>
-          )}
-          <div className="pm-ads-page">
-            <b>Digital Ads</b>
-            <small>{restaurantName}</small>
-          </div>
+    <div className={rootClass} style={{ paddingBottom: isMobile ? 88 : 0 }}>
+      {/* 3-Tab Nav (uses Restaurant Panel's own Top Bar above; no duplicate header bar) */}
+      <div className="pm-ads-r pm-ads-bt pm-ads-tabs pm-ads-nav" style={{ paddingRight: !isMobile ? 16 : undefined }}>
+        <div className="pm-ads-r" style={{ gap: isMobile ? 0 : 8, flex: isMobile ? 1 : 'none' }}>
+          <button type="button" className={tab === 0 ? 'on' : ''} onClick={() => setTab(0)}>Overview</button>
+          <button type="button" className={tab === 1 ? 'on' : ''} onClick={() => setTab(1)}>Campaigns</button>
+          <button type="button" className={tab === 2 ? 'on' : ''} onClick={() => setTab(2)}>
+            Requests {pendingCount > 0 && <em>{pendingCount}</em>}
+          </button>
         </div>
 
         {!isMobile && (
-          <div className="pm-ads-r">
+          <div className="pm-ads-r" style={{ gap: 10 }}>
             <span className="pm-ads-r pm-ads-muted" style={{ gap: 5 }}>
               <Clock3 size={14} /> Asia/Dhaka
             </span>
             <button
               type="button"
               className="pm-ads-btn cta"
+              style={{ minHeight: 36, fontSize: 13, padding: '0 14px' }}
               onClick={() => openRequestModal('more_offers')}
             >
-              <Plus size={16} /> Request New Ad
+              <Plus size={15} /> Request New Ad
             </button>
           </div>
         )}
-      </div>
-
-      {/* 3-Tab Nav */}
-      <div className="pm-ads-tabs pm-ads-nav">
-        <button type="button" className={tab === 0 ? 'on' : ''} onClick={() => setTab(0)}>Overview</button>
-        <button type="button" className={tab === 1 ? 'on' : ''} onClick={() => setTab(1)}>Campaigns</button>
-        <button type="button" className={tab === 2 ? 'on' : ''} onClick={() => setTab(2)}>
-          Requests {pendingCount > 0 && <em>{pendingCount}</em>}
-        </button>
       </div>
 
       {/* Body */}
@@ -1262,7 +1330,7 @@ export default function DigitalAdsMobileTabletView({
       {/* MODAL 1: REQUEST NEW AD (Mobile Stepped Wizard / Tablet 2-Column)  */}
       {/* ================================================================= */}
       {isRequestModalOpen && (
-        <div className={`pm-ads-mt-overlay ${isMobile ? 'is-mobile' : ''}`} onClick={handleCloseRequestModal}>
+        <div className={`pm-ads-mt-overlay ${isMobile ? 'is-mobile' : ''}`} onClick={requestCloseModal}>
           <div
             className={`pm-ads-mt-modal ${rootClass} ${isMobile ? 'is-mobile' : ''}`}
             style={{ border: isMobile ? 0 : undefined }}
@@ -1277,7 +1345,7 @@ export default function DigitalAdsMobileTabletView({
                 type="button"
                 className="pm-ads-btn square"
                 aria-label="Close"
-                onClick={handleCloseRequestModal}
+                onClick={requestCloseModal}
               >
                 <X size={18} />
               </button>
@@ -1330,7 +1398,12 @@ export default function DigitalAdsMobileTabletView({
                       <>
                         {wizardStep === 0 && renderChannelAndPromo()}
                         {wizardStep === 1 && renderMoreOffersBudget()}
-                        {wizardStep === 2 && renderSummaryCard()}
+                        {wizardStep === 2 && (
+                          <>
+                            {renderSummaryCard()}
+                            {renderHowItWorksCard()}
+                          </>
+                        )}
                       </>
                     ) : !isPaidNotif ? (
                       <>
@@ -1346,7 +1419,12 @@ export default function DigitalAdsMobileTabletView({
                             {renderNoteField()}
                           </>
                         )}
-                        {wizardStep === 2 && renderSummaryCard()}
+                        {wizardStep === 2 && (
+                          <>
+                            {renderSummaryCard()}
+                            {renderHowItWorksCard()}
+                          </>
+                        )}
                       </>
                     ) : (
                       <>
@@ -1363,7 +1441,12 @@ export default function DigitalAdsMobileTabletView({
                             {renderNoteField()}
                           </>
                         )}
-                        {wizardStep === 3 && renderSummaryCard()}
+                        {wizardStep === 3 && (
+                          <>
+                            {renderSummaryCard()}
+                            {renderHowItWorksCard()}
+                          </>
+                        )}
                       </>
                     )}
                   </div>
@@ -1391,18 +1474,7 @@ export default function DigitalAdsMobileTabletView({
                     </div>
                     <div className="pm-ads-aside">
                       {renderSummaryCard()}
-                      <div className="pm-ads-card" style={{ marginTop: 12 }}>
-                        <div className="pm-ads-r" style={{ gap: 6, marginBottom: 8 }}>
-                          <Info size={16} style={{ color: 'var(--or)' }} />
-                          <b>How it works</b>
-                        </div>
-                        {['Send request', 'PhoneMenu review', 'Campaign goes live'].map((t, i) => (
-                          <div className="pm-ads-r" style={{ marginTop: 10, gap: 9 }} key={t}>
-                            <span className="pm-ads-step-dot" style={{ background: 'var(--accent)', color: 'var(--or)' }}>{i + 1}</span>
-                            <b style={{ fontSize: 13 }}>{t}</b>
-                          </div>
-                        ))}
-                      </div>
+                      {renderHowItWorksCard()}
                     </div>
                   </div>
                 )}
@@ -1415,14 +1487,16 @@ export default function DigitalAdsMobileTabletView({
                           Back
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="pm-ads-btn"
-                        disabled={reqSubmitting}
-                        onClick={() => handleSubmitRequest('draft')}
-                      >
-                        Save draft
-                      </button>
+                      {(!isNotif && wizardStep === 1) ? null : (
+                        <button
+                          type="button"
+                          className="pm-ads-btn"
+                          disabled={reqSubmitting}
+                          onClick={() => handleSubmitRequest('draft')}
+                        >
+                          Save draft
+                        </button>
+                      )}
                       {wizardStep < lastStepIdx ? (
                         <button
                           type="button"
@@ -1440,7 +1514,7 @@ export default function DigitalAdsMobileTabletView({
                             setWizardStep(s => Math.min(lastStepIdx, s + 1));
                           }}
                         >
-                          {wizardStep === lastStepIdx - 1 ? 'Review' : 'Continue'} <ArrowRight size={15} />
+                          {!isNotif && wizardStep === 1 ? 'Review request' : wizardStep === lastStepIdx - 1 ? 'Review' : 'Continue'} <ArrowRight size={15} />
                         </button>
                       ) : (
                         <button
@@ -1455,7 +1529,7 @@ export default function DigitalAdsMobileTabletView({
                     </>
                   ) : (
                     <>
-                      <button type="button" className="pm-ads-btn" onClick={handleCloseRequestModal}>Cancel</button>
+                      <button type="button" className="pm-ads-btn" onClick={requestCloseModal}>Cancel</button>
                       <button type="button" className="pm-ads-btn" disabled={reqSubmitting} onClick={() => handleSubmitRequest('draft')}>
                         Save draft
                       </button>
@@ -1721,6 +1795,37 @@ export default function DigitalAdsMobileTabletView({
                 </button>
               )}
               <button type="button" className="pm-ads-btn" onClick={() => setDetailsRequest(null)}>Close</button>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* In-App Discard Unsaved Changes Modal (matches template Image 9) */}
+      {showDiscardConfirm && (
+        <div className="pm-ads-pop-overlay" onClick={() => setShowDiscardConfirm(false)}>
+          <div className={`pm-ads-pop ${isDark ? '' : 'is-light'}`} role="dialog" aria-modal="true" onClick={e => e.stopPropagation()}>
+            <h2>Discard unsaved changes?</h2>
+            <div className="pm-ads-pop-msg">Your saved draft will stay available.</div>
+            <div className="pm-ads-pop-actions">
+              <button
+                type="button"
+                className="pm-ads-btn"
+                style={{ minHeight: 40 }}
+                onClick={() => setShowDiscardConfirm(false)}
+              >
+                Back
+              </button>
+              <button
+                type="button"
+                className="pm-ads-btn cta"
+                style={{ minHeight: 40 }}
+                onClick={() => {
+                  setShowDiscardConfirm(false);
+                  setReqDirty(false);
+                  setIsRequestModalOpen(false);
+                }}
+              >
+                Discard
+              </button>
             </div>
           </div>
         </div>

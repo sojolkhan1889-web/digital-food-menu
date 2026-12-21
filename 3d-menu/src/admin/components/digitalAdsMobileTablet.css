@@ -27,9 +27,11 @@
   overflow: hidden;
   width: 100%;
   box-sizing: border-box;
+  color-scheme: dark;
 }
 
 .pm-ads-mt.is-light {
+  color-scheme: light;
   --text: #102039;
   --muted: #536379;
   --st: #dae2ea;
@@ -555,6 +557,12 @@
   height: 34px;
 }
 
+.pm-ads-mobile .pm-ads-kpis .pm-ads-icon {
+  background: none;
+  width: 26px;
+  height: 30px;
+}
+
 .pm-ads-metric b {
   font-size: 21px;
   line-height: 1.1;
@@ -661,21 +669,24 @@
   padding: 11px 13px;
 }
 
-/* Sticky mobile action bar positioned safely ABOVE Restaurant Panel's bottom navigation */
+/* Sticky mobile action bar flush at bottom (matches template Image 10) */
 .pm-ads-mobile-cta-bar {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+  bottom: 0;
   z-index: 35;
-  padding: 10px 14px;
-  background: rgba(11, 16, 27, 0.94);
-  backdrop-filter: blur(8px);
+  padding: 13px 16px max(16px, env(safe-area-inset-bottom, 0px));
+  background: #101827;
   border-top: 1px solid #283448;
 }
 
+.pm-ads-mobile-cta-bar .pm-ads-btn.cta.full {
+  min-height: 47px;
+}
+
 .pm-ads-mobile-cta-bar.is-light {
-  background: rgba(255, 255, 255, 0.96);
+  background: #ffffff;
   border-top: 1px solid #dae2ea;
 }
 
@@ -1048,4 +1059,143 @@
   background: #fff1f2;
   color: #be123c;
   border-color: #fda4af;
+}
+
+/* Exact template polish: Channel cards, Food prices, Callout, Textarea counter, Discard confirm */
+.pm-ads-choices-s3 .pm-ads-choice {
+  min-height: 117px;
+  padding: 12px 10px;
+}
+
+.pm-ads-foods .pm-ads-choice {
+  padding: 16px 10px;
+  align-items: center;
+}
+
+.pm-ads-food-price {
+  color: var(--or);
+  font-weight: 700;
+  font-size: 14px;
+  margin-top: 3px;
+  display: block;
+}
+
+.pm-ads-callout {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 16px 0 6px;
+}
+
+.pm-ads-callout svg {
+  flex: none;
+  margin-top: 2px;
+}
+
+.pm-ads-textarea-wrap {
+  position: relative;
+}
+
+.pm-ads-textarea-wrap textarea.pm-ads-input {
+  min-height: 76px;
+  padding-bottom: 26px;
+  resize: vertical;
+  display: block;
+}
+
+.pm-ads-textarea-count {
+  position: absolute;
+  right: 12px;
+  bottom: 8px;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.pm-ads-pop-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 110;
+  background: rgba(2, 7, 17, 0.72);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.pm-ads-pop {
+  width: min(100%, 380px);
+  padding: 22px;
+  border-radius: 16px;
+  border: 1px solid var(--ring);
+  background: var(--fg);
+  color: var(--text);
+  box-shadow: 0 20px 60px rgba(0, 0, 0, 0.55);
+}
+
+.pm-ads-pop h2 {
+  font-size: 17px;
+  font-weight: 700;
+  margin: 0;
+}
+
+.pm-ads-pop .pm-ads-pop-msg {
+  margin: 12px 0 20px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
+
+.pm-ads-pop .pm-ads-pop-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.pm-ads-compact-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid var(--st);
+  background: var(--fg);
+  border-radius: 12px;
+  margin-top: 14px;
+}
+
+.pm-ads-how-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.pm-ads-how-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.pm-ads-how-step {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #41281b;
+  color: #ff9a49;
+  font-size: 12px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-top: 1px;
+}
+
+.pm-ads-mt.is-light .pm-ads-how-step {
+  background: #fff0e5;
+  color: #c14200;
 }

@@ -1927,3 +1927,15 @@ This file records all architectural specifications, resolved issues, feature imp
   3. Request New Ad Audience cards updated: **`Your Followers`** (`Free`, keeps own eligible count) and **`Paid Notification Ads`** (`Paid`, shows **`Total Platform Audience Targeted`** without revealing total platform followers).
   4. Notification Package cards updated: **`{n} Notification Send(s)/Week`** and **`Up to {limit} Notifications Per Send`**.
 - **Viewport Split:** `< 1280px` renders `DigitalAdsMobileTabletView` (including its own modals); `>= 1280px` renders the original Desktop Web layout (`hidden xl:block`) and desktop modals (`isDesktopViewport && ...`).
+
+### Fix: Digital Ads Mobile/Tablet Exact Template Parity & `0 slots available` Bug (Dec 22, 2026)
+- **Fixed Notification `0 slots available` Bug (`RestaurantDigitalAdsView.jsx`):** Updated the `[isRequestModalOpen, reqChannel, ...]` `useEffect` so switching from `More Offers` to `Notification` inside the `Request New Ad` modal immediately calls `refreshNotificationRequestContext(targetWeek, true)` when `!notifWeekAvail[notifWeekStart]?.days?.length`, populating all 4 weeks' slot counts and 7-day slot rows.
+- **Exact Template Parity (`DigitalAdsMobileTabletView.jsx`, `digitalAdsMobileTablet.css`):**
+  - Removed the duplicate inner top header bar so Restaurant Panel's own top bar renders directly above the `Overview / Campaigns / Requests` nav strip.
+  - Flush sticky mobile `Request New Ad` footer at `bottom: 0` (`min-height: 47px`), matching template Image 10 (`RestaurantPanel` has no bottom nav bar on Digital Ads).
+  - Transparent mobile KPI icons (`background: none`), `color-scheme: dark/light` for crisp native date/time picker icons.
+  - **Step 1 Promotion (More Offers):** Channel card subtitles visible on mobile (`.pm-ads-choices-s3`), bold orange food prices (`.pm-ads-food-price`), `Request details` heading above `Campaign name *`, and `Your offer will appear in More Offers on other restaurant menus after approval.` callout.
+  - **Step 2 Budget (More Offers):** Mobile footer displays **`Back`** + **`Review request →`**; `0 / 200` counter anchored inside bottom-right of textarea.
+  - **Notification Paid Steps:** Added week slot callout (`Choose a week with at least N available slot(s).`), compact package summary bar above `Choose sending slots`, and `Loading available slots...` state.
+  - **Review Step:** Added **`Status`** pill (`Ready to submit` / `Incomplete`) inside `Request summary` and full **`How it works`** 3-step card below on Mobile.
+  - **In-App Discard Confirmation Modal:** Replaced `window.confirm` with the styled `Discard unsaved changes?` modal (`Back` + orange `Discard`) matching template Image 9.
