@@ -1915,3 +1915,15 @@ This file records all architectural specifications, resolved issues, feature imp
   - Synced `apple-mobile-web-app-title`, `application-name`, and `og:title` meta tags alongside `document.title` for mobile Tab Switcher, Bookmarks, and Home Screen shortcuts (noting Chrome Android's `Connection is secure` site-info sheet always displays the domain `phonemenu.online` for browser security).
   - Updated `HoursTabLocationSection.jsx` to preview the optimized favicon and updated the size guide hint.
 - **Verification:** `npm run build` passed cleanly (`Exit code 0`).
+
+### Update: Mobile & Tablet Digital Ads App Layout + Copy & Badge Updates (Dec 22, 2026)
+- **Scoped Mobile & Tablet Styles (`3d-menu/src/admin/components/digitalAdsMobileTablet.css`):** Ported the attached `Digital Ads · PhoneMenu` template design tokens, dark/light themes (`.pm-ads-mt` / `.is-light`), cards, KPIs, 3-tab nav, stepped wizard, slot picker, bar chart, source restaurant table, and bottom-sheet/modal rules with all base resets wrapped inside `:where(.pm-ads-mt)`.
+- **New Component (`3d-menu/src/admin/components/DigitalAdsMobileTabletView.jsx`):** Dedicated Mobile (`< 740px`) and Tablet (`740px–1279px`) view wired 100% to live props/Supabase handlers from `RestaurantDigitalAdsView.jsx` (zero demo data, zero `localStorage` demo keys, zero fake notification bell or duplicate platform-fee banner).
+  - Features `Overview` (KPIs, Ad Channels, Performance Snapshot with range selector, Tablet recent campaigns), `Campaigns` (All/Running/Scheduled/Completed filter, cards, pagination), and `Requests` (pending count badge, Tablet KPIs, request cards), plus live `Request New Ad` (Mobile stepped wizard / Tablet 2-column editor), `Ad Performance` modal, and `Request Details` bottom-sheet/modal.
+  - Sticky mobile `Request New Ad` footer positioned safely above Restaurant Panel's bottom navigation (`bottom: calc(64px + env(safe-area-inset-bottom))`).
+- **Desktop Web Preserved (`>= 1280px`) & 4 Requested Updates Applied Everywhere (`RestaurantDigitalAdsView.jsx`):**
+  1. `Completed` status badge changed from gray to **Success Green** (emerald / `.pm-ads-pill.green`).
+  2. Paid notification summary updated: `Audience` → **`Total Platform Audience`**, `Max. notifications` → **`Total Estimated Notifications`**, sub-line → **`Up to {perSend} Per Notification Send · Total Platform Audience Target {totalTarget}`** (platform-wide eligible follower count is never exposed).
+  3. Request New Ad Audience cards updated: **`Your Followers`** (`Free`, keeps own eligible count) and **`Paid Notification Ads`** (`Paid`, shows **`Total Platform Audience Targeted`** without revealing total platform followers).
+  4. Notification Package cards updated: **`{n} Notification Send(s)/Week`** and **`Up to {limit} Notifications Per Send`**.
+- **Viewport Split:** `< 1280px` renders `DigitalAdsMobileTabletView` (including its own modals); `>= 1280px` renders the original Desktop Web layout (`hidden xl:block`) and desktop modals (`isDesktopViewport && ...`).

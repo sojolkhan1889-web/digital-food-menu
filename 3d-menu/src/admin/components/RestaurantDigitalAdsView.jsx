@@ -41,6 +41,7 @@ import {
 import { supabase } from '../../lib/supabaseClient';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
 import TablePagination from './TablePagination';
+import DigitalAdsMobileTabletView from './DigitalAdsMobileTabletView';
 import {
   DEFAULT_TIMEZONE,
   getDateKeyInTimezone
@@ -74,7 +75,7 @@ const CAMPAIGN_STATUS_STYLE = {
   Running: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60',
   Sending: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60',
   Scheduled: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60',
-  Completed: 'bg-slate-100 text-slate-600 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700',
+  Completed: 'bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/60',
   Paused: 'bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/60',
   Cancelled: 'bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/60'
 };
@@ -174,6 +175,32 @@ export default function RestaurantDigitalAdsView({
   }, [campaignFilter]);
   const [mobileView, setMobileView] = useState('overview'); // 'overview' | 'campaigns' | 'results' | 'requests'
   const [mobileCampaignsExpanded, setMobileCampaignsExpanded] = useState(false);
+
+  // Viewport detection: >= 1280px = Desktop Web (unchanged), < 1280px = Mobile/Tablet Template
+  const [isDesktopViewport, setIsDesktopViewport] = useState(() => (
+    typeof window !== 'undefined' ? window.matchMedia('(min-width: 1280px)').matches : true
+  ));
+  const [isMobileViewport, setIsMobileViewport] = useState(() => (
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 739px)').matches : false
+  ));
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const mqDesktop = window.matchMedia('(min-width: 1280px)');
+    const mqMobile = window.matchMedia('(max-width: 739px)');
+    const onChange = () => {
+      setIsDesktopViewport(mqDesktop.matches);
+      setIsMobileViewport(mqMobile.matches);
+    };
+    onChange();
+    mqDesktop.addEventListener?.('change', onChange);
+    mqMobile.addEventListener?.('change', onChange);
+    window.addEventListener('resize', onChange);
+    return () => {
+      mqDesktop.removeEventListener?.('change', onChange);
+      mqMobile.removeEventListener?.('change', onChange);
+      window.removeEventListener('resize', onChange);
+    };
+  }, []);
 
   // Modals
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
@@ -578,7 +605,7 @@ export default function RestaurantDigitalAdsView({
           return;
         }
         if (notifWeeklyUsage.free.available < 1) {
-          setReqError('Weekly free sending limit (5 sessions/week) reached. Please select All Followers (Paid) or another week.');
+          setReqError('Weekly free sending limit (5 sessions/week) reached. Please select Paid Notification Ads or another week.');
           scrollModalTop();
           return;
         }
@@ -937,461 +964,92 @@ export default function RestaurantDigitalAdsView({
   return (
     <div className="space-y-5">
       {/* =================================================================== */}
-      {/* MOBILE APP LAYOUT (< 768px) — Matches Digital Ads Mobile Template    */}
+      {/* MOBILE & TABLET APP LAYOUT (< 1280px) — Digital Ads Template        */}
       {/* =================================================================== */}
-      <div className="md:hidden pb-[88px]">
-        {/* Mobile Tab 1: Overview */}
-        {mobileView === 'overview' && (
-          <div className="animate-[fadeIn_0.16s_ease-out]">
-            <button
-              type="button"
-              onClick={() => openRequestModal('more_offers')}
-              className="w-full min-h-[44px] rounded-[9px] bg-gradient-to-r from-[#ff7b0a] to-[#ff6500] text-white font-semibold text-[14px] inline-flex items-center justify-center gap-2 mb-[13px] cursor-pointer active:scale-[0.99] transition-transform shadow-xs"
-            >
-              <Plus className="w-5 h-5" />
-              <span>Request New Ad</span>
-            </button>
-
-            <div className={`flex items-center gap-[11px] p-3 rounded-[10px] border mb-[11px] ${
-              isDark ? 'bg-[#30291f] border-[#4a3c28]' : 'bg-[#fff8f1] border-[#f5e7d9]'
-            }`}>
-              <span className={`w-[34px] h-[34px] rounded-[8px] grid place-items-center shrink-0 ${
-                isDark ? 'bg-[#45311c] text-[#ff8e2b]' : 'bg-[#fff1e3] text-[#ee780c]'
-              }`}>
-                <Megaphone className="w-5 h-5" />
-              </span>
-              <div className="min-w-0">
-                <h3 className="text-[14px] font-bold leading-[1.35]">Restaurant Ads Performance Center</h3>
-                <p className={`text-[12px] leading-[1.35] mt-[3px] ${mobileMuted}`}>
-                  Request promotions for your restaurant and monitor live results from one place.
-                </p>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-[9px]">
-              {kpiCards.map(card => {
-                const Icon = card.icon;
-                const badgeCls =
-                  card.subTone === 'emerald'
-                    ? (isDark ? 'bg-[#173d32] text-[#61dfb0]' : 'bg-[#e5f9ef] text-[#00845c]')
-                    : card.subTone === 'amber'
-                    ? (isDark ? 'bg-amber-950/60 text-amber-300' : 'bg-amber-50 text-amber-700')
-                    : (isDark ? 'bg-[#111b2a] text-[#a8b5c8]' : 'bg-[#f8fafc] text-[#637082]');
-
-                return (
-                  <div key={`m_${card.label}`} className={`p-[10px] rounded-[10px] border min-w-0 ${mobileCardBg}`}>
-                    <div className="flex items-center gap-[6px] text-[11px] font-bold min-h-[27px]">
-                      <Icon className="w-[17px] h-[17px] text-[#ed8a19] shrink-0" />
-                      <span className="leading-tight truncate">{card.label}</span>
-                    </div>
-                    <div className="flex items-center justify-between my-[2px]">
-                      <strong className="text-[23px] font-bold leading-[1.2] tabular-nums">
-                        {Number(card.value || 0).toLocaleString('en-US')}
-                      </strong>
-                      <MiniSparkline color={card.lineColor} />
-                    </div>
-                    <small className={`inline-block text-[10px] px-1 py-[2px] rounded-[4px] ${badgeCls}`}>
-                      {card.sub}
-                    </small>
-                  </div>
-                );
-              })}
-            </div>
-
-            <div className="flex items-center justify-between gap-[10px] mt-[17px] mb-[10px]">
-              <h2 className="text-[17px] font-bold tracking-[-0.4px]">Ad Channels</h2>
-            </div>
-
-            <div className="space-y-2">
-              {[
-                {
-                  key: 'more_offers',
-                  title: 'More Offers Ads',
-                  desc: 'Show offers in other restaurant menus.',
-                  icon: Tag,
-                  available: true
-                },
-                {
-                  key: 'notification',
-                  title: 'Notification Ads',
-                  desc: 'Send offers to eligible followers.',
-                  icon: Bell,
-                  available: true
-                },
-                {
-                  key: 'banner',
-                  title: 'Banner Ads',
-                  desc: 'Promote through banner placements.',
-                  icon: ImageIcon,
-                  available: false
-                }
-              ].map(ch => {
-                const ChIcon = ch.icon;
-                return (
-                  <div key={ch.key} className={`flex items-center gap-[10px] py-[11px] px-[9px] rounded-[10px] border ${mobileCardBg}`}>
-                    <span className={`w-[34px] h-[34px] rounded-[8px] grid place-items-center shrink-0 ${
-                      ch.available
-                        ? (isDark ? 'bg-[#45311c] text-[#ff8e2b]' : 'bg-[#fff1e3] text-[#ee780c]')
-                        : (isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-400')
-                    }`}>
-                      <ChIcon className="w-5 h-5" />
-                    </span>
-                    <div className="flex-1 min-w-0">
-                      <h3 className="text-[12px] font-bold leading-[1.35]">{ch.title}</h3>
-                      <p className={`text-[10px] mt-[3px] ${mobileMuted}`}>{ch.desc}</p>
-                    </div>
-                    <div className="grid justify-items-end gap-1 shrink-0">
-                      {ch.available ? (
-                        <>
-                          <span className={`text-[10px] leading-[1.4] px-[6px] py-[2px] rounded-[5px] whitespace-nowrap font-semibold ${
-                            isDark ? 'bg-[#173d32] text-[#61dfb0]' : 'bg-[#e5f9ef] text-[#00845c]'
-                          }`}>
-                            ● Available
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => openRequestModal(ch.key)}
-                            className="bg-gradient-to-r from-[#ff7b0a] to-[#ff6500] text-white rounded-[9px] text-[10px] font-semibold min-h-[36px] px-[9px] py-[6px] inline-flex items-center gap-1.5 cursor-pointer"
-                          >
-                            <span>Request Ad</span>
-                            <ArrowRight className="w-3.5 h-3.5" />
-                          </button>
-                        </>
-                      ) : (
-                        <span className={`text-[10px] leading-[1.4] px-[6px] py-[2px] rounded-[5px] whitespace-nowrap font-semibold ${
-                          isDark ? 'bg-slate-800 text-slate-400' : 'bg-[#edf1f5] text-[#536074]'
-                        }`}>
-                          Coming Soon
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
-        )}
-
-        {/* Mobile Tab 2: Campaigns */}
-        {mobileView === 'campaigns' && (
-          <div className="animate-[fadeIn_0.16s_ease-out]">
-            <div className="flex items-center justify-between gap-[10px] mb-[10px]">
-              <h2 className="text-[17px] font-bold tracking-[-0.4px]">Your Ad Campaigns</h2>
-              <small className="text-[11px] font-semibold text-[#00845c] dark:text-[#61dfb0] whitespace-nowrap">
-                ● Live results
-              </small>
-            </div>
-
-            <div className="flex gap-[6px] my-[11px] overflow-x-auto scrollbar-none">
-              {['All', 'Running', 'Scheduled', 'Completed'].map(tab => {
-                const isActive = campaignFilter === tab;
-                return (
-                  <button
-                    key={tab}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => setCampaignFilter(tab)}
-                    className={`flex-1 whitespace-nowrap min-h-[36px] px-2 py-[7px] rounded-[9px] border text-[11px] transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-[#ff710b] text-white border-[#ff710b] font-bold'
-                        : `${mobileCardBg} font-normal`
-                    }`}
-                  >
-                    {tab}
-                  </button>
-                );
-              })}
-            </div>
-
-            {loading ? (
-              <div className={`text-center py-[30px] px-[15px] rounded-[10px] border ${mobileCardBg}`}>
-                <p className={`text-xs ${mobileMuted}`}>Loading your campaigns...</p>
-              </div>
-            ) : mobileVisibleCampaigns.length === 0 ? (
-              <div className={`text-center py-[30px] px-[15px] rounded-[10px] border ${mobileCardBg}`}>
-                <h3 className="text-[14px] font-bold mb-1.5">
-                  No {campaignFilter === 'All' ? '' : campaignFilter.toLowerCase()} campaigns
-                </h3>
-                <p className={`text-xs ${mobileMuted}`}>Campaigns with this status will appear here.</p>
-              </div>
-            ) : (
-              <div className="space-y-[9px]">
-                {mobileVisibleCampaigns.map(c => {
-                  const thumb = c.selectedOffers?.[0]?.image;
-                  const isCancelled = c.status === 'Cancelled';
-                  return (
-                    <article key={`mc_${c.id}`} className={`p-[11px] rounded-[11px] border ${mobileCardBg}`}>
-                      <div className="flex items-start gap-[10px]">
-                        {thumb ? (
-                          <img
-                            src={resolveMediaUrl(thumb, '/Food.gif')}
-                            alt={c.campaignName}
-                            className="w-[44px] h-[44px] rounded-[9px] object-cover shrink-0 bg-slate-900"
-                          />
-                        ) : (
-                          <div className="w-[44px] h-[44px] rounded-[9px] bg-[#fff1e3] text-[#ee780c] grid place-items-center shrink-0">
-                            <Megaphone className="w-5 h-5" />
-                          </div>
-                        )}
-                        <div className="flex-1 min-w-0">
-                          <h3 className="text-[13px] font-bold leading-[1.35] truncate">{c.campaignName}</h3>
-                          <p className={`text-[10px] mt-[1px] ${mobileMuted}`}>{c.id}</p>
-                          <div className="flex items-center gap-[7px] text-[11px] mt-[5px] flex-wrap">
-                            {c.channel === 'notification' ? (
-                              <Bell className="w-[14px] h-[14px] text-[#dc8c10] shrink-0" />
-                            ) : (
-                              <Tag className="w-[14px] h-[14px] text-[#dc8c10] shrink-0" />
-                            )}
-                            <span>{c.channelLabel}</span>
-                            <span className={`text-[10px] leading-[1.4] px-[6px] py-[2px] rounded-[5px] font-semibold whitespace-nowrap ${
-                              isCancelled
-                                ? 'bg-[#ffe6ed] text-[#bd2450]'
-                                : (isDark ? 'bg-slate-800 text-slate-300' : 'bg-[#edf1f5] text-[#536074]')
-                            }`}>
-                              • {c.status}
-                            </span>
-                          </div>
-                          <p className={`text-[10px] flex items-center gap-[5px] mt-1 ${mobileMuted}`}>
-                            <CalendarDays className="w-[13px] h-[13px] shrink-0" />
-                            <span>Period: {c.periodLabel}</span>
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className={`grid grid-cols-4 rounded-[7px] mt-[11px] mb-2 py-[6px] text-center border ${mobileSubBg}`}>
-                        <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
-                          <small className={`block text-[9px] ${mobileMuted}`}>
-                            {c.channel === 'notification' ? 'Sent' : 'Impressions'}
-                          </small>
-                          <b className="block text-[16px] leading-[1.3] mt-[3px] tabular-nums">
-                            {Number(c.primaryVolume || 0).toLocaleString('en-US')}
-                          </b>
-                        </div>
-                        <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
-                          <small className={`block text-[9px] ${mobileMuted}`}>Offer Views</small>
-                          <b className="block text-[16px] leading-[1.3] mt-[3px] tabular-nums">
-                            {Number(c.offerViews || 0).toLocaleString('en-US')}
-                          </b>
-                        </div>
-                        <div className={`border-r ${isDark ? 'border-[#334155]' : 'border-[#e4e8ed]'}`}>
-                          <small className={`block text-[9px] ${mobileMuted}`}>Clicks</small>
-                          <b className="block text-[16px] leading-[1.3] mt-[3px] tabular-nums">
-                            {Number(c.clicks || 0).toLocaleString('en-US')}
-                          </b>
-                        </div>
-                        <div>
-                          <small className={`block text-[9px] ${mobileMuted}`}>CTR</small>
-                          <b className="block text-[16px] leading-[1.3] mt-[3px] tabular-nums">
-                            {c.ctr !== null ? (
-                              <span className={`inline-block text-[12px] px-1.5 py-[1px] rounded-[5px] ${
-                                isDark ? 'bg-[#173d32] text-[#61dfb0]' : 'bg-[#e5f9ef] text-[#00845c]'
-                              }`}>
-                                {c.ctr}%
-                              </span>
-                            ) : (
-                              <span className={`inline-block text-[12px] px-1.5 py-[1px] rounded-[5px] ${
-                                isDark ? 'bg-slate-800 text-slate-400' : 'bg-[#edf1f5] text-[#536074]'
-                              }`}>
-                                —
-                              </span>
-                            )}
-                          </b>
-                        </div>
-                      </div>
-
-                      <button
-                        type="button"
-                        onClick={() => setDetailsCampaign(c)}
-                        className={`w-full min-h-[34px] py-[5px] rounded-[9px] border text-[11px] font-semibold inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                          isDark ? 'border-slate-600 text-slate-200 hover:bg-slate-800' : 'border-[#bdc7d0] text-[#101829] bg-white'
-                        }`}
-                      >
-                        <span>View Details</span>
-                        <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-
-            {campaignFilter === 'All' && filteredCampaigns.length > 4 && (
-              <button
-                type="button"
-                onClick={() => setMobileCampaignsExpanded(prev => !prev)}
-                className={`w-full mt-2.5 min-h-[39px] rounded-[9px] border border-[#ff710b] text-[#e65909] font-semibold text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer ${
-                  isDark ? 'bg-[#192537]' : 'bg-white'
-                }`}
-              >
-                <span>
-                  {mobileCampaignsExpanded
-                    ? 'Show featured campaigns'
-                    : `View all ${filteredCampaigns.length} campaigns`}
-                </span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            )}
-          </div>
-        )}
-
-        {/* Mobile Tab 3: Results */}
-        {mobileView === 'results' && (
-          <div className="animate-[fadeIn_0.16s_ease-out]">
-            <div className="flex items-center justify-between gap-[10px] mb-[10px]">
-              <h2 className="text-[17px] font-bold tracking-[-0.4px]">Performance Snapshot</h2>
-            </div>
-
-            <div className="flex gap-[6px] my-[11px] overflow-x-auto scrollbar-none">
-              {[
-                { id: 'today', label: 'Today' },
-                { id: '7d', label: 'Last 7 Days' },
-                { id: '30d', label: 'Last 30 Days' },
-                { id: 'all', label: 'All Time' }
-              ].map(r => {
-                const isActive = snapshotRange === r.id;
-                return (
-                  <button
-                    key={`mp_${r.id}`}
-                    type="button"
-                    aria-pressed={isActive}
-                    onClick={() => setSnapshotRange(r.id)}
-                    className={`flex-1 whitespace-nowrap min-h-[36px] px-2 py-[7px] rounded-[9px] border text-[11px] transition-colors cursor-pointer ${
-                      isActive
-                        ? 'bg-[#ff710b] text-white border-[#ff710b] font-bold'
-                        : `${mobileCardBg} font-normal`
-                    }`}
-                  >
-                    {r.label}
-                  </button>
-                );
-              })}
-            </div>
-
-            <div className="space-y-[10px]">
-              <article className={`flex items-center gap-3 py-[15px] px-3 rounded-[11px] border ${mobileCardBg}`}>
-                <span className={`w-[34px] h-[34px] rounded-[8px] grid place-items-center shrink-0 ${
-                  isDark ? 'bg-[#45311c] text-[#ff8e2b]' : 'bg-[#fff1e3] text-[#ee780c]'
-                }`}>
-                  <Tag className="w-5 h-5" />
-                </span>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-[13px] font-bold mb-[5px]">More Offers</h3>
-                  <div className="flex items-center flex-wrap gap-1.5">
-                    <strong className="text-[22px] font-bold tabular-nums leading-none">
-                      {snapshotStats.moreOffers.views.toLocaleString('en-US')}
-                    </strong>
-                    <small className={`text-[12px] ${mobileMuted}`}>views</small>
-                    <span className={`ml-1 text-[10px] font-bold px-[6px] py-[2px] rounded-[5px] ${
-                      isDark ? 'bg-[#173d32] text-[#61dfb0]' : 'bg-[#e5f9ef] text-[#00845c]'
-                    }`}>
-                      {snapshotStats.moreOffers.ctr !== null ? `${snapshotStats.moreOffers.ctr}% CTR` : '— CTR'}
-                    </span>
-                  </div>
-                </div>
-                <MiniSparkline color="#ed810a" />
-              </article>
-
-              <article className={`flex items-center gap-3 py-[15px] px-3 rounded-[11px] border ${mobileCardBg}`}>
-                <span className={`w-[34px] h-[34px] rounded-[8px] grid place-items-center shrink-0 ${
-                  isDark ? 'bg-[#45311c] text-[#ff8e2b]' : 'bg-[#fff1e3] text-[#ee780c]'
-                }`}>
-                  <Bell className="w-5 h-5" />
-                </span>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-[13px] font-bold mb-[5px]">Notifications</h3>
-                  <div className="flex items-center flex-wrap gap-1.5">
-                    <strong className="text-[22px] font-bold tabular-nums leading-none">
-                      {snapshotStats.notifications.views.toLocaleString('en-US')}
-                    </strong>
-                    <small className={`text-[12px] ${mobileMuted}`}>views</small>
-                    <span className={`ml-1 text-[10px] font-bold px-[6px] py-[2px] rounded-[5px] ${
-                      isDark ? 'bg-[#173d32] text-[#61dfb0]' : 'bg-[#e5f9ef] text-[#00845c]'
-                    }`}>
-                      {snapshotStats.notifications.ctr !== null ? `${snapshotStats.notifications.ctr}% Sent CTR` : '— CTR'}
-                    </span>
-                  </div>
-                </div>
-                <MiniSparkline color="#ed810a" />
-              </article>
-
-              <article className={`flex items-center gap-3 py-[15px] px-3 rounded-[11px] border opacity-85 ${mobileCardBg}`}>
-                <span className={`w-[34px] h-[34px] rounded-[8px] grid place-items-center shrink-0 ${
-                  isDark ? 'bg-slate-800 text-slate-400' : 'bg-slate-100 text-slate-400'
-                }`}>
-                  <ImageIcon className="w-5 h-5" />
-                </span>
-                <div className="flex-1 min-w-0">
-                  <h3 className="text-[13px] font-bold mb-[5px]">Banner Ads</h3>
-                  <div className="flex items-center flex-wrap gap-1.5">
-                    <strong className="text-[22px] font-bold leading-none">—</strong>
-                    <small className={`text-[12px] ${mobileMuted}`}>Coming Soon</small>
-                    <span className={`ml-1 text-[10px] font-bold px-[6px] py-[2px] rounded-[5px] ${
-                      isDark ? 'bg-slate-800 text-slate-400' : 'bg-[#edf1f5] text-[#536074]'
-                    }`}>
-                      Not yet available
-                    </span>
-                  </div>
-                </div>
-              </article>
-            </div>
-
-            {renderMobileRequestCards()}
-          </div>
-        )}
-
-        {/* Mobile Tab 4: Requests */}
-        {mobileView === 'requests' && (
-          <div className="animate-[fadeIn_0.16s_ease-out]">
-            {renderMobileRequestCards()}
-          </div>
-        )}
-      </div>
-
-      {/* Fixed Bottom Navigation Bar (Mobile App Only) */}
-      <nav
-        aria-label="Digital Ads sections"
-        className={`md:hidden fixed bottom-0 left-0 right-0 z-30 grid grid-cols-4 border-t px-[5px] pt-[5px] pb-[max(5px,env(safe-area-inset-bottom))] shadow-[0_-3px_10px_rgba(32,48,64,0.06)] ${
-          isDark ? 'bg-[#192537] border-[#334155]' : 'bg-white border-[#e4e8ed]'
-        }`}
-      >
-        {[
-          { id: 'overview', label: 'Overview', icon: Home },
-          { id: 'campaigns', label: 'Campaigns', icon: Layers },
-          { id: 'results', label: 'Results', icon: BarChart3 },
-          { id: 'requests', label: 'Requests', icon: Bell, badge: kpis.pendingRequests > 0 ? kpis.pendingRequests : 0 }
-        ].map(tab => {
-          const TabIcon = tab.icon;
-          const isActive = mobileView === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              aria-current={isActive ? 'page' : 'false'}
-              onClick={() => handleMobileTabSwitch(tab.id)}
-              className={`relative flex flex-col items-center justify-center gap-[3px] min-h-[48px] p-1 text-[10px] cursor-pointer transition-colors ${
-                isActive
-                  ? 'text-[#ff5b00] font-bold'
-                  : (isDark ? 'text-[#a8b5c8] font-normal' : 'text-[#637082] font-normal')
-              }`}
-            >
-              <div className="relative">
-                <TabIcon className="w-[21px] h-[21px]" />
-                {tab.badge > 0 && (
-                  <span className="absolute -top-1 -right-2 px-1 rounded-full bg-[#ed253b] text-white text-[9px] font-bold leading-[14px]">
-                    {tab.badge}
-                  </span>
-                )}
-              </div>
-              <span>{tab.label}</span>
-            </button>
-          );
-        })}
-      </nav>
-
+      {!isDesktopViewport && (
+        <DigitalAdsMobileTabletView
+          isDark={isDark}
+          isMobile={isMobileViewport}
+          restaurantName={restaurantName}
+          restaurantLogo={restaurantLogo}
+          currency={currency}
+          loading={loading}
+          overview={overview}
+          campaignFilter={campaignFilter}
+          setCampaignFilter={setCampaignFilter}
+          filteredCampaigns={filteredCampaigns}
+          snapshotRange={snapshotRange}
+          setSnapshotRange={setSnapshotRange}
+          snapshotStats={snapshotStats}
+          activePublishedSliders={activePublishedSliders}
+          isRequestModalOpen={isRequestModalOpen}
+          setIsRequestModalOpen={setIsRequestModalOpen}
+          openRequestModal={openRequestModal}
+          handleCloseRequestModal={handleCloseRequestModal}
+          requestSuccessRecord={requestSuccessRecord}
+          setRequestSuccessRecord={setRequestSuccessRecord}
+          detailsCampaign={detailsCampaign}
+          setDetailsCampaign={setDetailsCampaign}
+          detailsRequest={detailsRequest}
+          setDetailsRequest={setDetailsRequest}
+          reqChannel={reqChannel}
+          setReqChannel={setReqChannel}
+          selectedSliderIds={selectedSliderIds}
+          toggleSliderSelection={toggleSliderSelection}
+          selectedOfferObjects={selectedOfferObjects}
+          reqCampaignName={reqCampaignName}
+          setReqCampaignName={setReqCampaignName}
+          reqStartDate={reqStartDate}
+          setReqStartDate={setReqStartDate}
+          reqDurationDays={reqDurationDays}
+          setReqDurationDays={setReqDurationDays}
+          reqDailyBudget={reqDailyBudget}
+          setReqDailyBudget={setReqDailyBudget}
+          reqPricingMode={reqPricingMode}
+          setReqPricingMode={setReqPricingMode}
+          reqPackageId={reqPackageId}
+          handleSelectPackage={handleSelectPackage}
+          activePackages={activePackages}
+          selectedPackage={selectedPackage}
+          customBudgetMetrics={customBudgetMetrics}
+          minDailyBudget={minDailyBudget}
+          effectiveDurationDays={effectiveDurationDays}
+          estimatedBudget={estimatedBudget}
+          reqSendTime={reqSendTime}
+          setReqSendTime={setReqSendTime}
+          notifAudienceType={notifAudienceType}
+          setNotifAudienceType={setNotifAudienceType}
+          setReqAudienceTarget={setReqAudienceTarget}
+          notifPackageId={notifPackageId}
+          setNotifPackageId={setNotifPackageId}
+          activeNotifPackages={activeNotifPackages}
+          selectedNotifPackage={selectedNotifPackage}
+          notifWeeksList={notifWeeksList}
+          notifWeekStart={notifWeekStart}
+          setNotifWeekStart={setNotifWeekStart}
+          notifWeekAvail={notifWeekAvail}
+          currentNotifWeekAvail={currentNotifWeekAvail}
+          notifSelectedSlots={notifSelectedSlots}
+          setNotifSelectedSlots={setNotifSelectedSlots}
+          handleToggleNotifSlot={handleToggleNotifSlot}
+          notifWeeklyUsage={notifWeeklyUsage}
+          notifAudienceCounts={notifAudienceCounts}
+          notifFreeDailyLimit={notifFreeDailyLimit}
+          notifFreeDailyBlocked={notifFreeDailyBlocked}
+          reqNotes={reqNotes}
+          setReqNotes={setReqNotes}
+          setReqDirty={setReqDirty}
+          reqError={reqError}
+          setReqError={setReqError}
+          reqSubmitting={reqSubmitting}
+          handleSubmitRequest={handleSubmitRequest}
+          handleOwnerRespond={handleOwnerRespond}
+        />
+      )}
       {/* =================================================================== */}
-      {/* DESKTOP LAYOUT (>= 768px) — Existing UI Preserved Intact            */}
+      {/* DESKTOP LAYOUT (>= 1280px) — Existing UI Preserved Intact           */}
       {/* =================================================================== */}
-      <div className="hidden md:block space-y-5">
+      <div className="hidden xl:block space-y-5">
       {/* Top Hero Banner */}
       <div className={`rounded-2xl border p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 relative overflow-hidden ${
         isDark
@@ -1969,7 +1627,7 @@ export default function RestaurantDigitalAdsView({
       {/* =================================================================== */}
       {/* MODAL 1: REQUEST NEW AD MODAL (EXACT DESIGN MATCH TO IMAGE 2)       */}
       {/* =================================================================== */}
-      {isRequestModalOpen && (
+      {isDesktopViewport && isRequestModalOpen && (
         <div className="fixed inset-0 z-[75] flex items-center justify-center p-2 sm:p-4 bg-black/70 md:bg-black/60 md:backdrop-blur-[2px]">
           <div
             ref={modalScrollRef}
@@ -2535,7 +2193,7 @@ export default function RestaurantDigitalAdsView({
                                   <Users className="w-5 h-5 text-[#f76c12] shrink-0 mt-0.5" />
                                   <div className="flex-1 min-w-0 pr-5">
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      <strong className="text-sm font-bold">My Followers</strong>
+                                      <strong className="text-sm font-bold">Your Followers</strong>
                                       <span className="rounded-[5px] px-1.5 py-0.5 text-[10px] font-bold bg-[#e8f7ee] text-[#087b51]">
                                         FREE
                                       </span>
@@ -2571,13 +2229,13 @@ export default function RestaurantDigitalAdsView({
                                   <Globe className="w-5 h-5 text-[#f76c12] shrink-0 mt-0.5" />
                                   <div className="flex-1 min-w-0 pr-5">
                                     <div className="flex items-center gap-1.5 flex-wrap">
-                                      <strong className="text-sm font-bold">All Followers (Platform-wide)</strong>
+                                      <strong className="text-sm font-bold">Paid Notification Ads</strong>
                                       <span className="rounded-[5px] px-1.5 py-0.5 text-[10px] font-bold bg-[#fff0df] text-[#c76512]">
                                         PAID
                                       </span>
                                     </div>
                                     <small className={`block text-xs mt-0.5 ${mutedText}`}>
-                                      Other restaurant followers · own followers excluded ({Number(notifAudienceCounts.all || 0).toLocaleString('en-US')} eligible).
+                                      Total Platform Audience Targeted
                                     </small>
                                     <div className={`text-[11px] mt-1 font-semibold ${notifWeeklyUsage.paid.available > 0 ? 'text-[#11845e]' : 'text-rose-600'}`}>
                                       {notifWeeklyUsage.paid.consumed} of {notifWeeklyUsage.paid.limit} used · {notifWeeklyUsage.paid.available} left
@@ -2670,8 +2328,8 @@ export default function RestaurantDigitalAdsView({
                                             {currency}{Number(pkg.maxBudget ?? pkg.price ?? 0).toLocaleString('en-US')}
                                           </div>
                                           <div className={`text-xs leading-relaxed ${mutedText}`}>
-                                            <div>{pkg.sendingSessions} {pkg.sendingSessions === 1 ? 'send' : 'sends'} / week</div>
-                                            <div>Up to {Number(pkg.audienceLimitPerSession || 0).toLocaleString('en-US')} per send</div>
+                                            <div>{pkg.sendingSessions} Notification {pkg.sendingSessions === 1 ? 'Send' : 'Sends'}/Week</div>
+                                            <div>Up to {Number(pkg.audienceLimitPerSession || 0).toLocaleString('en-US')} Notifications Per Send</div>
                                           </div>
                                         </button>
                                       );
@@ -2836,7 +2494,7 @@ export default function RestaurantDigitalAdsView({
                                         <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[3px] bg-[#1e3a8a] inline-block" /> Booked (Past)</span>
                                         <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-[3px] bg-rose-500 inline-block" /> Time Passed</span>
                                       </div>
-                                      <span>Asia/Dhaka (UTC+6) · Up to {Number(selectedNotifPackage.audienceLimitPerSession || 0).toLocaleString('en-US')} customers per send.</span>
+                                      <span>Asia/Dhaka (UTC+6) · Up to {Number(selectedNotifPackage.audienceLimitPerSession || 0).toLocaleString('en-US')} Notifications Per Send.</span>
                                     </div>
                                   </div>
                                 )}
@@ -2973,7 +2631,7 @@ export default function RestaurantDigitalAdsView({
                                   Audience
                                 </span>
                                 <span className="font-extrabold">
-                                  {notifAudienceType === 'native' ? 'My Followers' : 'All Followers'}
+                                  {notifAudienceType === 'native' ? 'Your Followers' : 'Total Platform Audience'}
                                 </span>
                               </div>
 
@@ -3025,16 +2683,23 @@ export default function RestaurantDigitalAdsView({
                                 </>
                               )}
 
-                              <div className="py-3 flex items-center justify-between gap-2">
-                                <span className={`inline-flex items-center gap-2 ${mutedText}`}>
-                                  <Bell className="w-4 h-4 text-[#F97316]" />
-                                  Max. Notifications
-                                </span>
-                                <span className="font-extrabold tabular-nums">
-                                  {notifAudienceType === 'native'
-                                    ? Number(notifAudienceCounts.native || 0).toLocaleString('en-US')
-                                    : Number(selectedNotifPackage?.maxNotifications || 0).toLocaleString('en-US')}
-                                </span>
+                              <div className="py-3 space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className={`inline-flex items-center gap-2 ${mutedText}`}>
+                                    <Bell className="w-4 h-4 text-[#F97316]" />
+                                    Total Estimated Notifications
+                                  </span>
+                                  <span className="font-extrabold tabular-nums">
+                                    {notifAudienceType === 'native'
+                                      ? Number(notifAudienceCounts.native || 0).toLocaleString('en-US')
+                                      : Number(selectedNotifPackage?.maxNotifications || (Number(selectedNotifPackage?.audienceLimitPerSession || 0) * Number(selectedNotifPackage?.sendingSessions || 1))).toLocaleString('en-US')}
+                                  </span>
+                                </div>
+                                {notifAudienceType === 'paid' && selectedNotifPackage && (
+                                  <div className={`text-[11px] leading-snug pl-6 ${mutedText}`}>
+                                    Up to {Number(selectedNotifPackage.audienceLimitPerSession || 0).toLocaleString('en-US')} Per Notification Send · Total Platform Audience Target {Number(selectedNotifPackage.maxNotifications || (Number(selectedNotifPackage.audienceLimitPerSession || 0) * Number(selectedNotifPackage.sendingSessions || 1))).toLocaleString('en-US')}
+                                  </div>
+                                )}
                               </div>
 
                               <div className="py-3 flex items-center justify-between gap-2">
@@ -3170,7 +2835,7 @@ export default function RestaurantDigitalAdsView({
       {/* =================================================================== */}
       {/* MODAL 2: AD PERFORMANCE DETAILS MODAL (NON-TECHNICAL OWNER VIEW)     */}
       {/* =================================================================== */}
-      {detailsCampaign && (
+      {isDesktopViewport && detailsCampaign && (
         <div className="fixed inset-0 z-[75] flex items-center justify-center p-2.5 sm:p-4 bg-black/70 md:bg-black/65 md:backdrop-blur-[2px]">
           <div className={`w-full max-w-[720px] max-h-[92dvh] sm:max-h-[92vh] overflow-y-auto rounded-[16px] sm:rounded-2xl border shadow-2xl ${cardSurface}`}>
             <div className={`px-4 sm:px-6 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -3488,7 +3153,7 @@ export default function RestaurantDigitalAdsView({
                   <div className="flex justify-between">
                     <span className={mutedText}>Audience &amp; Package</span>
                     <span className="font-bold">
-                      {detailsCampaign.audienceType === 'native' ? 'My Followers (Free)' : `Platform-wide · ${detailsCampaign.packageName || 'Paid'}`}
+                      {detailsCampaign.audienceType === 'native' ? 'Your Followers (Free)' : `Total Platform Audience · ${detailsCampaign.packageName || 'Paid'}`}
                     </span>
                   </div>
                 )}
@@ -3541,7 +3206,7 @@ export default function RestaurantDigitalAdsView({
       {/* =================================================================== */}
       {/* MODAL 3: REQUEST DETAILS / ADMIN FEEDBACK / CHANGES CONSENT          */}
       {/* =================================================================== */}
-      {detailsRequest && (
+      {isDesktopViewport && detailsRequest && (
         <div className="fixed inset-0 z-[75] flex items-center justify-center p-2.5 sm:p-4 bg-black/70 md:bg-black/65 md:backdrop-blur-[2px]">
           <div className={`w-full max-w-[540px] max-h-[92dvh] overflow-y-auto rounded-[16px] sm:rounded-2xl border shadow-2xl ${cardSurface}`}>
             <div className={`px-4 sm:px-5 py-4 border-b flex items-center justify-between ${isDark ? 'border-slate-800' : 'border-slate-200'}`}>
@@ -3582,7 +3247,7 @@ export default function RestaurantDigitalAdsView({
                   <div className="flex items-center justify-between">
                     <span className={mutedText}>Audience &amp; Package</span>
                     <span className="font-bold">
-                      {detailsRequest.audienceType === 'paid' ? `All Followers · ${detailsRequest.packageName || 'Paid'}` : 'My Followers (Free)'}
+                      {detailsRequest.audienceType === 'paid' ? `Total Platform Audience · ${detailsRequest.packageName || 'Paid'}` : 'Your Followers (Free)'}
                     </span>
                   </div>
                   {Array.isArray(detailsRequest.selectedSlots) && detailsRequest.selectedSlots.length > 0 && (
