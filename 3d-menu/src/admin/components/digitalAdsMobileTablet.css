@@ -811,6 +811,25 @@
   border-color: #fa7727;
 }
 
+.pm-ads-card.selected {
+  background: var(--select);
+  border-color: #fa7727;
+}
+
+.pm-ads-custom-card {
+  padding: 15px 14px 16px;
+}
+
+.pm-ads-custom-card .pm-ads-input {
+  min-height: 46px;
+}
+
+.pm-ads-custom-est {
+  border-top: 1px solid var(--ring);
+  margin-top: 14px;
+  padding-top: 12px;
+}
+
 .pm-ads-choice.dim {
   opacity: 0.55;
   cursor: not-allowed;
@@ -848,6 +867,39 @@
 .pm-ads-input:focus {
   outline: none;
   border-color: var(--or);
+}
+
+select.pm-ads-input {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 36px;
+  background-color: var(--field);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23cbd5e1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7.5L10 12.5L15 7.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 13px center;
+  background-size: 14px 14px;
+  cursor: pointer;
+}
+
+.pm-ads-mt.is-light select.pm-ads-input {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23536379' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7.5L10 12.5L15 7.5'/%3E%3C/svg%3E");
+}
+
+select.pm-ads-range {
+  appearance: none;
+  -webkit-appearance: none;
+  -moz-appearance: none;
+  padding-right: 30px;
+  background-color: var(--btn);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23cbd5e1' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7.5L10 12.5L15 7.5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  background-size: 13px 13px;
+}
+
+.pm-ads-mt.is-light select.pm-ads-range {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 20' fill='none' stroke='%23536379' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 7.5L10 12.5L15 7.5'/%3E%3C/svg%3E");
 }
 
 .pm-ads-field {

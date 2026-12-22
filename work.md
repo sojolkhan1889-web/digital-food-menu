@@ -1946,3 +1946,13 @@ This file records all architectural specifications, resolved issues, feature imp
 - **Paid Notification Summary Copy (`DigitalAdsMobileTabletView.jsx`, `RestaurantDigitalAdsView.jsx`):** Updated `Up to {perSend} Per Notification Send · Total Platform Audience Target {totalTarget}` to **`Up to {perSend} Notifications Per Send · Total Platform Audience Target {totalTarget}`** on both Mobile/Tablet and Desktop Web.
 - **Removed Extra Empty Space Inside Bordered Card (`DigitalAdsMobileTabletView.jsx`):** Changed root container inline style from `paddingBottom: isMobile ? 88 : 0` to `marginBottom: isMobile ? 76 : 0` so the card border ends cleanly under `Performance snapshot` while preserving scroll clearance above the sticky `+ Request New Ad` bar.
 - **Verification:** `npm run build` passed cleanly (`Exit code 0`, 3.06s).
+
+### Fix: Digital Ads Budget Page Template Parity & Project-Wide Dropdown Arrow Spacing (Dec 22, 2026)
+- **More Offers Budget Page (`DigitalAdsMobileTabletView.jsx`, `digitalAdsMobileTablet.css`):**
+  - Added `.pm-ads-card.selected` (warm orange-tinted `var(--select)` background and `#fa7727` border), `.pm-ads-custom-card` (`padding: 15px 14px 16px`, `min-height: 46px` inputs), and `.pm-ads-custom-est` divider row matching the attached template Image 2.
+  - Compacted package card headings by stripping trailing ` Package` (`Starter ৳30`, `Basic ৳180`, `Growth ৳750`, `Business ৳3,000`) with `paddingRight: 22` so text stays clean on one line without touching the radio button.
+  - Styled `select.pm-ads-input` and `select.pm-ads-range` with custom SVG chevrons (`right 13px center` / `right 10px center`, `padding-right: 36px` / `30px`) in both Dark & Light modes.
+- **Project-Wide `<select>` Dropdown Arrow Spacing (`hoursTabLocation.css`, `index.css`):**
+  - Updated `:where(.pm-hours) select` with a crisp SVG chevron at `right 13px center` (`padding-right: 36px`) for Dark & Light modes.
+  - Added global native `<select>` arrow spacing rule in `index.css` (`right 12px center`, `padding-right: 2.25rem !important`) across all remaining selects in Restaurant Panel, Super Admin Panel, modals, and filters, while excluding `.appearance-none`, `.pm-ads-input`, `.pm-ads-range`, `[multiple]`, `[size]`, `.select-shell select`, and `.filter-select select` to prevent double arrows.
+- **Verification:** Confirmed zero double-chevron conflicts across JSX `<select>` elements; `npm run build` passed cleanly (`Exit code 0`, 4.70s).

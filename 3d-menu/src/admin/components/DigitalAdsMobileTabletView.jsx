@@ -784,6 +784,7 @@ export default function DigitalAdsMobileTabletView({
       <div className="pm-ads-g pm-ads-c2">
         {activePackages.map(pkg => {
           const on = reqPricingMode === 'package' && String(reqPackageId) === String(pkg.id);
+          const displayPkgName = String(pkg.name || '').replace(/\s+package$/i, '').trim() || pkg.name;
           return (
             <button
               key={pkg.id}
@@ -792,8 +793,8 @@ export default function DigitalAdsMobileTabletView({
               style={{ flexDirection: 'column', gap: 4 }}
               onClick={() => { handleSelectPackage(pkg); setReqDirty(true); }}
             >
-              <b style={{ fontSize: 13.5 }}>
-                {pkg.name} <span style={{ color: 'var(--or)' }}>{currency}{Number(pkg.price || 0).toLocaleString('en-US')}</span>
+              <b style={{ fontSize: 13.5, paddingRight: 22 }}>
+                {displayPkgName} <span style={{ color: 'var(--or)' }}>{currency}{Number(pkg.price || 0).toLocaleString('en-US')}</span>
               </b>
               <small style={{ fontSize: 11 }}>
                 {pkg.durationDays} days · {Number(pkg.impressionsLimit || 0).toLocaleString('en-US')} impressions
@@ -804,7 +805,7 @@ export default function DigitalAdsMobileTabletView({
         })}
       </div>
 
-      <div className={`pm-ads-card ${reqPricingMode === 'custom' ? 'selected' : ''}`} style={{ marginTop: 12, borderColor: reqPricingMode === 'custom' ? '#fa7727' : undefined }}>
+      <div className={`pm-ads-card pm-ads-custom-card ${reqPricingMode === 'custom' ? 'selected' : ''}`} style={{ marginTop: 12 }}>
         <button
           type="button"
           className="pm-ads-r pm-ads-bt"
@@ -819,7 +820,7 @@ export default function DigitalAdsMobileTabletView({
 
         {reqPricingMode === 'custom' && (
           <>
-            <div className="pm-ads-g pm-ads-c2" style={{ marginTop: 10 }}>
+            <div className="pm-ads-g pm-ads-c2" style={{ marginTop: 14 }}>
               <div>
                 <label htmlFor="pm-mt-daily">Daily budget ({currency})</label>
                 <input
@@ -846,15 +847,15 @@ export default function DigitalAdsMobileTabletView({
               </div>
             </div>
             {minDailyBudget > 0 && (
-              <small style={{ marginTop: 6 }}>Minimum {currency}{minDailyBudget.toLocaleString('en-US')} per day</small>
+              <small style={{ marginTop: 8 }}>Minimum {currency}{minDailyBudget.toLocaleString('en-US')} per day</small>
             )}
-            <div className="pm-ads-r pm-ads-bt" style={{ borderTop: '1px solid var(--st)', marginTop: 12, paddingTop: 10 }}>
+            <div className="pm-ads-r pm-ads-bt pm-ads-custom-est">
               <div>
-                <b style={{ fontSize: 15 }}>Up to {Number(customBudgetMetrics?.totalImpressions || 0).toLocaleString('en-US')}</b>
+                <b style={{ fontSize: 17 }}>Up to {Number(customBudgetMetrics?.totalImpressions || 0).toLocaleString('en-US')}</b>
                 <small>Est. impressions</small>
               </div>
               <div style={{ textAlign: 'right' }}>
-                <b style={{ fontSize: 16, color: 'var(--or)' }}>{currency}{Number(customBudgetMetrics?.totalFee || 0).toLocaleString('en-US')}</b>
+                <b style={{ fontSize: 18, color: 'var(--or)' }}>{currency}{Number(customBudgetMetrics?.totalFee || 0).toLocaleString('en-US')}</b>
                 <small>Total fee</small>
               </div>
             </div>
