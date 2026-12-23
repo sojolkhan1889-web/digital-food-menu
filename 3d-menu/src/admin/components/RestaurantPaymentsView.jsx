@@ -190,7 +190,12 @@ export default function RestaurantPaymentsView({
           if (r.payment_type !== PAYMENT_TYPES.CASH) return false;
         } else if (methodFilter === '__online__') {
           if (r.payment_type !== PAYMENT_TYPES.ONLINE_QR) return false;
-        } else if (String(r.provider_name_snapshot || '').toLowerCase() !== methodFilter.toLowerCase()) {
+        } else if (methodFilter === '__direct__') {
+          if (r.payment_type !== PAYMENT_TYPES.CATEGORY_ONLY) return false;
+        } else if (
+          String(r.provider_name_snapshot || '').toLowerCase() !== methodFilter.toLowerCase() &&
+          String(r.payment_category_name_snapshot || '').toLowerCase() !== methodFilter.toLowerCase()
+        ) {
           return false;
         }
       }
@@ -504,6 +509,7 @@ export default function RestaurantPaymentsView({
             <option value="">All Payment Methods</option>
             <option value="__cash__">Cash Payment</option>
             <option value="__online__">All Online QR Methods</option>
+            <option value="__direct__">Direct / Category-Only Methods</option>
             {availableMethodNames.map((name) => (
               <option key={name} value={name}>
                 {name}

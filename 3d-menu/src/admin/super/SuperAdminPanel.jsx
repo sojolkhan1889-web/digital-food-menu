@@ -48,6 +48,7 @@ import { generateLiveSettlementCycles, computeSettlementSummary } from './digita
 import RevenueOverviewView from './RevenueOverviewView';
 import RestaurantDuesView from './RestaurantDuesView';
 import PaymentTransactionsView from './PaymentTransactionsView';
+import GlobalPaymentMethodsView from './GlobalPaymentMethodsView';
 import DigitalMarketingView from './DigitalMarketingView';
 import AdsPricingSettingsView from './AdsPricingSettingsView';
 import NotificationAdsSettingsView from './NotificationAdsSettingsView';
@@ -63,6 +64,7 @@ const NAV = [
   { name: 'Digital Menus', icon: BookOpen, routes: ['All Menus', 'Food Catalog', 'Categories & Templates'] },
   { name: 'Orders & Bills', icon: ClipboardList, routes: ['DGM Session Tracking', 'Digital Bills', 'Customer Confirmations', 'Disputes'] },
   { name: 'Revenue & Settlement', icon: Coins, routes: ['Revenue Overview', 'Restaurant Dues', 'Payment Transactions'] },
+  { name: 'Global Payment Methods', icon: Wallet, routes: [] },
   { name: 'Design & Themes', icon: Paintbrush, routes: ['Theme Library', 'Festival Campaigns'] },
   { name: 'Media & 3D Library', icon: ImageIcon, routes: ['Food Photos', '3D Models', 'Media Library'] },
   { name: 'Reports & Analytics', icon: ChartNoAxesCombined, routes: ['Menu Engagement', 'Business Reports'] },
@@ -946,6 +948,11 @@ export default function SuperAdminPanel({ onLogout, onGoToCustomerMenu, onGoToRe
                   setCurrent('Digital Bills');
                 }}
                 onShowToast={showToast}
+              />
+            ) : current === 'Global Payment Methods' ? (
+              <GlobalPaymentMethodsView
+                onShowToast={showToast}
+                onSyncLive={() => loadAllLiveData(true)}
               />
             ) : current === 'Digital Marketing' || current === 'Marketing Overview' ? (
               <DigitalMarketingView

@@ -24,7 +24,9 @@ import {
   resolveLiveProviderLogo,
   verifyOnlinePayment,
   rejectOnlinePayment,
-  markCashPaymentCollected
+  markCashPaymentCollected,
+  verifyCategoryOnlyPayment,
+  rejectCategoryOnlyPayment
 } from '../../data/customerPaymentService';
 
 const REJECT_REASONS = [
@@ -102,6 +104,8 @@ export default function CustomerPaymentReviewModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
+  const [receiptReference, setReceiptReference] = useState('');
+  const [confirmedFullReceipt, setConfirmedFullReceipt] = useState(false);
 
   useEffect(() => {
     setCopiedKey('');
@@ -112,6 +116,8 @@ export default function CustomerPaymentReviewModal({
     setErrorMsg('');
     setIsLightboxOpen(false);
     setIsZoomed(false);
+    setReceiptReference(payment?.receipt_reference || '');
+    setConfirmedFullReceipt(false);
   }, [payment?.id, initialReviewMode]);
 
   if (!payment) return null;
@@ -119,6 +125,18 @@ export default function CustomerPaymentReviewModal({
   const isPendingOnline = payment.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
   const isAwaitingCash = payment.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
   const isCash = payment.payment_type === PAYMENT_TYPES.CASH;
+  const isCategoryOnly =
+    payment.payment_mode === 'CATEGORY_ONLY' ||
+    isCash ||
+    payment.payment_type === PAYMENT_TYPES.CATEGORY_ONLY ||
+    (isAwaitingCash &&
+      !payment.customer_payment_number &&
+      !payment.external_transaction_id &&
+      !payment.payment_screenshot_url);
+  const displayMethodName =
+    payment.payment_category_name_snapshot && isCategoryOnly
+      ? payment.payment_category_name_snapshot
+      : payment.provider_name_snapshot;
   const provMeta = getProviderVisualMeta(payment.provider_name_snapshot);
   const effectiveCurrency = payment.currency || currency || '৳';
   const amountValue = payment.verified_amount ?? payment.expected_amount ?? 0;
@@ -181,27 +199,61 @@ export default function CustomerPaymentReviewModal({
 
   const handleCollectCash = async () => {
     if (isSubmitting) return;
+    if (isCategoryOnly && !confirmedFullReceipt) {
+      setErrorMsg('Please confirm that you have received the full payment.');
+      return;
+    }
     setErrorMsg('');
     setIsSubmitting(true);
     try {
-      const updated = await markCashPaymentCollected({
-        paymentId: payment.id,
-        restaurantId: restaurantId || payment.restaurant_id,
-        collectedBy: actorName
-      });
-      onSuccess && onSuccess(updated, 'collected');
+      const updated = isCategoryOnly
+        ? await verifyCategoryOnlyPayment({
+            paymentId: payment.id,
+            restaurantId: restaurantId || payment.restaurant_id,
+            verifiedBy: actorName,
+            receiptReference: receiptReference.trim() || null
+          })
+        : await markCashPaymentCollected({
+            paymentId: payment.id,
+            restaurantId: restaurantId || payment.restaurant_id,
+            collectedBy: actorName
+          });
+      onSuccess && onSuccess(updated, 'verified');
       onClose && onClose();
     } catch (err) {
-      setErrorMsg(err.message || 'Could not mark cash as collected.');
+      setErrorMsg(err.message || 'Could not confirm payment.');
     } finally {
       setIsSubmitting(false);
     }
   };
 
-  const modalTitle = isPendingOnline
+  const handleRejectCategoryOnly = async () => {
+    if (isSubmitting) return;
+    const finalReason = rejectReason === 'Other' ? customReason.trim() : rejectReason;
+    if (!finalReason) {
+      setErrorMsg('Please select or enter a rejection reason.');
+      return;
+    }
+    setErrorMsg('');
+    setIsSubmitting(true);
+    try {
+      const updated = await rejectCategoryOnlyPayment({
+        paymentId: payment.id,
+        restaurantId: restaurantId || payment.restaurant_id,
+        rejectedBy: actorName,
+        rejectionReason: finalReason
+      });
+      onSuccess && onSuccess(updated, 'rejected');
+      onClose && onClose();
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not reject payment.');
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const modalTitle = isPendingOnline || isAwaitingCash
     ? 'Verify Payment'
-    : isAwaitingCash
-    ? 'Collect Cash Payment'
     : 'Payment Details';
 
   return (
@@ -312,12 +364,12 @@ export default function CustomerPaymentReviewModal({
                       return (
                         <img
                           src={resolveMediaUrl(liveLogo)}
-                          alt={payment.provider_name_snapshot}
+                          alt={displayMethodName}
                           className="w-8 h-8 rounded-md object-contain"
                         />
                       );
                     }
-                    if (provMeta.logoDataUri) {
+                    if (!isCategoryOnly && provMeta.logoDataUri) {
                       return <img src={provMeta.logoDataUri} alt="" className="w-8 h-8 rounded-md" />;
                     }
                     return (
@@ -325,22 +377,29 @@ export default function CustomerPaymentReviewModal({
                         className="w-7 h-7 rounded-md text-xs font-extrabold text-white flex items-center justify-center"
                         style={{ backgroundColor: provMeta.color }}
                       >
-                        {provMeta.initials}
+                        {String(displayMethodName || provMeta.initials).slice(0, 2).toUpperCase()}
                       </span>
                     );
                   })()}
-                  <span>{payment.provider_name_snapshot}</span>
+                  <span>{displayMethodName}</span>
                 </dd>
               </div>
 
-              {!isCash && payment.merchant_number_snapshot && (
+              {isCategoryOnly && (
+                <div className="flex items-center justify-between gap-3 py-2.5">
+                  <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>Collection method</dt>
+                  <dd className="font-bold text-right">Direct to restaurant</dd>
+                </div>
+              )}
+
+              {!isCategoryOnly && !isCash && payment.merchant_number_snapshot && (
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>Merchant Account</dt>
                   <dd className="font-mono font-bold">{payment.merchant_number_snapshot}</dd>
                 </div>
               )}
 
-              {!isCash && (
+              {!isCategoryOnly && !isCash && (
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>Customer Payment Number</dt>
                   <dd className="font-mono font-bold flex items-center gap-1.5">
@@ -365,7 +424,7 @@ export default function CustomerPaymentReviewModal({
                 </div>
               )}
 
-              {!isCash && (
+              {!isCategoryOnly && !isCash && (
                 <div className="flex items-center justify-between gap-3 py-2.5">
                   <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>Provider Trx ID</dt>
                   <dd className="font-mono font-bold flex items-center gap-1.5">
@@ -421,7 +480,7 @@ export default function CustomerPaymentReviewModal({
             </dl>
 
             {/* Screenshot Proof Section for Online QR */}
-            {!isCash && (
+            {!isCategoryOnly && !isCash && (
               <div className="mt-4">
                 <h4 className="text-sm sm:text-[15px] font-extrabold mb-2">Payment Screenshot</h4>
                 {payment.payment_screenshot_url ? (
@@ -550,26 +609,128 @@ export default function CustomerPaymentReviewModal({
                 )}
               </>
             ) : isAwaitingCash ? (
-              <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-700/80 flex items-center justify-end gap-2.5">
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={onClose}
-                  className={`min-h-[42px] px-4 rounded-xl border text-xs font-bold cursor-pointer ${
-                    isDark ? 'border-slate-700 text-slate-300' : 'border-slate-200 text-slate-700'
-                  }`}
-                >
-                  Close
-                </button>
-                <button
-                  type="button"
-                  disabled={isSubmitting}
-                  onClick={handleCollectCash}
-                  className="min-h-[42px] px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
-                >
-                  <Check className="w-4 h-4" />
-                  <span>{isSubmitting ? 'Saving...' : 'Mark Cash as Collected'}</span>
-                </button>
+              <div className="mt-4 space-y-3.5">
+                {isCategoryOnly && !isRejecting && (
+                  <>
+                    <div>
+                      <label className={`block text-xs sm:text-sm font-bold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                        Receipt / terminal reference (optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={receiptReference}
+                        onChange={(e) => setReceiptReference(e.target.value)}
+                        placeholder="Enter reference"
+                        className={`w-full h-11 px-3.5 rounded-xl border text-sm focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400 ${
+                          isDark
+                            ? 'bg-[#0B0F19] border-slate-700 text-white placeholder:text-slate-500'
+                            : 'bg-white border-slate-200 text-slate-900 placeholder:text-slate-400'
+                        }`}
+                      />
+                    </div>
+
+                    <label className="flex items-center gap-2.5 cursor-pointer select-none text-xs sm:text-sm">
+                      <input
+                        type="checkbox"
+                        checked={confirmedFullReceipt}
+                        onChange={(e) => setConfirmedFullReceipt(e.target.checked)}
+                        className="w-4 h-4 rounded accent-[#F97316] shrink-0"
+                      />
+                      <span className={isDark ? 'text-slate-200' : 'text-slate-800'}>
+                        I have confirmed actual receipt of the full payment.
+                      </span>
+                    </label>
+
+                    <div
+                      className={`p-3 rounded-xl border text-xs leading-relaxed ${
+                        isDark
+                          ? 'bg-sky-950/25 border-sky-500/30 text-sky-200'
+                          : 'bg-[#F0F7FF] border-[#CFE3FF] text-[#334155]'
+                      }`}
+                    >
+                      Restaurant staff must verify payment in their actual merchant account or terminal before confirming.
+                    </div>
+                  </>
+                )}
+
+                {isRejecting ? (
+                  <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-700/80">
+                    <div>
+                      <label className="block text-xs font-bold mb-1">Reason for rejection</label>
+                      <select
+                        value={rejectReason}
+                        onChange={(e) => setRejectReason(e.target.value)}
+                        className={`w-full h-10 px-3 rounded-xl border text-xs sm:text-sm ${
+                          isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                        }`}
+                      >
+                        {REJECT_REASONS.map((r) => (
+                          <option key={r} value={r}>{r}</option>
+                        ))}
+                      </select>
+                    </div>
+                    {rejectReason === 'Other' && (
+                      <input
+                        type="text"
+                        value={customReason}
+                        onChange={(e) => setCustomReason(e.target.value)}
+                        placeholder="Enter reason..."
+                        className={`w-full h-10 px-3 rounded-xl border text-xs sm:text-sm ${
+                          isDark ? 'bg-[#0B0F19] border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                        }`}
+                      />
+                    )}
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIsRejecting(false)}
+                        className={`min-h-[40px] px-4 rounded-xl border text-xs font-bold cursor-pointer ${
+                          isDark ? 'border-slate-700 text-slate-300' : 'border-slate-200 text-slate-700'
+                        }`}
+                      >
+                        Back
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isSubmitting}
+                        onClick={handleRejectCategoryOnly}
+                        className="min-h-[40px] px-4 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold cursor-pointer disabled:opacity-60"
+                      >
+                        {isSubmitting ? 'Rejecting...' : 'Confirm Reject'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center justify-end gap-2.5">
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={onClose}
+                      className={`min-h-[42px] px-4 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer ${
+                        isDark ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-200 text-slate-700 hover:bg-slate-50'
+                      }`}
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting}
+                      onClick={() => setIsRejecting(true)}
+                      className="min-h-[42px] px-4 rounded-xl border border-rose-300 dark:border-rose-500/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs sm:text-sm font-bold cursor-pointer"
+                    >
+                      Reject Payment
+                    </button>
+                    <button
+                      type="button"
+                      disabled={isSubmitting || (isCategoryOnly && !confirmedFullReceipt)}
+                      onClick={handleCollectCash}
+                      className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                    >
+                      <Check className="w-4 h-4" />
+                      <span>{isSubmitting ? 'Confirming...' : 'Confirm Payment'}</span>
+                    </button>
+                  </div>
+                )}
               </div>
             ) : (
               <div className="mt-4 pt-4 border-t border-slate-200 dark:border-slate-700/80 flex items-center justify-end gap-2.5">

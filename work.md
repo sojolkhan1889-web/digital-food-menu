@@ -1956,3 +1956,21 @@ This file records all architectural specifications, resolved issues, feature imp
   - Updated `:where(.pm-hours) select` with a crisp SVG chevron at `right 13px center` (`padding-right: 36px`) for Dark & Light modes.
   - Added global native `<select>` arrow spacing rule in `index.css` (`right 12px center`, `padding-right: 2.25rem !important`) across all remaining selects in Restaurant Panel, Super Admin Panel, modals, and filters, while excluding `.appearance-none`, `.pm-ads-input`, `.pm-ads-range`, `[multiple]`, `[size]`, `.select-shell select`, and `.filter-select select` to prevent double arrows.
 - **Verification:** Confirmed zero double-chevron conflicts across JSX `<select>` elements; `npm run build` passed cleanly (`Exit code 0`, 4.70s).
+
+## 2026-12-23 — Global Payment Receiving System V2
+- **Database Migration (`global_payment_methods_v2`)**:
+  - Added `country_code` (default `'BD'`) on `public.restaurants`.
+  - Created 6 additive tables with RLS: `global_payment_options`, `payment_option_countries`, `restaurant_payment_permissions`, `restaurant_payment_option_settings`, `payment_gateway_registry`, and `payment_audit_events`.
+  - Extended `restaurant_payment_providers`, `customer_payments`, and `payment_intents` additively with category/subcategory/mode/gateway/receipt columns and broadened `payment_type` CHECK constraints (`cash`, `online_qr`, `category_only`, `pos`, `online`).
+  - Seeded `PM-001` Cash Payment, `PM-002` QR Scan Payment, `PM-003` Online Payment, `PM-004` POS Payment, `PM-005` bKash, `PM-006` Nagad, plus `manual_merchant_qr_v1` (`READY`, `['BD']`), and idempotently backfilled existing `resto_002` permissions/settings/provider links without modifying orders or customer_payments history.
+- **Service & Permission Engine**:
+  - Added [globalPaymentService.js](file:///f:/Project%20Digital%20Menu/3d-menu/src/data/globalPaymentService.js) and re-exported helpers from [customerPaymentService.js](file:///f:/Project%20Digital%20Menu/3d-menu/src/data/customerPaymentService.js).
+  - Supports `CATEGORY_ONLY` (direct collection) and `GATEWAY_ENABLED` (developer-registered manual QR handler) modes, authoritative resolver, audit logging, and safe legacy fallback.
+- **Super Admin Panel**:
+  - Added [GlobalPaymentMethodsView.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/super/GlobalPaymentMethodsView.jsx) with `Payment Catalog` expandable tree table, `Restaurant Access` permission matrix, restaurant country selector, and modals (`New Payment Category`, `New Subcategory`, `Assign Payment Option`, `Edit Payment Option`, `Disable Gateway Setup`, `Remove Assignment`).
+  - Wired into [SuperAdminPanel.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/super/SuperAdminPanel.jsx).
+- **Restaurant Settings, Customer Menu & Verification**:
+  - Updated [RestaurantPaymentSetupSection.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/components/RestaurantPaymentSetupSection.jsx) and [RestaurantPanel.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/RestaurantPanel.jsx) to show only authorized categories, lock provider dropdown & auto-sync catalog logo when gateway permission is enabled, and keep realtime sync with Super Admin permission changes.
+  - Updated [CustomerPaymentModal.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/components/CustomerPaymentModal.jsx) and [App.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/App.jsx) to dynamically display authorized/enabled categories in `CATEGORY_ONLY` or `GATEWAY_ENABLED` mode (preserving existing bKash/Nagad QR checkout).
+  - Updated [CustomerPaymentReviewModal.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/components/CustomerPaymentReviewModal.jsx) with the clean Universal Verify Payment modal for `CATEGORY_ONLY` orders (optional receipt/terminal reference, confirmation checkbox, reject with reason, confirm → `verified`).
+  - Added `Direct / Category-Only Methods` filter to [RestaurantPaymentsView.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/components/RestaurantPaymentsView.jsx).

@@ -98,7 +98,9 @@ import HoursTabLocationSection from './components/HoursTabLocationSection';
 import {
   fetchRestaurantPaymentSetup,
   saveRestaurantPaymentSetup,
-  fetchRestaurantCustomerPayments
+  fetchRestaurantCustomerPayments,
+  resolveRestaurantPaymentCapabilities,
+  saveRestaurantOptionSettings
 } from '../data/customerPaymentService';
 import {
   getSuperAdminRestaurants,
@@ -526,14 +528,26 @@ export default function RestaurantPanel({
   const [paymentProvidersDraft, setPaymentProvidersDraft] = useState([]);
   const [archivedPaymentProviderIds, setArchivedPaymentProviderIds] = useState([]);
   const [customerPayments, setCustomerPayments] = useState([]);
+  const [paymentCapabilities, setPaymentCapabilities] = useState(null);
+  const [paymentOptionSettingsDraft, setPaymentOptionSettingsDraft] = useState({});
 
-  const persistPaymentSetupNow = async (nextSettings, nextProviders, nextArchivedIds = archivedPaymentProviderIds) => {
+  const persistPaymentSetupNow = async (
+    nextSettings,
+    nextProviders,
+    nextArchivedIds = archivedPaymentProviderIds,
+    nextOptionSettings = paymentOptionSettingsDraft
+  ) => {
     if (!hasPaymentsAccess || !panelRestoId) return;
-    // Skip premature auto-save only when Digital Payment is turned on before selecting Cash or adding an Online QR provider
+    const hasV2 = Boolean(paymentCapabilities?.hasV2Permissions);
     const hasCash = Boolean(nextSettings?.cash_enabled);
     const hasOnline = Boolean(nextSettings?.online_qr_enabled);
+    const hasAnyDynamicOn = hasV2 && Object.values(nextOptionSettings || {}).some(Boolean);
     const activeProvCount = (nextProviders || []).filter((p) => !p.is_archived && p.is_active !== false).length;
-    if (nextSettings?.enabled && ((!hasCash && !hasOnline) || (hasOnline && activeProvCount === 0))) {
+    if (
+      nextSettings?.enabled &&
+      !hasAnyDynamicOn &&
+      ((!hasCash && !hasOnline) || (hasOnline && activeProvCount === 0))
+    ) {
       return;
     }
 
@@ -541,17 +555,27 @@ export default function RestaurantPanel({
     setPaymentSetupError('');
     try {
       const saved = await saveRestaurantPaymentSetup(panelRestoId, {
-        settings: nextSettings,
+        settings: {
+          ...nextSettings,
+          skipLegacyMethodCheck: hasV2 && hasAnyDynamicOn,
+          skipLegacyQrProviderCheck: hasV2 && !(paymentCapabilities?.gatewayPermittedProviders?.length > 0)
+        },
         providers: nextProviders,
         archivedProviderIds: nextArchivedIds,
         currency: profileForm.currency || currency || '৳',
-        country: restaurantProfile?.country || activeRestaurant?.country || null,
+        country: paymentCapabilities?.countryCode || restaurantProfile?.country || activeRestaurant?.country || null,
         actor: profileForm.name || 'Restaurant Owner'
       });
+      if (hasV2 && nextOptionSettings && Object.keys(nextOptionSettings).length > 0) {
+        await saveRestaurantOptionSettings(panelRestoId, nextOptionSettings);
+      }
       if (saved?.settings) setPaymentSettingsDraft(saved.settings);
       if (saved?.providers) setPaymentProvidersDraft(saved.providers);
       setArchivedPaymentProviderIds([]);
       setPaymentLastSavedAt(new Date().toISOString());
+      // Refresh capabilities snapshot
+      const refreshedCaps = await resolveRestaurantPaymentCapabilities(panelRestoId);
+      setPaymentCapabilities(refreshedCaps);
     } catch (err) {
       setPaymentSetupError(err.message || 'Could not save payment receiving settings.');
     } finally {
@@ -788,15 +812,18 @@ export default function RestaurantPanel({
     if (!panelRestoId) return;
     let isMounted = true;
     const loadPaymentData = async () => {
-      const [setup, pays] = await Promise.all([
+      const [setup, pays, caps] = await Promise.all([
         fetchRestaurantPaymentSetup(panelRestoId),
-        fetchRestaurantCustomerPayments(panelRestoId)
+        fetchRestaurantCustomerPayments(panelRestoId),
+        resolveRestaurantPaymentCapabilities(panelRestoId)
       ]);
       if (!isMounted) return;
       if (setup?.settings) {
         setPaymentSettingsDraft(setup.settings);
       }
       setPaymentProvidersDraft(setup?.providers || []);
+      setPaymentCapabilities(caps);
+      setPaymentOptionSettingsDraft(caps?.optionSettingsMap || {});
       setArchivedPaymentProviderIds([]);
       setCustomerPayments(pays || []);
     };
@@ -820,6 +847,31 @@ export default function RestaurantPanel({
               if (!isMounted || !setup) return;
               setPaymentSettingsDraft(setup.settings);
               setPaymentProvidersDraft(setup.providers || []);
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'restaurant_payment_permissions', filter: `restaurant_id=eq.${panelRestoId}` },
+        () => {
+          if (isMounted) {
+            resolveRestaurantPaymentCapabilities(panelRestoId).then((caps) => {
+              if (isMounted && caps) {
+                setPaymentCapabilities(caps);
+                setPaymentOptionSettingsDraft(caps.optionSettingsMap || {});
+              }
+            });
+          }
+        }
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'global_payment_options' },
+        () => {
+          if (isMounted) {
+            resolveRestaurantPaymentCapabilities(panelRestoId).then((caps) => {
+              if (isMounted && caps) setPaymentCapabilities(caps);
             });
           }
         }
@@ -4574,6 +4626,8 @@ export default function RestaurantPanel({
                     isDark={isDark}
                     settings={paymentSettingsDraft}
                     providers={paymentProvidersDraft}
+                    capabilities={paymentCapabilities}
+                    optionSettings={paymentOptionSettingsDraft}
                     errorMsg={paymentSetupError}
                     isSaving={isSavingPaymentSetup}
                     lastSavedAt={paymentLastSavedAt}
@@ -4581,6 +4635,12 @@ export default function RestaurantPanel({
                       setPaymentSetupError('');
                       setPaymentSettingsDraft(nextSettings);
                       persistPaymentSetupNow(nextSettings, overrideProviders ?? paymentProvidersDraft);
+                    }}
+                    onChangeOptionSettings={(nextMap, nextSettings) => {
+                      setPaymentSetupError('');
+                      setPaymentOptionSettingsDraft(nextMap);
+                      setPaymentSettingsDraft(nextSettings);
+                      persistPaymentSetupNow(nextSettings, paymentProvidersDraft, archivedPaymentProviderIds, nextMap);
                     }}
                     onChangeProviders={(nextProviders, overrideSettings) => {
                       setPaymentSetupError('');

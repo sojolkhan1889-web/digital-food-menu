@@ -61,6 +61,7 @@ import SuperAdminLogin from './admin/super/SuperAdminLogin';
 import CustomerPaymentModal from './components/CustomerPaymentModal';
 import {
   fetchRestaurantPaymentSetup,
+  fetchCustomerCheckoutPaymentMethods,
   recordCustomerCheckoutPayment,
   resubmitRejectedCustomerPayment,
   getPaymentStatusMeta,
@@ -1177,6 +1178,7 @@ export default function App() {
     settings: { enabled: false, cash_enabled: false, online_qr_enabled: false },
     providers: []
   });
+  const [customerCheckoutCaps, setCustomerCheckoutCaps] = useState(null);
   const [isCustomerPaymentModalOpen, setIsCustomerPaymentModalOpen] = useState(false);
   const [paymentModalMode, setPaymentModalMode] = useState('checkout'); // 'checkout' | 'addon_update' | 'resubmit'
   const [resubmitTargetPayment, setResubmitTargetPayment] = useState(null);
@@ -1189,6 +1191,11 @@ export default function App() {
       fetchRestaurantPaymentSetup(currentRestoId)
         .then((res) => {
           if (isMounted && res) setCustomerPaymentSetup(res);
+        })
+        .catch(() => {});
+      fetchCustomerCheckoutPaymentMethods(currentRestoId)
+        .then((caps) => {
+          if (isMounted && caps) setCustomerCheckoutCaps(caps);
         })
         .catch(() => {});
     };
@@ -1206,6 +1213,21 @@ export default function App() {
         { event: '*', schema: 'public', table: 'restaurant_payment_providers', filter: `restaurant_id=eq.${currentRestoId}` },
         loadPaymentSetup
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'restaurant_payment_permissions', filter: `restaurant_id=eq.${currentRestoId}` },
+        loadPaymentSetup
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'restaurant_payment_option_settings', filter: `restaurant_id=eq.${currentRestoId}` },
+        loadPaymentSetup
+      )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'global_payment_options' },
+        loadPaymentSetup
+      )
       .subscribe();
 
     return () => {
@@ -1219,7 +1241,16 @@ export default function App() {
       ? Boolean(activeRestaurant.features.enablePayments)
       : Boolean(activeRestaurant?.features?.enableOrderManagement);
 
-  const isPaymentSetupActiveForCheckout = (setup) => {
+  const isPaymentSetupActiveForCheckout = (setup, caps = customerCheckoutCaps) => {
+    if (caps?.hasV2Permissions) {
+      return Boolean(
+        hasSuperAdminPaymentsAccess &&
+          isDirectOrderManagementEnabled &&
+          caps.masterEnabled &&
+          Array.isArray(caps.categories) &&
+          caps.categories.length > 0
+      );
+    }
     const activeProvs = (setup?.providers || []).filter(
       (p) => p && p.is_active !== false && !p.is_archived
     );
@@ -4212,15 +4243,17 @@ export default function App() {
     try {
       // Live-verify payment settings from Supabase before placing order directly (prevents race/stale cache bypass)
       if (hasSuperAdminPaymentsAccess && isDirectOrderManagementEnabled && currentRestoId) {
-        const freshSetup = await fetchRestaurantPaymentSetup(currentRestoId);
-        if (freshSetup) {
-          setCustomerPaymentSetup(freshSetup);
-          if (isPaymentSetupActiveForCheckout(freshSetup)) {
-            setPaymentModalMode('checkout');
-            setResubmitTargetPayment(null);
-            setIsCustomerPaymentModalOpen(true);
-            return;
-          }
+        const [freshSetup, freshCaps] = await Promise.all([
+          fetchRestaurantPaymentSetup(currentRestoId),
+          fetchCustomerCheckoutPaymentMethods(currentRestoId).catch(() => null)
+        ]);
+        if (freshSetup) setCustomerPaymentSetup(freshSetup);
+        if (freshCaps) setCustomerCheckoutCaps(freshCaps);
+        if (isPaymentSetupActiveForCheckout(freshSetup || customerPaymentSetup, freshCaps || customerCheckoutCaps)) {
+          setPaymentModalMode('checkout');
+          setResubmitTargetPayment(null);
+          setIsCustomerPaymentModalOpen(true);
+          return;
         }
       }
       await placeDirectOrderCore();
@@ -4337,15 +4370,17 @@ export default function App() {
         currentRestoId &&
         additionalOrderPayableAmount > 0.01
       ) {
-        const freshSetup = await fetchRestaurantPaymentSetup(currentRestoId);
-        if (freshSetup) {
-          setCustomerPaymentSetup(freshSetup);
-          if (isPaymentSetupActiveForCheckout(freshSetup)) {
-            setPaymentModalMode('addon_update');
-            setResubmitTargetPayment(null);
-            setIsCustomerPaymentModalOpen(true);
-            return;
-          }
+        const [freshSetup, freshCaps] = await Promise.all([
+          fetchRestaurantPaymentSetup(currentRestoId),
+          fetchCustomerCheckoutPaymentMethods(currentRestoId).catch(() => null)
+        ]);
+        if (freshSetup) setCustomerPaymentSetup(freshSetup);
+        if (freshCaps) setCustomerCheckoutCaps(freshCaps);
+        if (isPaymentSetupActiveForCheckout(freshSetup || customerPaymentSetup, freshCaps || customerCheckoutCaps)) {
+          setPaymentModalMode('addon_update');
+          setResubmitTargetPayment(null);
+          setIsCustomerPaymentModalOpen(true);
+          return;
         }
       }
       await updateDirectMenuOrderCore();
@@ -8228,13 +8263,18 @@ export default function App() {
         }
         settings={customerPaymentSetup?.settings}
         providers={customerPaymentSetup?.providers}
+        checkoutCapabilities={customerCheckoutCaps}
         modalMode={paymentModalMode}
         existingOrder={
           paymentModalMode === 'addon_update' || paymentModalMode === 'resubmit'
             ? directPlacedOrder
             : null
         }
-        onCompleteCashOrder={async ({ idempotencyKey }) => {
+        onCompleteCashOrder={async ({ idempotencyKey, category = null }) => {
+          const isCashCat = !category || category.id === 'gpo_cash' || String(category.name || '').toLowerCase().includes('cash');
+          const payLabel = category?.name || 'Cash';
+          const resolvedType = isCashCat ? PAYMENT_TYPES.CASH : PAYMENT_TYPES.CATEGORY_ONLY;
+
           if (paymentModalMode === 'addon_update' && directPlacedOrder) {
             const updatedOrd = await updateDirectMenuOrderCore();
             const nextPayIdx = directOrderPayments.length + 1;
@@ -8245,7 +8285,11 @@ export default function App() {
               tableNumber: updatedOrd.tableNumber || resolvedTableDisplay || tableNumber || 'Customer QR',
               customerName: updatedOrd.customerName || 'Customer',
               idempotencyKey,
-              paymentType: PAYMENT_TYPES.CASH,
+              paymentType: resolvedType,
+              paymentCategoryId: category?.id || 'gpo_cash',
+              paymentCategoryNameSnapshot: payLabel,
+              paymentCategoryLogo: category?.logo_url || null,
+              paymentMode: 'CATEGORY_ONLY',
               currency,
               expectedAmount: additionalOrderPayableAmount,
               note: `Additional items (Payment #${nextPayIdx})`
@@ -8255,7 +8299,7 @@ export default function App() {
           }
 
           const placed = await placeDirectOrderCore({
-            paymentMethodLabel: 'Cash',
+            paymentMethodLabel: payLabel,
             paymentStatusLabel: PAYMENT_STATUS.AWAITING_COLLECTION
           });
           const payRec = await recordCustomerCheckoutPayment({
@@ -8265,7 +8309,11 @@ export default function App() {
             tableNumber: placed.tableNumber,
             customerName: placed.customerName,
             idempotencyKey,
-            paymentType: PAYMENT_TYPES.CASH,
+            paymentType: resolvedType,
+            paymentCategoryId: category?.id || 'gpo_cash',
+            paymentCategoryNameSnapshot: payLabel,
+            paymentCategoryLogo: category?.logo_url || null,
+            paymentMode: 'CATEGORY_ONLY',
             currency,
             expectedAmount: placed.totalAmount
           });

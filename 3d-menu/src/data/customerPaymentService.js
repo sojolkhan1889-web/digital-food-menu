@@ -10,8 +10,29 @@ export const PAYMENT_STATUS = {
 
 export const PAYMENT_TYPES = {
   CASH: 'cash',
-  ONLINE_QR: 'online_qr'
+  ONLINE_QR: 'online_qr',
+  CATEGORY_ONLY: 'category_only'
 };
+
+export {
+  PAYMENT_MODES,
+  PAYMENT_COUNTRIES,
+  getCountryMeta,
+  findReadyGatewayForOption,
+  hasAnyReadyGateway,
+  fetchGlobalPaymentCatalog,
+  createGlobalPaymentOption,
+  updateGlobalPaymentOption,
+  assignPaymentOptionToRestaurants,
+  updateRestaurantPaymentPermission,
+  removeRestaurantPaymentPermission,
+  updateRestaurantCountryCode,
+  resolveRestaurantPaymentCapabilities,
+  saveRestaurantOptionSettings,
+  fetchCustomerCheckoutPaymentMethods,
+  verifyCategoryOnlyPayment,
+  rejectCategoryOnlyPayment
+} from './globalPaymentService';
 
 export const PAYMENT_SOURCES = {
   CUSTOMER_CHECKOUT: 'customer_checkout',
@@ -299,7 +320,9 @@ export async function saveRestaurantPaymentSetup(
       sort_order: Number.isFinite(Number(p.sort_order)) ? Number(p.sort_order) : index,
       is_active: p.is_active !== false,
       is_archived: false,
-      version: Math.max(1, Number(p.version || 1))
+      version: Math.max(1, Number(p.version || 1)),
+      payment_option_id: p.payment_option_id || null,
+      gateway_registry_id: p.gateway_registry_id || null
     }));
 
   // Validate active providers
@@ -322,11 +345,14 @@ export async function saveRestaurantPaymentSetup(
   }
 
   if (enabled) {
-    if (!cashEnabled && !onlineQrEnabled) {
-      throw new Error('Enable at least one payment method (Cash Payment or Online QR Payment) before saving.');
+    const hasAnyDynamic = Array.isArray(settings?.authorizedCategories)
+      ? settings.authorizedCategories.some((c) => c.isEnabled)
+      : false;
+    if (!cashEnabled && !onlineQrEnabled && !hasAnyDynamic && !settings?.skipLegacyMethodCheck) {
+      throw new Error('Enable at least one payment method before saving.');
     }
     const activeProviders = normalizedProviders.filter((p) => p.is_active);
-    if (onlineQrEnabled && activeProviders.length === 0) {
+    if (onlineQrEnabled && activeProviders.length === 0 && !settings?.skipLegacyQrProviderCheck) {
       throw new Error('Add at least one Online QR payment provider when Online QR Payment is enabled.');
     }
   }
@@ -525,7 +551,13 @@ export async function recordCustomerCheckoutPayment({
   customerPaymentNumber = null,
   externalTransactionId = null,
   paymentScreenshotUrl = null,
-  note = null
+  note = null,
+  paymentCategoryId = null,
+  paymentSubcategoryId = null,
+  paymentCategoryNameSnapshot = null,
+  paymentCategoryLogo = null,
+  paymentMode = null,
+  gatewayRegistryId = null
 }) {
   if (!restaurantId || !orderId) {
     throw new Error('Restaurant and Order details are required to record payment.');
@@ -543,9 +575,27 @@ export async function recordCustomerCheckoutPayment({
   }
 
   const isCash = paymentType === PAYMENT_TYPES.CASH;
+  const isCategoryOnly =
+    isCash ||
+    paymentType === PAYMENT_TYPES.CATEGORY_ONLY ||
+    paymentMode === 'CATEGORY_ONLY';
   const cleanAmount = Number(expectedAmount || 0);
   const minor = toMinorUnits(cleanAmount);
   const nowIso = new Date().toISOString();
+
+  const resolvedCategoryName =
+    paymentCategoryNameSnapshot || (isCash ? 'Cash Payment' : 'QR Scan Payment');
+  const resolvedProviderName = isCategoryOnly
+    ? (paymentCategoryNameSnapshot || (isCash ? 'Cash' : 'Direct Payment'))
+    : String(provider?.provider_name || 'Online QR').trim();
+  const resolvedLogo = isCategoryOnly
+    ? (paymentCategoryLogo || null)
+    : (String(provider?.logo_url || '').trim() || null);
+  const resolvedPaymentType = isCash
+    ? PAYMENT_TYPES.CASH
+    : isCategoryOnly
+    ? PAYMENT_TYPES.CATEGORY_ONLY
+    : PAYMENT_TYPES.ONLINE_QR;
 
   const paymentRow = {
     id: generateId('cpay'),
@@ -558,12 +608,17 @@ export async function recordCustomerCheckoutPayment({
     checkout_intent_id: checkoutIntentId || null,
     idempotency_key: cleanKey,
     payment_source: PAYMENT_SOURCES.CUSTOMER_CHECKOUT,
-    payment_type: isCash ? PAYMENT_TYPES.CASH : PAYMENT_TYPES.ONLINE_QR,
-    provider_id: isCash ? null : provider?.id || null,
-    provider_name_snapshot: isCash ? 'Cash' : String(provider?.provider_name || 'Online QR').trim(),
-    provider_logo_snapshot: isCash ? null : (String(provider?.logo_url || '').trim() || null),
-    merchant_number_snapshot: isCash ? null : String(provider?.merchant_number || '').trim(),
-    provider_version: isCash ? null : Number(provider?.version || 1),
+    payment_type: resolvedPaymentType,
+    payment_category_id: paymentCategoryId || (isCash ? 'gpo_cash' : 'gpo_qr'),
+    payment_subcategory_id: isCategoryOnly ? null : (paymentSubcategoryId || provider?.payment_option_id || null),
+    payment_category_name_snapshot: resolvedCategoryName,
+    payment_mode: paymentMode || (isCategoryOnly ? 'CATEGORY_ONLY' : 'GATEWAY_ENABLED'),
+    gateway_registry_id: isCategoryOnly ? null : (gatewayRegistryId || provider?.gateway_registry_id || null),
+    provider_id: isCategoryOnly ? null : provider?.id || null,
+    provider_name_snapshot: resolvedProviderName,
+    provider_logo_snapshot: resolvedLogo,
+    merchant_number_snapshot: isCategoryOnly ? null : String(provider?.merchant_number || '').trim(),
+    provider_version: isCategoryOnly ? null : Number(provider?.version || 1),
     currency: currency || '৳',
     expected_amount: cleanAmount,
     expected_amount_minor: minor,
@@ -571,12 +626,12 @@ export async function recordCustomerCheckoutPayment({
     reported_amount_minor: minor,
     verified_amount: null,
     verified_amount_minor: null,
-    customer_payment_number: isCash ? null : String(customerPaymentNumber || '').trim(),
-    external_transaction_id: isCash
+    customer_payment_number: isCategoryOnly ? null : String(customerPaymentNumber || '').trim(),
+    external_transaction_id: isCategoryOnly
       ? null
       : (String(externalTransactionId || '').trim().toUpperCase() || null),
-    payment_screenshot_url: isCash ? null : paymentScreenshotUrl || null,
-    payment_status: isCash
+    payment_screenshot_url: isCategoryOnly ? null : paymentScreenshotUrl || null,
+    payment_status: isCategoryOnly
       ? PAYMENT_STATUS.AWAITING_COLLECTION
       : PAYMENT_STATUS.PENDING_VERIFICATION,
     payment_at: nowIso,
@@ -614,7 +669,7 @@ export async function recordCustomerCheckoutPayment({
     await supabase
       .from('orders')
       .update({
-        payment_method: isCash ? 'Cash' : paymentRow.provider_name_snapshot,
+        payment_method: isCash ? 'Cash' : (isCategoryOnly ? resolvedProviderName : paymentRow.provider_name_snapshot),
         payment_status: paymentRow.payment_status
       })
       .eq('id', orderId)
@@ -633,7 +688,11 @@ export async function recordCustomerCheckoutPayment({
         from_status: null,
         to_status: data.payment_status,
         actor: 'Customer Checkout',
-        reason: isCash ? 'Customer selected Cash at table' : 'Customer submitted Online QR proof',
+        reason: isCash
+          ? 'Customer selected Cash at table'
+          : isCategoryOnly
+          ? `Customer selected ${resolvedProviderName}`
+          : 'Customer submitted Online QR proof',
         created_at: nowIso
       }
     ]);

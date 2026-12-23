@@ -2,6 +2,8 @@ import React, { useState, useEffect, useMemo } from 'react';
 import {
   Wallet,
   Banknote,
+  Globe,
+  CreditCard,
   Smartphone,
   ChevronRight,
   ChevronLeft,
@@ -48,6 +50,7 @@ export default function CustomerPaymentModal({
   grandTotal = 0,
   settings = {},
   providers = [],
+  checkoutCapabilities = null,
   existingOrder = null, // non-null for 'addon_update' or 'resubmit'
   modalMode = 'checkout', // 'checkout' | 'addon_update' | 'resubmit'
   language = 'en',
@@ -67,12 +70,29 @@ export default function CustomerPaymentModal({
     [providers]
   );
 
+  // V2 dynamic categories from Global Payment Methods permission engine
+  const useV2Categories = Boolean(
+    checkoutCapabilities?.hasV2Permissions &&
+      Array.isArray(checkoutCapabilities?.categories) &&
+      checkoutCapabilities.categories.length > 0
+  );
+  const v2Categories = useMemo(() => {
+    if (!useV2Categories) return [];
+    return (checkoutCapabilities.categories || []).filter((cat) => {
+      if (effectiveMode === 'resubmit') {
+        return cat.mode === 'GATEWAY_ENABLED' && (cat.checkoutEligibleProviders || []).length > 0;
+      }
+      return true;
+    });
+  }, [useV2Categories, checkoutCapabilities, effectiveMode]);
+
   // Cash is allowed on fresh checkout AND on additional item updates ('addon_update'), disabled only when resubmitting a rejected online proof
   const cashEnabled = Boolean(settings?.cash_enabled) && effectiveMode !== 'resubmit';
   const onlineEnabled = Boolean(settings?.online_qr_enabled) && activeProviders.length > 0;
 
   const [step, setStep] = useState('select'); // 'select' | 'online_form' | 'success'
-  const [selectedMethod, setSelectedMethod] = useState(''); // 'cash' | 'online'
+  const [selectedMethod, setSelectedMethod] = useState(''); // 'cash' | 'online' | cat.id
+  const [selectedCategory, setSelectedCategory] = useState(null);
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [qrZoomed, setQrZoomed] = useState(false);
   const [copiedNumber, setCopiedNumber] = useState(false);
@@ -93,7 +113,8 @@ export default function CustomerPaymentModal({
   useEffect(() => {
     if (!isOpen) return;
     setStep('select');
-    setSelectedMethod(onlineEnabled && !cashEnabled ? 'online' : '');
+    setSelectedMethod(useV2Categories ? (v2Categories.length === 1 ? v2Categories[0].id : '') : (onlineEnabled && !cashEnabled ? 'online' : ''));
+    setSelectedCategory(useV2Categories && v2Categories.length === 1 ? v2Categories[0] : null);
     setSelectedProvider(null);
     setQrZoomed(false);
     setCopiedNumber(false);
@@ -196,6 +217,45 @@ export default function CustomerPaymentModal({
     } finally {
       setIsUploadingScreenshot(false);
       e.target.value = '';
+    }
+  };
+
+  const renderV2CategoryIcon = (cat) => {
+    if (cat?.logo_url) {
+      return (
+        <img
+          src={resolveMediaUrl(cat.logo_url)}
+          alt={cat.name}
+          className="w-7 h-7 rounded-md object-contain bg-white p-0.5 shrink-0"
+        />
+      );
+    }
+    const key = String(cat?.icon_key || cat?.name || '').toLowerCase();
+    if (key.includes('cash')) return <Banknote className="w-6 h-6 text-amber-400 shrink-0" />;
+    if (key.includes('qr')) return <QrCode className="w-6 h-6 text-amber-400 shrink-0" />;
+    if (key.includes('pos') || key.includes('card')) return <CreditCard className="w-6 h-6 text-amber-400 shrink-0" />;
+    if (key.includes('online')) return <Globe className="w-6 h-6 text-amber-400 shrink-0" />;
+    return <Wallet className="w-6 h-6 text-amber-400 shrink-0" />;
+  };
+
+  const handleCategoryOnlyConfirm = async (category) => {
+    if (isSubmitting) return;
+    setErrorMsg('');
+    setIsSubmitting(true);
+    const label = category?.name || t('cash_payment', language);
+    try {
+      const res = await onCompleteCashOrder({ idempotencyKey, category });
+      setSuccessResult({
+        type: 'category_only',
+        orderNumber: res?.orderNumber || existingOrder?.orderNumber || '',
+        paymentLabel: label,
+        message: `${label} selected. Pay directly to the restaurant when served or at the counter.`
+      });
+      setStep('success');
+    } catch (err) {
+      setErrorMsg(err.message || t('err_cash_order_failed', language));
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -369,8 +429,132 @@ export default function CustomerPaymentModal({
               </div>
             )}
 
-            {/* STEP 1: Select Cash or Online QR Provider */}
-            {step === 'select' && (
+            {/* STEP 1: Dynamic Global Categories (V2) OR Legacy Cash / Online QR */}
+            {step === 'select' && useV2Categories && (
+              <div className="space-y-3">
+                {v2Categories.map((cat) => {
+                  const isSelected = selectedMethod === cat.id;
+                  const isGateway =
+                    cat.mode === 'GATEWAY_ENABLED' &&
+                    (cat.checkoutEligibleProviders || []).length > 0;
+                  const provSubtitle = isGateway
+                    ? (cat.checkoutEligibleProviders || []).map((p) => p.provider_name).join(' · ')
+                    : cat.description || 'Direct payment to the restaurant';
+
+                  return (
+                    <div
+                      key={cat.id}
+                      className={`rounded-2xl border transition-all ${
+                        isSelected
+                          ? 'border-orange-500/80 bg-gradient-to-r from-orange-500/15 to-white/[0.03]'
+                          : 'border-white/15 bg-white/[0.04] hover:border-white/25'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSelectedMethod(cat.id);
+                          setSelectedCategory(cat);
+                        }}
+                        className="w-full p-4 flex items-center justify-between gap-3 text-left cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          {renderV2CategoryIcon(cat)}
+                          <div className="min-w-0">
+                            <div className="text-sm sm:text-base font-bold text-white truncate">
+                              {cat.name}
+                            </div>
+                            <div className="text-xs text-slate-400 mt-0.5 truncate">
+                              {provSubtitle}
+                            </div>
+                          </div>
+                        </div>
+                        <span
+                          className={`w-4 h-4 rounded-full border shrink-0 flex items-center justify-center ${
+                            isSelected ? 'border-orange-500 bg-orange-500' : 'border-white/40'
+                          }`}
+                        >
+                          {isSelected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        </span>
+                      </button>
+
+                      {isSelected && isGateway && (
+                        <div className="mx-3.5 pb-3.5 pt-3 border-t border-white/10 grid grid-cols-2 gap-2.5">
+                          {(cat.checkoutEligibleProviders || []).map((prov) => {
+                            const meta = getProviderVisualMeta(prov.provider_name);
+                            return (
+                              <button
+                                key={prov.id}
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCategory(cat);
+                                  handlePickProvider(prov);
+                                }}
+                                className="min-h-[56px] px-3 py-2 rounded-xl bg-[#10121C] hover:bg-[#171B2A] border border-white/20 hover:border-orange-500/60 flex items-center justify-between gap-2 text-sm font-bold text-white cursor-pointer transition-all"
+                              >
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  {prov.logo_url ? (
+                                    <img
+                                      src={resolveMediaUrl(prov.logo_url)}
+                                      alt={prov.provider_name}
+                                      className="w-9 h-9 rounded-lg object-contain shrink-0"
+                                    />
+                                  ) : meta.logoDataUri ? (
+                                    <img
+                                      src={meta.logoDataUri}
+                                      alt=""
+                                      className="w-9 h-9 rounded-lg shrink-0"
+                                    />
+                                  ) : (
+                                    <span
+                                      className="w-9 h-9 rounded-lg text-xs font-extrabold text-white flex items-center justify-center shrink-0"
+                                      style={{ backgroundColor: meta.color }}
+                                    >
+                                      {meta.initials}
+                                    </span>
+                                  )}
+                                  <span className="truncate font-bold">{prov.provider_name}</span>
+                                </div>
+                                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                {selectedCategory && selectedCategory.mode !== 'GATEWAY_ENABLED' && (
+                  <button
+                    type="button"
+                    disabled={isSubmitting}
+                    onClick={() => handleCategoryOnlyConfirm(selectedCategory)}
+                    className="w-full mt-2 min-h-[48px] px-5 rounded-full bg-gradient-to-r from-[#FF7715] to-[#EC5607] hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_7px_24px_rgba(255,97,5,0.28)] cursor-pointer disabled:opacity-60"
+                  >
+                    <Send className="w-4 h-4" />
+                    <span>
+                      {isSubmitting
+                        ? t('confirming_order', language)
+                        : `Confirm Order (${selectedCategory.name})`}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  disabled={isSubmitting}
+                  onClick={onClose}
+                  className="w-full min-h-[43px] px-4 rounded-full bg-white/[0.04] hover:bg-white/10 border border-white/15 text-slate-200 font-semibold text-xs sm:text-sm flex items-center justify-center gap-2 cursor-pointer"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                  <span>{t('back_to_order_list', language)}</span>
+                </button>
+              </div>
+            )}
+
+            {/* STEP 1 (Legacy fallback when V2 permissions not assigned yet) */}
+            {step === 'select' && !useV2Categories && (
               <div className="space-y-3">
                 {cashEnabled && (
                   <div

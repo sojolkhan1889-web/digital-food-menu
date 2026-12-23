@@ -3,6 +3,8 @@ import {
   Wallet,
   Banknote,
   QrCode,
+  Globe,
+  CreditCard,
   Plus,
   Pencil,
   Trash2,
@@ -46,15 +48,19 @@ export default function RestaurantPaymentSetupSection({
   isDark = false,
   settings,
   providers = [],
+  capabilities = null,
+  optionSettings = {},
   errorMsg = '',
   isSaving = false,
   lastSavedAt = '',
   onChangeSettings,
+  onChangeOptionSettings,
   onChangeProviders,
   onArchiveProviderId
 }) {
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [editingId, setEditingId] = useState(null);
+  const [selectedOptionId, setSelectedOptionId] = useState('');
   const [providerName, setProviderName] = useState('');
   const [merchantNumber, setMerchantNumber] = useState('');
   const [logoUrl, setLogoUrl] = useState('');
@@ -66,15 +72,99 @@ export default function RestaurantPaymentSetupSection({
   const [previewQr, setPreviewQr] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
 
+  const hasV2 = Boolean(capabilities?.hasV2Permissions);
+  const authorizedCategories = capabilities?.authorizedCategories || [];
+  const gatewayPermittedProviders = capabilities?.gatewayPermittedProviders || [];
+  const hasGatewayPermission = gatewayPermittedProviders.length > 0;
+
   const enabled = Boolean(settings?.enabled);
   const cashEnabled = Boolean(settings?.cash_enabled);
   const onlineQrEnabled = Boolean(settings?.online_qr_enabled);
 
+  // Check if any authorized category that has gateway-permitted providers is currently enabled
+  const enabledGatewayParentCategory = hasV2
+    ? authorizedCategories.find((cat) => {
+        const isCatOn =
+          optionSettings && optionSettings[cat.id] !== undefined
+            ? Boolean(optionSettings[cat.id])
+            : Boolean(cat.isEnabled);
+        return isCatOn && (cat.gatewayPermittedProviders || []).length > 0;
+      })
+    : null;
+  const showGatewayProvidersSection = hasV2
+    ? Boolean(enabledGatewayParentCategory && hasGatewayPermission)
+    : onlineQrEnabled;
+
+  const renderCategoryIcon = (cat, isOn) => {
+    const logoSrc = cat?.logo_url ? resolveMediaUrl(cat.logo_url) : null;
+    if (logoSrc) {
+      return (
+        <div className="w-10 h-10 rounded-[5px] bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0">
+          <img src={logoSrc} alt={cat.name} className="w-full h-full object-contain p-1" />
+        </div>
+      );
+    }
+    const key = String(cat?.icon_key || cat?.name || '').toLowerCase();
+    const IconComp = key.includes('cash')
+      ? Banknote
+      : key.includes('qr')
+      ? QrCode
+      : key.includes('pos') || key.includes('card')
+      ? CreditCard
+      : key.includes('online')
+      ? Globe
+      : Wallet;
+    const onBg = key.includes('cash')
+      ? 'bg-emerald-600 text-white'
+      : key.includes('qr')
+      ? 'bg-orange-600 text-white'
+      : key.includes('pos') || key.includes('card')
+      ? 'bg-purple-600 text-white'
+      : 'bg-blue-600 text-white';
+    return (
+      <div
+        className={`w-10 h-10 rounded-[5px] flex items-center justify-center shrink-0 ${
+          isOn
+            ? onBg
+            : isDark
+            ? 'bg-slate-800 text-slate-400'
+            : 'bg-white border border-slate-200 text-slate-500'
+        }`}
+      >
+        <IconComp className="w-5 h-5" />
+      </div>
+    );
+  };
+
+  const handleToggleDynamicCategory = (cat) => {
+    const currentOn =
+      optionSettings && optionSettings[cat.id] !== undefined
+        ? Boolean(optionSettings[cat.id])
+        : Boolean(cat.isEnabled);
+    const nextOn = !currentOn;
+    const nextMap = {
+      ...(optionSettings || {}),
+      [cat.id]: nextOn
+    };
+    const nextSettings = {
+      ...settings,
+      ...(cat.id === 'gpo_cash' ? { cash_enabled: nextOn } : {}),
+      ...(cat.id === 'gpo_qr' ? { online_qr_enabled: nextOn } : {})
+    };
+    if (onChangeOptionSettings) {
+      onChangeOptionSettings(nextMap, nextSettings);
+    } else if (onChangeSettings) {
+      onChangeSettings(nextSettings);
+    }
+  };
+
   const openCreateForm = () => {
     setEditingId(null);
-    setProviderName('');
+    const firstAllowed = gatewayPermittedProviders[0] || null;
+    setSelectedOptionId(firstAllowed?.id || '');
+    setProviderName(firstAllowed?.name || '');
     setMerchantNumber('');
-    setLogoUrl('');
+    setLogoUrl(firstAllowed?.logo_url || '');
     setQrImageUrl('');
     setIsActive(true);
     setFormError('');
@@ -83,9 +173,16 @@ export default function RestaurantPaymentSetupSection({
 
   const openEditForm = (prov) => {
     setEditingId(prov.id);
-    setProviderName(prov.provider_name || '');
+    const matchedOpt =
+      gatewayPermittedProviders.find(
+        (g) =>
+          g.id === prov.payment_option_id ||
+          String(g.name || '').toLowerCase() === String(prov.provider_name || '').toLowerCase()
+      ) || null;
+    setSelectedOptionId(matchedOpt?.id || prov.payment_option_id || '');
+    setProviderName(prov.provider_name || matchedOpt?.name || '');
     setMerchantNumber(prov.merchant_number || '');
-    setLogoUrl(prov.logo_url || '');
+    setLogoUrl(matchedOpt?.logo_url || prov.logo_url || '');
     setQrImageUrl(prov.qr_image_url || '');
     setIsActive(prov.is_active !== false);
     setFormError('');
@@ -198,13 +295,20 @@ export default function RestaurantPaymentSetupSection({
 
   const handleSaveProvider = () => {
     setFormError('');
-    const cleanName = String(providerName || '').trim();
+    const allowedOpt = hasV2
+      ? gatewayPermittedProviders.find((g) => g.id === selectedOptionId) || null
+      : null;
+    const cleanName = String(allowedOpt?.name || providerName || '').trim();
     const cleanNumber = String(merchantNumber || '').trim();
-    const cleanLogo = String(logoUrl || '').trim() || null;
+    const cleanLogo = String(allowedOpt?.logo_url || logoUrl || '').trim() || null;
     const cleanQr = String(qrImageUrl || '').trim();
 
+    if (hasV2 && !allowedOpt) {
+      setFormError('Select an authorized payment provider from the dropdown.');
+      return;
+    }
     if (!cleanName) {
-      setFormError('Enter the payment provider name (for example: bKash, Nagad, PayPay, UPI, PayNow, Zelle).');
+      setFormError('Enter the payment provider name.');
       return;
     }
     if (!cleanNumber) {
@@ -227,7 +331,7 @@ export default function RestaurantPaymentSetupSection({
       return;
     }
 
-        if (editingId) {
+    if (editingId) {
       const next = (providers || []).map((p) => {
         if (p.id !== editingId) return p;
         const numberOrQrChanged =
@@ -239,6 +343,8 @@ export default function RestaurantPaymentSetupSection({
           merchant_number: cleanNumber,
           logo_url: cleanLogo,
           qr_image_url: cleanQr,
+          payment_option_id: allowedOpt?.id || p.payment_option_id || null,
+          gateway_registry_id: allowedOpt?.readyGateway?.id || p.gateway_registry_id || null,
           is_active: isActive,
           version: Number(p.version || 1) + (numberOrQrChanged ? 1 : 0)
         };
@@ -256,6 +362,8 @@ export default function RestaurantPaymentSetupSection({
         merchant_number: cleanNumber,
         logo_url: cleanLogo,
         qr_image_url: cleanQr,
+        payment_option_id: allowedOpt?.id || null,
+        gateway_registry_id: allowedOpt?.readyGateway?.id || null,
         sort_order: (providers || []).length,
         is_active: isActive,
         is_archived: false,
@@ -367,11 +475,89 @@ export default function RestaurantPaymentSetupSection({
         </div>
       ) : (
         <div className="mt-5 space-y-6">
-          {/* Payment Type Selection Cards */}
+          {/* Payment Type Selection Cards — Dynamic from Global Payment Methods V2 when assigned */}
           <div>
             <p className={`text-xs font-bold uppercase tracking-wider mb-3 ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
               Select Active Payment Methods
             </p>
+            {hasV2 ? (
+              authorizedCategories.length === 0 ? (
+                <div
+                  className={`p-4 rounded-[5px] border border-dashed text-xs sm:text-sm ${
+                    isDark ? 'bg-[#0B0F19] border-slate-700 text-slate-400' : 'bg-slate-50 border-slate-300 text-slate-600'
+                  }`}
+                >
+                  No payment methods are currently assigned to your restaurant. Contact PhoneMenu support to enable payment options.
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {authorizedCategories.map((cat) => {
+                    const isCatOn =
+                      optionSettings && optionSettings[cat.id] !== undefined
+                        ? Boolean(optionSettings[cat.id])
+                        : Boolean(cat.isEnabled);
+                    const isQrTone = String(cat.icon_key || cat.name).toLowerCase().includes('qr');
+                    return (
+                      <div
+                        key={cat.id}
+                        onClick={() => handleToggleDynamicCategory(cat)}
+                        role="button"
+                        tabIndex={0}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault();
+                            handleToggleDynamicCategory(cat);
+                          }
+                        }}
+                        className={`p-4 rounded-[5px] border transition-all cursor-pointer flex items-start justify-between gap-3 ${
+                          isCatOn
+                            ? isQrTone
+                              ? isDark
+                                ? 'bg-orange-950/25 border-orange-500/60'
+                                : 'bg-orange-50/60 border-orange-500'
+                              : isDark
+                              ? 'bg-emerald-950/25 border-emerald-500/60'
+                              : 'bg-emerald-50/60 border-emerald-500'
+                            : isDark
+                            ? 'bg-[#0B0F19] border-slate-700 hover:border-slate-600'
+                            : 'bg-slate-50/70 border-slate-200 hover:border-slate-300'
+                        }`}
+                      >
+                        <div className="flex items-start gap-3">
+                          {renderCategoryIcon(cat, isCatOn)}
+                          <div>
+                            <div className={`text-sm font-bold flex items-center gap-2 ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                              <span>{cat.name}</span>
+                              {cat.hasGatewayPermission && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-orange-500/15 text-orange-600 dark:text-orange-400">
+                                  Gateway Ready
+                                </span>
+                              )}
+                            </div>
+                            <p className={`text-xs mt-0.5 leading-relaxed ${isDark ? 'text-slate-400' : 'text-slate-600'}`}>
+                              {cat.description || 'Customers select this method when confirming their order.'}
+                            </p>
+                          </div>
+                        </div>
+                        <span
+                          className={`px-2 py-0.5 rounded-[5px] text-[11px] font-bold shrink-0 ${
+                            isCatOn
+                              ? isQrTone
+                                ? 'bg-orange-600 text-white'
+                                : 'bg-emerald-600 text-white'
+                              : isDark
+                              ? 'bg-slate-800 text-slate-400'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {isCatOn ? 'Enabled' : 'Off'}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : (
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               {/* Cash Payment Card */}
               <div
@@ -491,10 +677,11 @@ export default function RestaurantPaymentSetupSection({
                 </span>
               </div>
             </div>
+            )}
           </div>
 
-          {/* Online QR Providers Section */}
-          {onlineQrEnabled && (
+          {/* Online QR / Gateway-Permitted Providers Section */}
+          {showGatewayProvidersSection && (
             <div
               className={`p-4 sm:p-5 rounded-[5px] border ${
                 isDark ? 'bg-[#0B0F19] border-slate-800' : 'bg-slate-50/70 border-slate-200'
@@ -557,20 +744,46 @@ export default function RestaurantPaymentSetupSection({
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     <div>
                       <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                        Provider Name <span className="text-orange-600">*</span>
+                        {hasV2 ? 'Select Payment Provider' : 'Provider Name'} <span className="text-orange-600">*</span>
                       </label>
-                      <input
-                        type="text"
-                        value={providerName}
-                        onChange={(e) => setProviderName(e.target.value)}
-                        placeholder="e.g. bKash, Nagad, PayPay, UPI, PayNow, Zelle"
-                        maxLength={60}
-                        className={`w-full px-3 py-2 rounded-[5px] border text-sm font-semibold focus:outline-none focus:border-orange-500 ${
-                          isDark
-                            ? 'bg-[#0B0F19] border-slate-700 text-white'
-                            : 'bg-white border-slate-300 text-slate-900'
-                        }`}
-                      />
+                      {hasV2 ? (
+                        <select
+                          value={selectedOptionId}
+                          onChange={(e) => {
+                            const nextId = e.target.value;
+                            setSelectedOptionId(nextId);
+                            const opt = gatewayPermittedProviders.find((g) => g.id === nextId);
+                            if (opt) {
+                              setProviderName(opt.name);
+                              setLogoUrl(opt.logo_url || '');
+                            }
+                          }}
+                          className={`w-full px-3 py-2 rounded-[5px] border text-sm font-semibold focus:outline-none focus:border-orange-500 ${
+                            isDark
+                              ? 'bg-[#0B0F19] border-slate-700 text-white'
+                              : 'bg-white border-slate-300 text-slate-900'
+                          }`}
+                        >
+                          {gatewayPermittedProviders.map((opt) => (
+                            <option key={opt.id} value={opt.id}>
+                              {opt.name}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <input
+                          type="text"
+                          value={providerName}
+                          onChange={(e) => setProviderName(e.target.value)}
+                          placeholder="e.g. bKash, Nagad, PayPay, UPI, PayNow, Zelle"
+                          maxLength={60}
+                          className={`w-full px-3 py-2 rounded-[5px] border text-sm font-semibold focus:outline-none focus:border-orange-500 ${
+                            isDark
+                              ? 'bg-[#0B0F19] border-slate-700 text-white'
+                              : 'bg-white border-slate-300 text-slate-900'
+                          }`}
+                        />
+                      )}
                     </div>
 
                     <div>
@@ -592,13 +805,41 @@ export default function RestaurantPaymentSetupSection({
                     </div>
                   </div>
 
-                  {/* 1. Provider Logo Image (PNG) — Shown Above Merchant QR Code Image */}
+                  {/* 1. Provider Logo Image — Auto-loaded from Global Catalog in V2 */}
                   <div className="mt-4">
                     <label className={`text-xs font-semibold block mb-1.5 ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                      Provider Logo Image (PNG){' '}
-                      <span className="text-[11px] font-normal text-slate-500">(PNG format only · Shown on Customer Menu)</span>
+                      Provider Logo Image{' '}
+                      <span className="text-[11px] font-normal text-slate-500">
+                        {hasV2
+                          ? '(Managed automatically from Global Payment Catalog)'
+                          : '(PNG format only · Shown on Customer Menu)'}
+                      </span>
                     </label>
 
+                    {hasV2 ? (
+                      <div className={`p-3 rounded-[5px] border flex items-center gap-3 ${isDark ? 'bg-[#0B0F19] border-slate-700' : 'bg-slate-50 border-slate-200'}`}>
+                        {logoUrl ? (
+                          <img
+                            src={resolveMediaUrl(logoUrl)}
+                            alt={providerName}
+                            className="w-12 h-12 rounded-[5px] object-contain bg-white border border-slate-300 p-1 shrink-0"
+                          />
+                        ) : (
+                          <div className="w-12 h-12 rounded-[5px] bg-orange-600 text-white flex items-center justify-center font-bold text-sm shrink-0">
+                            {String(providerName || '?').slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="text-xs">
+                          <div className={`font-bold ${isDark ? 'text-white' : 'text-slate-900'}`}>
+                            {providerName || 'Selected Provider'}
+                          </div>
+                          <div className="text-slate-500 mt-0.5">
+                            Logo is synced automatically from Super Admin Global Payment Methods.
+                          </div>
+                        </div>
+                      </div>
+                    ) : (
+                    <>
                     <div className="flex flex-col sm:flex-row items-start sm:items-center gap-4">
                       {logoUrl ? (
                         <div className="relative shrink-0 flex flex-col items-center">
@@ -662,6 +903,8 @@ export default function RestaurantPaymentSetupSection({
                         <li><strong>Recommended Logo Size:</strong> <strong>256 × 256 px</strong> or <strong>512 × 512 px</strong> (1:1 full-bleed square icon, max <strong>1 MB</strong>) so it fills the customer payment button clearly without looking small or blurry.</li>
                       </ul>
                     </div>
+                    </>
+                    )}
                   </div>
 
                   {/* 2. Merchant QR Code Image Upload */}
