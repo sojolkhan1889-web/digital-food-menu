@@ -330,7 +330,8 @@
   width: 11px;
   height: 11px;
   flex-shrink: 0;
-  margin-top: 5px;
+  margin-top: 0;
+  align-self: center;
   border-radius: 50%;
 
   background: #27c76f;
@@ -358,7 +359,7 @@
 
 .dfm-topbar__clock-main > span:last-child {
   color: #6d7d97;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 600;
 }
 
@@ -519,6 +520,7 @@
 .dfm-topbar--dark {
   --dfm-dark: #f5f7ff;
   --dfm-muted: #a3b3ca;
+  --dfm-orange: #f0893e;
 
   background: linear-gradient(
     110deg,
@@ -580,6 +582,10 @@
 
 .dfm-topbar--dark .dfm-topbar__clock-main > span {
   color: #bac7d6;
+}
+
+.dfm-topbar--dark .dfm-topbar__clock-main > span:last-child {
+  color: #ffffff;
 }
 
 .dfm-topbar--dark .dfm-topbar__plan {
@@ -717,7 +723,7 @@
   }
 
   .dfm-topbar__clock-main > span:last-child {
-    font-size: 11px;
+    font-size: 12px;
     color: var(--dfm-muted);
   }
 
@@ -793,11 +799,12 @@
   }
 
   .dfm-topbar__clock-main > span:last-child {
-    font-size: 10px;
+    font-size: 12px;
   }
 
   .dfm-topbar__timezone {
-    font-size: 10px;
+    font-size: 20px;
+    line-height: 1.1;
     padding: 3px 6px;
   }
 
