@@ -624,6 +624,7 @@ export async function resolveRestaurantPaymentCapabilities(restaurantId) {
     const authorizedProviders = [];
     const gatewayPermittedProviders = [];
     const checkoutEligibleProviders = [];
+    const checkoutProviders = [];
 
     for (const child of childOptions) {
       const childPerm = permByOpt.get(child.id);
@@ -662,28 +663,45 @@ export async function resolveRestaurantPaymentCapabilities(restaurantId) {
 
       authorizedProviders.push(enrichedChild);
 
-      if (canConfigureGateway) {
-        gatewayPermittedProviders.push(enrichedChild);
-        allGatewayPermitted.push(enrichedChild);
-
-        // Eligible for Customer Checkout only when complete & active
-        if (
+      const hasCompleteGatewayConfig = Boolean(
+        canConfigureGateway &&
           merchantConfig &&
           merchantConfig.is_active !== false &&
           String(merchantConfig.merchant_number || '').trim() &&
           String(merchantConfig.qr_image_url || '').trim()
-        ) {
-          checkoutEligibleProviders.push({
-            ...merchantConfig,
-            // Global catalog logo takes priority when present
-            logo_url: child.logo_url || merchantConfig.logo_url || null,
-            provider_name: merchantConfig.provider_name || child.name,
-            payment_option_id: child.id,
-            gateway_registry_id: readyGateway.id,
-            gateway_key: readyGateway.gateway_key,
-            gateway_type: readyGateway.gateway_type
-          });
-        }
+      );
+
+      if (canConfigureGateway) {
+        gatewayPermittedProviders.push(enrichedChild);
+        allGatewayPermitted.push(enrichedChild);
+      }
+
+      if (hasCompleteGatewayConfig) {
+        const gwProvider = {
+          ...merchantConfig,
+          logo_url: child.logo_url || merchantConfig.logo_url || null,
+          provider_name: merchantConfig.provider_name || child.name,
+          payment_option_id: child.id,
+          gateway_registry_id: readyGateway.id,
+          gateway_key: readyGateway.gateway_key,
+          gateway_type: readyGateway.gateway_type,
+          hasActiveGateway: true,
+          mode: PAYMENT_MODES.GATEWAY_ENABLED
+        };
+        checkoutEligibleProviders.push(gwProvider);
+        checkoutProviders.push(gwProvider);
+      } else {
+        // Payment Access is ON, Gateway Setup is OFF (or incomplete/not developed):
+        // Keep subcategory VISIBLE in Digital Menu as a Direct / Category-Only option!
+        checkoutProviders.push({
+          id: child.id,
+          payment_option_id: child.id,
+          provider_name: child.name,
+          logo_url: child.logo_url || merchantConfig?.logo_url || null,
+          gateway_registry_id: null,
+          hasActiveGateway: false,
+          mode: PAYMENT_MODES.CATEGORY_ONLY
+        });
       }
     }
 
@@ -697,10 +715,12 @@ export async function resolveRestaurantPaymentCapabilities(restaurantId) {
       permissionId: perm.id,
       isEnabled,
       mode,
+      hasChildren: checkoutProviders.length > 0,
       hasGatewayPermission: gatewayPermittedProviders.length > 0,
       authorizedProviders,
       gatewayPermittedProviders,
-      checkoutEligibleProviders
+      checkoutEligibleProviders,
+      checkoutProviders
     });
   }
 
@@ -772,6 +792,7 @@ export async function verifyCategoryOnlyPayment({
   paymentId,
   restaurantId,
   verifiedBy = 'Restaurant Staff',
+  actualPaymentMethod = null,
   receiptReference = null,
   note = null
 }) {
@@ -796,11 +817,29 @@ export async function verifyCategoryOnlyPayment({
 
   const nowIso = new Date().toISOString();
   const cleanRef = String(receiptReference || '').trim() || null;
+  const preferredMethod =
+    String(
+      current.preferred_payment_method ||
+        current.provider_name_snapshot ||
+        current.payment_category_name_snapshot ||
+        'Cash Payment'
+    ).trim();
+  const cleanActual = String(actualPaymentMethod || preferredMethod).trim() || preferredMethod;
+  const methodChanged = cleanActual.toLowerCase() !== preferredMethod.toLowerCase();
+  const actualIsCash = cleanActual.toLowerCase().includes('cash');
+  const nextPaymentType = methodChanged
+    ? actualIsCash
+      ? 'cash'
+      : 'category_only'
+    : current.payment_type;
 
   const { data: updated, error: updErr } = await supabase
     .from('customer_payments')
     .update({
       payment_status: 'verified',
+      payment_type: nextPaymentType,
+      preferred_payment_method: preferredMethod,
+      actual_payment_method: cleanActual,
       verified_amount: current.expected_amount,
       verified_amount_minor: current.expected_amount_minor,
       collected_at: nowIso,
@@ -824,7 +863,7 @@ export async function verifyCategoryOnlyPayment({
     try {
       await supabase
         .from('orders')
-        .update({ payment_status: 'paid' })
+        .update({ payment_status: 'paid', payment_method: cleanActual })
         .eq('id', updated.order_id)
         .eq('restaurant_id', restaurantId);
     } catch {
@@ -839,7 +878,9 @@ export async function verifyCategoryOnlyPayment({
     action: 'category_payment_verified',
     actorId: verifiedBy,
     changeSummary: {
-      payment_category: current.payment_category_name_snapshot || current.provider_name_snapshot,
+      preferred_payment_method: preferredMethod,
+      actual_payment_method: cleanActual,
+      method_changed: methodChanged,
       receipt_reference: cleanRef,
       amount: current.expected_amount
     }
@@ -854,7 +895,9 @@ export async function verifyCategoryOnlyPayment({
         from_status: current.payment_status,
         to_status: 'verified',
         actor: verifiedBy,
-        reason: cleanRef
+        reason: methodChanged
+          ? `Payment verified via ${cleanActual} (Preferred: ${preferredMethod})${cleanRef ? ` · Ref: ${cleanRef}` : ''}`
+          : cleanRef
           ? `Direct payment confirmed (Ref: ${cleanRef})`
           : 'Direct payment confirmed by restaurant staff',
         created_at: nowIso

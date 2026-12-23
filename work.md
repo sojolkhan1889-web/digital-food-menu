@@ -1974,3 +1974,19 @@ This file records all architectural specifications, resolved issues, feature imp
   - Updated [CustomerPaymentModal.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/components/CustomerPaymentModal.jsx) and [App.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/App.jsx) to dynamically display authorized/enabled categories in `CATEGORY_ONLY` or `GATEWAY_ENABLED` mode (preserving existing bKash/Nagad QR checkout).
   - Updated [CustomerPaymentReviewModal.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/components/CustomerPaymentReviewModal.jsx) with the clean Universal Verify Payment modal for `CATEGORY_ONLY` orders (optional receipt/terminal reference, confirmation checkbox, reject with reason, confirm → `verified`).
   - Added `Direct / Category-Only Methods` filter to [RestaurantPaymentsView.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/components/RestaurantPaymentsView.jsx).
+
+## 2026-12-23 — Global Payment Methods V2 Live Testing Fixes
+- **DB Migration (`global_payment_methods_v2_actual_method`)**:
+  - Added `preferred_payment_method` and `actual_payment_method` columns to `public.customer_payments` and backfilled `preferred_payment_method`.
+  - Added `restaurant_payment_permissions`, `restaurant_payment_option_settings`, and `global_payment_options` to `supabase_realtime` publication.
+- **Keep Subcategories Visible When Gateway Setup Is OFF**:
+  - Updated [globalPaymentService.js](file:///f:/Project%20Digital%20Menu/3d-menu/src/data/globalPaymentService.js) (`resolveRestaurantPaymentCapabilities`) to return unified `checkoutProviders` for all authorized child subcategories (with `hasActiveGateway: true|false`).
+  - Updated [CustomerPaymentModal.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/components/CustomerPaymentModal.jsx) so subcategories with `Gateway Setup` OFF (e.g. `Nagad`) stay visible under `QR Scan Payment`, select directly without opening the QR gateway screen, and show `Confirm Order (Nagad)`.
+  - Updated [App.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/App.jsx) and [customerPaymentService.js](file:///f:/Project%20Digital%20Menu/3d-menu/src/data/customerPaymentService.js) to persist `payment_subcategory_id`, `payment_category_name_snapshot`, `provider_name_snapshot`, and `preferred_payment_method`.
+- **Actual Payment Method Switching in Verify Modal**:
+  - Updated [globalPaymentService.js](file:///f:/Project%20Digital%20Menu/3d-menu/src/data/globalPaymentService.js) (`verifyCategoryOnlyPayment`) to record `preferred_payment_method` vs `actual_payment_method` and sync `payment_type` + `orders.payment_method`.
+  - Updated [CustomerPaymentReviewModal.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/components/CustomerPaymentReviewModal.jsx) to show `Customer's Preferred Method` and an `Actual Payment Method` dropdown during verification, plus display both when they differ.
+- **Fixed `"No payment details"` on Order Cards**:
+  - Fixed `buildOrderPaymentLookup` in [customerPaymentService.js](file:///f:/Project%20Digital%20Menu/3d-menu/src/data/customerPaymentService.js) to match both `orderNumber` and `order_number`.
+  - Updated [RestaurantPanel.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/RestaurantPanel.jsx) to refresh `customer_payments` immediately on `orders` realtime events (plus 600ms follow-up) and pass `paymentCapabilities` to Order Management.
+  - Updated [RestaurantOrderManagementView.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/components/RestaurantOrderManagementView.jsx) to show dynamic category/method labels, `Verify` button for `awaiting_collection` category-only payments, `(Pref: X)` badge when actual differs from preferred, and order-row `payment_method` fallback instead of `"No payment details"`.

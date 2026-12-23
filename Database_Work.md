@@ -276,3 +276,7 @@ All future developers working on this project **MUST** adhere to the following r
 - Created: `public.global_payment_options`, `public.payment_option_countries`, `public.restaurant_payment_permissions`, `public.restaurant_payment_option_settings`, `public.payment_gateway_registry`, `public.payment_audit_events` (RLS enabled + permissive public policy matching existing self-hosted convention).
 - Altered (additive): `public.restaurant_payment_providers` (`payment_option_id`, `gateway_registry_id`), `public.customer_payments` & `public.payment_intents` (`payment_category_id`, `payment_subcategory_id`, `payment_category_name_snapshot`, `payment_mode`, `gateway_registry_id`, `receipt_reference` on `customer_payments`). Extended `payment_type` CHECK constraints to allow `'cash'`, `'online_qr'`, `'category_only'`, `'pos'`, `'online'`.
 - Seeded `PM-001`..`PM-006` + `gwr_bkash_qr_v1` / `gwr_nagad_qr_v1` (`manual_merchant_qr_v1`, `READY`, `['BD']`) and backfilled existing `resto_002` permissions/settings/logos.
+
+## 2026-12-23 — `global_payment_methods_v2_actual_method`
+- `public.customer_payments`: added `preferred_payment_method text`, `actual_payment_method text`; backfilled `preferred_payment_method = COALESCE(provider_name_snapshot, payment_category_name_snapshot)`.
+- Publication `supabase_realtime`: added `restaurant_payment_permissions`, `restaurant_payment_option_settings`, `global_payment_options`.

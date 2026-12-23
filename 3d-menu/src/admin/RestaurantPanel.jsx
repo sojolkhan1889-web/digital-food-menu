@@ -1277,6 +1277,10 @@ export default function RestaurantPanel({
           const rId = payload?.new?.restaurant_id || payload?.old?.restaurant_id;
           if (isMounted && (!rId || rId === panelRestoId)) {
             syncSettlements();
+            refreshCustomerPayments();
+            setTimeout(() => {
+              if (isMounted) refreshCustomerPayments();
+            }, 600);
           }
         }
       )
@@ -5159,6 +5163,7 @@ export default function RestaurantPanel({
               isDark={isDark}
               customerPayments={customerPayments}
               configuredProviders={paymentProvidersDraft}
+              paymentCapabilities={paymentCapabilities}
               hasPaymentsAccess={hasPaymentsAccess}
               restaurantId={panelRestoId}
               actorName={profileForm?.name || 'Restaurant Staff'}

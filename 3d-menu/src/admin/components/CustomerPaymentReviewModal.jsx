@@ -91,6 +91,7 @@ export default function CustomerPaymentReviewModal({
   restaurantId,
   actorName = 'Restaurant Staff',
   configuredProviders = [],
+  availablePaymentMethods = [],
   initialReviewMode = false,
   onClose,
   onSuccess,
@@ -106,6 +107,7 @@ export default function CustomerPaymentReviewModal({
   const [isZoomed, setIsZoomed] = useState(false);
   const [receiptReference, setReceiptReference] = useState('');
   const [confirmedFullReceipt, setConfirmedFullReceipt] = useState(false);
+  const [actualPaymentMethod, setActualPaymentMethod] = useState('');
 
   useEffect(() => {
     setCopiedKey('');
@@ -118,6 +120,13 @@ export default function CustomerPaymentReviewModal({
     setIsZoomed(false);
     setReceiptReference(payment?.receipt_reference || '');
     setConfirmedFullReceipt(false);
+    const defaultPref =
+      payment?.actual_payment_method ||
+      payment?.preferred_payment_method ||
+      payment?.provider_name_snapshot ||
+      payment?.payment_category_name_snapshot ||
+      'Cash Payment';
+    setActualPaymentMethod(defaultPref);
   }, [payment?.id, initialReviewMode]);
 
   if (!payment) return null;
@@ -133,10 +142,27 @@ export default function CustomerPaymentReviewModal({
       !payment.customer_payment_number &&
       !payment.external_transaction_id &&
       !payment.payment_screenshot_url);
+  const preferredMethodName =
+    payment.preferred_payment_method ||
+    payment.provider_name_snapshot ||
+    payment.payment_category_name_snapshot ||
+    'Direct Payment';
   const displayMethodName =
-    payment.payment_category_name_snapshot && isCategoryOnly
-      ? payment.payment_category_name_snapshot
-      : payment.provider_name_snapshot;
+    payment.actual_payment_method || preferredMethodName;
+  const methodOptions = Array.from(
+    new Set(
+      [
+        preferredMethodName,
+        ...(Array.isArray(availablePaymentMethods) ? availablePaymentMethods : []),
+        'Cash Payment',
+        'QR Scan Payment',
+        'bKash',
+        'Nagad',
+        'POS Payment',
+        'Online Payment'
+      ].filter(Boolean)
+    )
+  );
   const provMeta = getProviderVisualMeta(payment.provider_name_snapshot);
   const effectiveCurrency = payment.currency || currency || '৳';
   const amountValue = payment.verified_amount ?? payment.expected_amount ?? 0;
@@ -211,6 +237,7 @@ export default function CustomerPaymentReviewModal({
             paymentId: payment.id,
             restaurantId: restaurantId || payment.restaurant_id,
             verifiedBy: actorName,
+            actualPaymentMethod: actualPaymentMethod || preferredMethodName,
             receiptReference: receiptReference.trim() || null
           })
         : await markCashPaymentCollected({
@@ -356,7 +383,9 @@ export default function CustomerPaymentReviewModal({
               </div>
 
               <div className="flex items-center justify-between gap-3 py-2.5">
-                <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>Payment Method</dt>
+                <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>
+                  {isCategoryOnly ? "Customer's Preferred Method" : 'Payment Method'}
+                </dt>
                 <dd className="font-bold flex items-center gap-2">
                   {(() => {
                     const liveLogo = resolveLiveProviderLogo(payment, configuredProviders);
@@ -364,7 +393,7 @@ export default function CustomerPaymentReviewModal({
                       return (
                         <img
                           src={resolveMediaUrl(liveLogo)}
-                          alt={displayMethodName}
+                          alt={preferredMethodName}
                           className="w-8 h-8 rounded-md object-contain"
                         />
                       );
@@ -377,13 +406,23 @@ export default function CustomerPaymentReviewModal({
                         className="w-7 h-7 rounded-md text-xs font-extrabold text-white flex items-center justify-center"
                         style={{ backgroundColor: provMeta.color }}
                       >
-                        {String(displayMethodName || provMeta.initials).slice(0, 2).toUpperCase()}
+                        {String(preferredMethodName || provMeta.initials).slice(0, 2).toUpperCase()}
                       </span>
                     );
                   })()}
-                  <span>{displayMethodName}</span>
+                  <span>{preferredMethodName}</span>
                 </dd>
               </div>
+
+              {payment.actual_payment_method &&
+                payment.actual_payment_method.toLowerCase() !== preferredMethodName.toLowerCase() && (
+                  <div className="flex items-center justify-between gap-3 py-2.5">
+                    <dt className={isDark ? 'text-slate-400' : 'text-slate-500'}>Actual Payment Method</dt>
+                    <dd className="font-extrabold text-emerald-600 dark:text-emerald-400 text-right">
+                      {payment.actual_payment_method}
+                    </dd>
+                  </div>
+                )}
 
               {isCategoryOnly && (
                 <div className="flex items-center justify-between gap-3 py-2.5">
@@ -612,6 +651,32 @@ export default function CustomerPaymentReviewModal({
               <div className="mt-4 space-y-3.5">
                 {isCategoryOnly && !isRejecting && (
                   <>
+                    <div>
+                      <label className={`block text-xs sm:text-sm font-bold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
+                        Actual Payment Method
+                      </label>
+                      <select
+                        value={actualPaymentMethod}
+                        onChange={(e) => setActualPaymentMethod(e.target.value)}
+                        className={`w-full h-11 px-3.5 rounded-xl border text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-400 ${
+                          isDark
+                            ? 'bg-[#0B0F19] border-slate-700 text-white'
+                            : 'bg-white border-slate-200 text-slate-900'
+                        }`}
+                      >
+                        {methodOptions.map((m) => (
+                          <option key={m} value={m}>
+                            {m}
+                          </option>
+                        ))}
+                      </select>
+                      {actualPaymentMethod.toLowerCase() !== preferredMethodName.toLowerCase() && (
+                        <p className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 mt-1">
+                          Preferred was &ldquo;{preferredMethodName}&rdquo; — recording actual payment as &ldquo;{actualPaymentMethod}&rdquo;.
+                        </p>
+                      )}
+                    </div>
+
                     <div>
                       <label className={`block text-xs sm:text-sm font-bold mb-1.5 ${isDark ? 'text-slate-200' : 'text-slate-800'}`}>
                         Receipt / terminal reference (optional)

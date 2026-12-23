@@ -93,6 +93,7 @@ export default function CustomerPaymentModal({
   const [step, setStep] = useState('select'); // 'select' | 'online_form' | 'success'
   const [selectedMethod, setSelectedMethod] = useState(''); // 'cash' | 'online' | cat.id
   const [selectedCategory, setSelectedCategory] = useState(null);
+  const [selectedDirectProvider, setSelectedDirectProvider] = useState(null);
   const [selectedProvider, setSelectedProvider] = useState(null);
   const [qrZoomed, setQrZoomed] = useState(false);
   const [copiedNumber, setCopiedNumber] = useState(false);
@@ -115,6 +116,7 @@ export default function CustomerPaymentModal({
     setStep('select');
     setSelectedMethod(useV2Categories ? (v2Categories.length === 1 ? v2Categories[0].id : '') : (onlineEnabled && !cashEnabled ? 'online' : ''));
     setSelectedCategory(useV2Categories && v2Categories.length === 1 ? v2Categories[0] : null);
+    setSelectedDirectProvider(null);
     setSelectedProvider(null);
     setQrZoomed(false);
     setCopiedNumber(false);
@@ -238,13 +240,13 @@ export default function CustomerPaymentModal({
     return <Wallet className="w-6 h-6 text-amber-400 shrink-0" />;
   };
 
-  const handleCategoryOnlyConfirm = async (category) => {
+  const handleCategoryOnlyConfirm = async (category, subcategory = null) => {
     if (isSubmitting) return;
     setErrorMsg('');
     setIsSubmitting(true);
-    const label = category?.name || t('cash_payment', language);
+    const label = subcategory?.provider_name || category?.name || t('cash_payment', language);
     try {
-      const res = await onCompleteCashOrder({ idempotencyKey, category });
+      const res = await onCompleteCashOrder({ idempotencyKey, category, subcategory });
       setSuccessResult({
         type: 'category_only',
         orderNumber: res?.orderNumber || existingOrder?.orderNumber || '',
@@ -434,11 +436,18 @@ export default function CustomerPaymentModal({
               <div className="space-y-3">
                 {v2Categories.map((cat) => {
                   const isSelected = selectedMethod === cat.id;
-                  const isGateway =
-                    cat.mode === 'GATEWAY_ENABLED' &&
-                    (cat.checkoutEligibleProviders || []).length > 0;
-                  const provSubtitle = isGateway
-                    ? (cat.checkoutEligibleProviders || []).map((p) => p.provider_name).join(' · ')
+                  const allProvs = Array.isArray(cat.checkoutProviders)
+                    ? cat.checkoutProviders
+                    : Array.isArray(cat.checkoutEligibleProviders)
+                    ? cat.checkoutEligibleProviders.map((p) => ({ ...p, hasActiveGateway: true }))
+                    : [];
+                  const visibleProvs =
+                    effectiveMode === 'resubmit'
+                      ? allProvs.filter((p) => p.hasActiveGateway)
+                      : allProvs;
+                  const hasProvs = visibleProvs.length > 0;
+                  const provSubtitle = hasProvs
+                    ? visibleProvs.map((p) => p.provider_name).join(' · ')
                     : cat.description || 'Direct payment to the restaurant';
 
                   return (
@@ -455,6 +464,9 @@ export default function CustomerPaymentModal({
                         onClick={() => {
                           setSelectedMethod(cat.id);
                           setSelectedCategory(cat);
+                          if (selectedCategory?.id !== cat.id) {
+                            setSelectedDirectProvider(null);
+                          }
                         }}
                         className="w-full p-4 flex items-center justify-between gap-3 text-left cursor-pointer"
                       >
@@ -478,19 +490,32 @@ export default function CustomerPaymentModal({
                         </span>
                       </button>
 
-                      {isSelected && isGateway && (
+                      {isSelected && hasProvs && (
                         <div className="mx-3.5 pb-3.5 pt-3 border-t border-white/10 grid grid-cols-2 gap-2.5">
-                          {(cat.checkoutEligibleProviders || []).map((prov) => {
+                          {visibleProvs.map((prov) => {
                             const meta = getProviderVisualMeta(prov.provider_name);
+                            const isDirectSelected =
+                              !prov.hasActiveGateway &&
+                              selectedDirectProvider?.payment_option_id === prov.payment_option_id;
                             return (
                               <button
-                                key={prov.id}
+                                key={prov.id || prov.payment_option_id}
                                 type="button"
                                 onClick={() => {
                                   setSelectedCategory(cat);
-                                  handlePickProvider(prov);
+                                  if (prov.hasActiveGateway) {
+                                    setSelectedDirectProvider(null);
+                                    handlePickProvider(prov);
+                                  } else {
+                                    // Gateway Setup is OFF — select directly without opening QR gateway screen!
+                                    setSelectedDirectProvider(prov);
+                                  }
                                 }}
-                                className="min-h-[56px] px-3 py-2 rounded-xl bg-[#10121C] hover:bg-[#171B2A] border border-white/20 hover:border-orange-500/60 flex items-center justify-between gap-2 text-sm font-bold text-white cursor-pointer transition-all"
+                                className={`min-h-[56px] px-3 py-2 rounded-xl border flex items-center justify-between gap-2 text-sm font-bold text-white cursor-pointer transition-all ${
+                                  isDirectSelected
+                                    ? 'bg-orange-500/20 border-orange-500 ring-1 ring-orange-500/50'
+                                    : 'bg-[#10121C] hover:bg-[#171B2A] border-white/20 hover:border-orange-500/60'
+                                }`}
                               >
                                 <div className="flex items-center gap-2.5 min-w-0">
                                   {prov.logo_url ? (
@@ -515,7 +540,21 @@ export default function CustomerPaymentModal({
                                   )}
                                   <span className="truncate font-bold">{prov.provider_name}</span>
                                 </div>
-                                <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                                {prov.hasActiveGateway ? (
+                                  <ChevronRight className="w-4 h-4 text-slate-400 shrink-0" />
+                                ) : (
+                                  <span
+                                    className={`w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
+                                      isDirectSelected
+                                        ? 'border-orange-500 bg-orange-500'
+                                        : 'border-white/40'
+                                    }`}
+                                  >
+                                    {isDirectSelected && (
+                                      <span className="w-1.5 h-1.5 rounded-full bg-white" />
+                                    )}
+                                  </span>
+                                )}
                               </button>
                             );
                           })}
@@ -525,21 +564,57 @@ export default function CustomerPaymentModal({
                   );
                 })}
 
-                {selectedCategory && selectedCategory.mode !== 'GATEWAY_ENABLED' && (
-                  <button
-                    type="button"
-                    disabled={isSubmitting}
-                    onClick={() => handleCategoryOnlyConfirm(selectedCategory)}
-                    className="w-full mt-2 min-h-[48px] px-5 rounded-full bg-gradient-to-r from-[#FF7715] to-[#EC5607] hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_7px_24px_rgba(255,97,5,0.28)] cursor-pointer disabled:opacity-60"
-                  >
-                    <Send className="w-4 h-4" />
-                    <span>
-                      {isSubmitting
-                        ? t('confirming_order', language)
-                        : `Confirm Order (${selectedCategory.name})`}
-                    </span>
-                  </button>
-                )}
+                {selectedCategory &&
+                  (() => {
+                    const catProvs = Array.isArray(selectedCategory.checkoutProviders)
+                      ? selectedCategory.checkoutProviders
+                      : Array.isArray(selectedCategory.checkoutEligibleProviders)
+                      ? selectedCategory.checkoutEligibleProviders.map((p) => ({
+                          ...p,
+                          hasActiveGateway: true
+                        }))
+                      : [];
+                    const hasAnyProvs = catProvs.length > 0;
+
+                    if (hasAnyProvs && selectedDirectProvider) {
+                      return (
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() =>
+                            handleCategoryOnlyConfirm(selectedCategory, selectedDirectProvider)
+                          }
+                          className="w-full mt-2 min-h-[48px] px-5 rounded-full bg-gradient-to-r from-[#FF7715] to-[#EC5607] hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_7px_24px_rgba(255,97,5,0.28)] cursor-pointer disabled:opacity-60"
+                        >
+                          <Send className="w-4 h-4" />
+                          <span>
+                            {isSubmitting
+                              ? t('confirming_order', language)
+                              : `Confirm Order (${selectedDirectProvider.provider_name})`}
+                          </span>
+                        </button>
+                      );
+                    }
+
+                    if (!hasAnyProvs) {
+                      return (
+                        <button
+                          type="button"
+                          disabled={isSubmitting}
+                          onClick={() => handleCategoryOnlyConfirm(selectedCategory, null)}
+                          className="w-full mt-2 min-h-[48px] px-5 rounded-full bg-gradient-to-r from-[#FF7715] to-[#EC5607] hover:brightness-110 text-white font-extrabold text-sm flex items-center justify-center gap-2 shadow-[0_7px_24px_rgba(255,97,5,0.28)] cursor-pointer disabled:opacity-60"
+                        >
+                          <Send className="w-4 h-4" />
+                          <span>
+                            {isSubmitting
+                              ? t('confirming_order', language)
+                              : `Confirm Order (${selectedCategory.name})`}
+                          </span>
+                        </button>
+                      );
+                    }
+                    return null;
+                  })()}
 
                 <button
                   type="button"

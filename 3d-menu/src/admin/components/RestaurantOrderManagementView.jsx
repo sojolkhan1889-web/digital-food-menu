@@ -169,6 +169,7 @@ export default function RestaurantOrderManagementView({
   isDark = false,
   customerPayments = [],
   configuredProviders = [],
+  paymentCapabilities = null,
   hasPaymentsAccess = false,
   restaurantId = '',
   actorName = 'Restaurant Staff',
@@ -176,6 +177,19 @@ export default function RestaurantOrderManagementView({
   onPaymentUpdated,
   onRefreshOrders
 }) {
+  const availablePaymentMethods = useMemo(() => {
+    const names = [];
+    for (const cat of paymentCapabilities?.authorizedCategories || []) {
+      if (cat?.name) names.push(cat.name);
+      for (const ch of cat?.authorizedProviders || []) {
+        if (ch?.name) names.push(ch.name);
+      }
+    }
+    for (const prov of configuredProviders || []) {
+      if (prov?.provider_name) names.push(prov.provider_name);
+    }
+    return Array.from(new Set(names));
+  }, [paymentCapabilities, configuredProviders]);
   const validOrders = useMemo(
     () => (orders || []).filter((o) => Array.isArray(o.items) && o.items.length > 0),
     [orders]
@@ -724,6 +738,30 @@ export default function RestaurantOrderManagementView({
   // Fixed-height compact payment strip supporting 0, 1, or 2+ payments on equal-height order cards
   const renderCompactPaymentStrip = (ord, ordPayments) => {
     if (!ordPayments || ordPayments.length === 0) {
+      const ordPayMethod = String(ord?.paymentMethod || ord?.payment_method || '').trim();
+      const ordPayStatus = String(ord?.paymentStatus || ord?.payment_status || '').toLowerCase();
+      if (ordPayMethod && ordPayMethod.toLowerCase() !== 'unpaid') {
+        return (
+          <div
+            className={`w-full min-h-[62px] px-3.5 py-2.5 rounded-xl border flex flex-wrap items-center justify-between gap-2 ${
+              isDark
+                ? 'bg-[#35261E]/50 border-orange-500/25 text-slate-200'
+                : 'bg-gradient-to-r from-[#FFF6E9] to-[#FFFAF4] border-[#FFDBB0] text-slate-800'
+            }`}
+          >
+            <div className="flex items-center gap-2.5 min-w-0">
+              <Wallet className="w-[18px] h-[18px] shrink-0 text-[#EA580C]" />
+              <div className="min-w-0">
+                <div className="text-[13px] sm:text-sm font-extrabold truncate">{ordPayMethod}</div>
+                <div className="text-[11px] font-medium opacity-75">
+                  Syncing payment record...
+                </div>
+              </div>
+            </div>
+            {ordPayStatus && <PaymentStatusPill status={ordPayStatus} />}
+          </div>
+        );
+      }
       return (
         <div
           className={`w-full min-h-[62px] px-3.5 py-2.5 rounded-xl border flex items-center gap-2.5 ${
@@ -740,10 +778,17 @@ export default function RestaurantOrderManagementView({
 
     if (ordPayments.length === 1) {
       const ordPay = ordPayments[0];
-      const provMeta = getProviderVisualMeta(ordPay.provider_name_snapshot);
+      const displayLabel = ordPay.actual_payment_method || ordPay.provider_name_snapshot;
+      const categoryLabel =
+        ordPay.payment_category_name_snapshot ||
+        (ordPay.payment_type === PAYMENT_TYPES.CASH ? 'Cash Payment' : 'Online Payment');
+      const prefDiffers =
+        ordPay.actual_payment_method &&
+        ordPay.preferred_payment_method &&
+        ordPay.actual_payment_method.toLowerCase() !== ordPay.preferred_payment_method.toLowerCase();
+      const provMeta = getProviderVisualMeta(displayLabel);
       const isOnlinePending = ordPay.payment_status === PAYMENT_STATUS.PENDING_VERIFICATION;
       const isCashAwaiting = ordPay.payment_status === PAYMENT_STATUS.AWAITING_COLLECTION;
-      const isCash = ordPay.payment_type === PAYMENT_TYPES.CASH;
       const payAmt = Number(ordPay.verified_amount ?? ordPay.expected_amount ?? 0);
 
       return (
@@ -759,14 +804,19 @@ export default function RestaurantOrderManagementView({
             <div className="min-w-0">
               <div className="flex items-center gap-1.5 flex-wrap">
                 <span className={`text-[13px] font-bold ${isDark ? 'text-slate-300' : 'text-slate-700'}`}>
-                  {isCash ? 'Cash Payment' : 'Online Payment'}
+                  {categoryLabel}
                 </span>
                 <span className="font-mono font-extrabold text-[13px] text-[#EA580C]">
                   · {currency}{payAmt.toFixed(2)}
                 </span>
               </div>
               <div className="text-[13px] sm:text-sm font-extrabold truncate" style={{ color: provMeta.color }}>
-                {ordPay.provider_name_snapshot}
+                {displayLabel}
+                {prefDiffers && (
+                  <span className={`ml-1.5 text-[11px] font-semibold ${isDark ? 'text-slate-400' : 'text-slate-500'}`}>
+                    (Pref: {ordPay.preferred_payment_method})
+                  </span>
+                )}
               </div>
             </div>
           </div>
@@ -774,7 +824,7 @@ export default function RestaurantOrderManagementView({
           <div className="flex items-center gap-2 flex-wrap ml-auto">
             <PaymentStatusPill status={ordPay.payment_status} />
 
-            {isOnlinePending ? (
+            {isOnlinePending || isCashAwaiting ? (
               <button
                 type="button"
                 onClick={() => setSelectedPayment(ordPay)}
@@ -782,31 +832,6 @@ export default function RestaurantOrderManagementView({
               >
                 <ShieldCheck className="w-4 h-4" />
                 <span>Verify</span>
-              </button>
-            ) : isCashAwaiting ? (
-              <button
-                type="button"
-                disabled={collectingPaymentId === ordPay.id}
-                onClick={async () => {
-                  setCollectingPaymentId(ordPay.id);
-                  try {
-                    await markCashPaymentCollected({
-                      paymentId: ordPay.id,
-                      restaurantId: restaurantId || ordPay.restaurant_id,
-                      collectedBy: actorName
-                    });
-                    onPaymentUpdated && onPaymentUpdated();
-                  } catch (err) {
-                    console.error(err);
-                    setSelectedPayment(ordPay);
-                  } finally {
-                    setCollectingPaymentId(null);
-                  }
-                }}
-                className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[13px] sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60 shadow-xs"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{collectingPaymentId === ordPay.id ? '...' : 'Collect'}</span>
               </button>
             ) : (
               <button
@@ -1128,9 +1153,9 @@ export default function RestaurantOrderManagementView({
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0 flex-wrap">
             {ordPayments.length === 0 ? (
-              <span className={`inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-semibold ${subtleText}`}>
+              <span className={`inline-flex items-center gap-1.5 text-xs sm:text-[13px] font-semibold ${ord?.paymentMethod || ord?.payment_method ? highContrastText : subtleText}`}>
                 <Wallet className="w-4 h-4 opacity-70 shrink-0" />
-                <span>No payment details</span>
+                <span>{ord?.paymentMethod || ord?.payment_method || 'No payment details'}</span>
               </span>
             ) : (
               <>
@@ -1988,6 +2013,7 @@ export default function RestaurantOrderManagementView({
         restaurantId={restaurantId}
         actorName={actorName}
         configuredProviders={configuredProviders}
+        availablePaymentMethods={availablePaymentMethods}
         onClose={() => setSelectedPayment(null)}
         onSuccess={() => {
           onPaymentUpdated && onPaymentUpdated();

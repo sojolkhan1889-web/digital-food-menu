@@ -555,6 +555,8 @@ export async function recordCustomerCheckoutPayment({
   paymentCategoryId = null,
   paymentSubcategoryId = null,
   paymentCategoryNameSnapshot = null,
+  providerNameSnapshot = null,
+  preferredPaymentMethod = null,
   paymentCategoryLogo = null,
   paymentMode = null,
   gatewayRegistryId = null
@@ -585,9 +587,12 @@ export async function recordCustomerCheckoutPayment({
 
   const resolvedCategoryName =
     paymentCategoryNameSnapshot || (isCash ? 'Cash Payment' : 'QR Scan Payment');
-  const resolvedProviderName = isCategoryOnly
+  const resolvedProviderName = providerNameSnapshot
+    ? String(providerNameSnapshot).trim()
+    : isCategoryOnly
     ? (paymentCategoryNameSnapshot || (isCash ? 'Cash' : 'Direct Payment'))
     : String(provider?.provider_name || 'Online QR').trim();
+  const resolvedPreferred = String(preferredPaymentMethod || resolvedProviderName).trim();
   const resolvedLogo = isCategoryOnly
     ? (paymentCategoryLogo || null)
     : (String(provider?.logo_url || '').trim() || null);
@@ -610,8 +615,9 @@ export async function recordCustomerCheckoutPayment({
     payment_source: PAYMENT_SOURCES.CUSTOMER_CHECKOUT,
     payment_type: resolvedPaymentType,
     payment_category_id: paymentCategoryId || (isCash ? 'gpo_cash' : 'gpo_qr'),
-    payment_subcategory_id: isCategoryOnly ? null : (paymentSubcategoryId || provider?.payment_option_id || null),
+    payment_subcategory_id: paymentSubcategoryId || (isCategoryOnly ? null : provider?.payment_option_id || null),
     payment_category_name_snapshot: resolvedCategoryName,
+    preferred_payment_method: resolvedPreferred,
     payment_mode: paymentMode || (isCategoryOnly ? 'CATEGORY_ONLY' : 'GATEWAY_ENABLED'),
     gateway_registry_id: isCategoryOnly ? null : (gatewayRegistryId || provider?.gateway_registry_id || null),
     provider_id: isCategoryOnly ? null : provider?.id || null,
@@ -1283,16 +1289,18 @@ export function buildOrderPaymentLookup(customerPayments = []) {
   return {
     getForOrder(order) {
       if (!order) return null;
+      const ordNum = order.orderNumber || order.order_number;
       return (
-        byOrderId.get(String(order.id)) ||
-        (order.orderNumber ? byOrderNumber.get(String(order.orderNumber)) : null) ||
+        (order.id ? byOrderId.get(String(order.id)) : null) ||
+        (ordNum ? byOrderNumber.get(String(ordNum)) : null) ||
         null
       );
     },
     getAllForOrder(order) {
       if (!order) return [];
+      const ordNum = order.orderNumber || order.order_number;
       const fromId = order.id ? listByOrderId.get(String(order.id)) || [] : [];
-      const fromNum = order.orderNumber ? listByOrderNumber.get(String(order.orderNumber)) || [] : [];
+      const fromNum = ordNum ? listByOrderNumber.get(String(ordNum)) || [] : [];
       const merged = [...fromId];
       const seen = new Set(merged.map((p) => p.id));
       for (const p of fromNum) {

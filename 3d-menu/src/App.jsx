@@ -8270,9 +8270,15 @@ export default function App() {
             ? directPlacedOrder
             : null
         }
-        onCompleteCashOrder={async ({ idempotencyKey, category = null }) => {
-          const isCashCat = !category || category.id === 'gpo_cash' || String(category.name || '').toLowerCase().includes('cash');
-          const payLabel = category?.name || 'Cash';
+        onCompleteCashOrder={async ({ idempotencyKey, category = null, subcategory = null }) => {
+          const isCashCat =
+            !subcategory &&
+            (!category ||
+              category.id === 'gpo_cash' ||
+              String(category.name || '').toLowerCase().includes('cash'));
+          const payLabel = subcategory?.provider_name || category?.name || 'Cash';
+          const categoryLabel = category?.name || payLabel;
+          const payLogo = subcategory?.logo_url || category?.logo_url || null;
           const resolvedType = isCashCat ? PAYMENT_TYPES.CASH : PAYMENT_TYPES.CATEGORY_ONLY;
 
           if (paymentModalMode === 'addon_update' && directPlacedOrder) {
@@ -8287,8 +8293,11 @@ export default function App() {
               idempotencyKey,
               paymentType: resolvedType,
               paymentCategoryId: category?.id || 'gpo_cash',
-              paymentCategoryNameSnapshot: payLabel,
-              paymentCategoryLogo: category?.logo_url || null,
+              paymentSubcategoryId: subcategory?.payment_option_id || null,
+              paymentCategoryNameSnapshot: categoryLabel,
+              providerNameSnapshot: payLabel,
+              preferredPaymentMethod: payLabel,
+              paymentCategoryLogo: payLogo,
               paymentMode: 'CATEGORY_ONLY',
               currency,
               expectedAmount: additionalOrderPayableAmount,
@@ -8311,8 +8320,11 @@ export default function App() {
             idempotencyKey,
             paymentType: resolvedType,
             paymentCategoryId: category?.id || 'gpo_cash',
-            paymentCategoryNameSnapshot: payLabel,
-            paymentCategoryLogo: category?.logo_url || null,
+            paymentSubcategoryId: subcategory?.payment_option_id || null,
+            paymentCategoryNameSnapshot: categoryLabel,
+            providerNameSnapshot: payLabel,
+            preferredPaymentMethod: payLabel,
+            paymentCategoryLogo: payLogo,
             paymentMode: 'CATEGORY_ONLY',
             currency,
             expectedAmount: placed.totalAmount
