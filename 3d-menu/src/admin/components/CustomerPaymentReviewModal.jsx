@@ -766,12 +766,12 @@ export default function CustomerPaymentReviewModal({
                     </div>
                   </div>
                 ) : (
-                  <div className="pt-3 border-t border-slate-200 dark:border-slate-700/80 flex flex-wrap items-center justify-end gap-2.5">
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-700/80 flex flex-nowrap items-center justify-end gap-1.5 sm:gap-2.5">
                     <button
                       type="button"
                       disabled={isSubmitting}
                       onClick={onClose}
-                      className={`min-h-[42px] px-4 rounded-xl border text-xs sm:text-sm font-bold cursor-pointer ${
+                      className={`min-h-[40px] sm:min-h-[42px] px-2.5 sm:px-4 rounded-xl border text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer ${
                         isDark ? 'border-slate-700 text-slate-300 hover:bg-slate-800' : 'border-slate-200 text-slate-700 hover:bg-slate-50'
                       }`}
                     >
@@ -781,7 +781,7 @@ export default function CustomerPaymentReviewModal({
                       type="button"
                       disabled={isSubmitting}
                       onClick={() => setIsRejecting(true)}
-                      className="min-h-[42px] px-4 rounded-xl border border-rose-300 dark:border-rose-500/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs sm:text-sm font-bold cursor-pointer"
+                      className="min-h-[40px] sm:min-h-[42px] px-2.5 sm:px-4 rounded-xl border border-rose-300 dark:border-rose-500/60 text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-[11px] sm:text-sm font-bold whitespace-nowrap shrink-0 cursor-pointer"
                     >
                       Reject Payment
                     </button>
@@ -789,9 +789,9 @@ export default function CustomerPaymentReviewModal({
                       type="button"
                       disabled={isSubmitting || (isCategoryOnly && !confirmedFullReceipt)}
                       onClick={handleCollectCash}
-                      className="min-h-[42px] px-5 rounded-xl bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-xs sm:text-sm font-extrabold inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      className="min-h-[40px] sm:min-h-[42px] px-3 sm:px-5 rounded-xl bg-gradient-to-r from-[#FF7400] to-[#EE5200] hover:brightness-105 text-white text-[11px] sm:text-sm font-extrabold inline-flex items-center gap-1 sm:gap-1.5 whitespace-nowrap shrink-0 cursor-pointer disabled:opacity-50"
                     >
-                      <Check className="w-4 h-4" />
+                      <Check className="w-3.5 h-3.5 sm:w-4 sm:h-4 shrink-0" />
                       <span>{isSubmitting ? 'Confirming...' : 'Confirm Payment'}</span>
                     </button>
                   </div>

@@ -6082,28 +6082,28 @@ export default function App() {
                 <span className="text-[11px] sm:text-xs font-bold tracking-wider uppercase text-slate-400">
                   {t('item_total_amount', customerLanguage)}
                 </span>
-                <span className="text-xl sm:text-2xl font-black text-[#F59E0B] tracking-tight tabular-nums leading-tight">
+                <span className="text-xl sm:text-2xl font-black bg-gradient-to-r from-[#F97316] via-[#EA580C] to-[#DC2626] bg-clip-text text-transparent tracking-tight tabular-nums leading-tight">
                   {currency}{formatPrice(currentItemTotalPrice)}
                 </span>
               </div>
 
-              {/* Right Side: Solid Profile Color (#f59e0b) (+) ADD TO LIST / UPDATE YOUR LIST Button */}
+              {/* Right Side: CTA Button matching .cta-order-btn gradient */}
               <button
                 onClick={handleAddToListFromDetail}
                 disabled={!currentFeaturedOffer && hasCustomPortions && selectedPortions.length === 0}
                 className={`px-6 sm:px-8 py-3 sm:py-3.5 rounded-full font-black text-xs sm:text-sm flex items-center gap-2.5 transition-all shadow-lg cursor-pointer shrink-0 ${
                   !currentFeaturedOffer && hasCustomPortions && selectedPortions.length === 0
                     ? 'bg-white/20 text-slate-400 cursor-not-allowed border border-white/10'
-                    : 'bg-[#F59E0B] hover:bg-[#d97706] active:scale-95 text-black shadow-[0_0_20px_rgba(245,158,11,0.5)]'
+                    : 'cta-order-btn text-white border border-white/20'
                 }`}
                 aria-label={isItemAlreadyInList ? t('update_order_list', customerLanguage) : t('add_to_order_list', customerLanguage)}
               >
                 {/* Circular Action Icon */}
-                <div className="w-5 h-5 rounded-full bg-black/20 flex items-center justify-center shrink-0">
+                <div className="w-5 h-5 rounded-full bg-white/20 flex items-center justify-center shrink-0">
                   {isItemAlreadyInList ? (
-                    <RefreshCw className="w-3.5 h-3.5 text-black stroke-[2.8]" />
+                    <RefreshCw className="w-3.5 h-3.5 text-white stroke-[2.8]" />
                   ) : (
-                    <Plus className="w-3.5 h-3.5 text-black stroke-[3]" />
+                    <Plus className="w-3.5 h-3.5 text-white stroke-[3]" />
                   )}
                 </div>
                 <span className="tracking-wider uppercase font-black">
@@ -6697,23 +6697,23 @@ export default function App() {
                         {/* 3-Column Order ID / Live Status / Placed At */}
                         <div className="p-3.5 rounded-2xl bg-white/[0.04] border border-white/10 grid grid-cols-3 gap-2 text-left">
                           <div>
-                            <div className={`flex items-center gap-1 text-[11px] text-slate-400 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
+                            <div className={`flex items-center gap-1 text-[12px] text-slate-400 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
                               <FileText className="w-3.5 h-3.5 text-[#F59E0B]" />
                               <span>{t('order_id_label', customerLanguage)}</span>
                             </div>
-                            <div className="text-xs sm:text-sm font-extrabold text-white font-mono mt-1">
+                            <div className="text-[12px] font-extrabold text-white font-mono mt-1">
                               {directPlacedOrder.orderNumber}
                             </div>
                           </div>
 
                           <div>
-                            <div className={`flex items-center gap-1 text-[11px] text-slate-400 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
+                            <div className={`flex items-center gap-1 text-[12px] text-slate-400 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
                               <Layers className="w-3.5 h-3.5 text-[#F59E0B]" />
                               <span>{t('order_status_label', customerLanguage)}</span>
                             </div>
                             <div className="mt-1">
                               <span
-                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-bold border ${customerLanguage === 'bn' ? 'font-bengali' : 'capitalize'} ${
+                                className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[12px] font-bold border ${customerLanguage === 'bn' ? 'font-bengali' : 'capitalize'} ${
                                   directPlacedOrder.orderStatus === 'completed'
                                     ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
                                     : directPlacedOrder.orderStatus === 'preparing'
@@ -6740,11 +6740,11 @@ export default function App() {
                           </div>
 
                           <div>
-                            <div className={`flex items-center gap-1 text-[11px] text-slate-400 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
+                            <div className={`flex items-center gap-1 text-[12px] text-slate-400 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
                               <Clock className="w-3.5 h-3.5 text-[#F59E0B]" />
                               <span>{t('placed_at_label', customerLanguage)}</span>
                             </div>
-                            <div className={`text-[11px] sm:text-xs font-bold text-white mt-1 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
+                            <div className={`text-[12px] font-bold text-white mt-1 ${customerLanguage === 'bn' ? 'font-bengali' : ''}`}>
                               {(() => {
                                 try {
                                   const formatted = new Intl.DateTimeFormat(customerLanguage === 'bn' ? 'bn-BD' : 'en-US', {
@@ -6814,7 +6814,7 @@ export default function App() {
                                           : ''}
                                         {localizedProviderLabel}
                                       </span>
-                                      <span className="font-mono text-[11px] font-bold text-[#F59E0B] shrink-0">
+                                      <span className="font-mono text-[12px] font-bold text-[#F59E0B] shrink-0">
                                         {customerLanguage === 'bn' ? toBengaliDigits(formattedPayAmount) : formattedPayAmount}
                                       </span>
                                     </div>
