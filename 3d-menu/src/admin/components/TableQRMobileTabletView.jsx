@@ -17,12 +17,7 @@ import {
   Copy,
   Eye,
   LoaderCircle,
-  X,
-  LayoutGrid,
-  ShoppingBag,
-  CreditCard,
-  Coins,
-  Megaphone
+  X
 } from 'lucide-react';
 import TableQrImage, { formatTable, formatTableId } from '../TableQrImage.jsx';
 import './dashboardMobileTablet.css';
@@ -70,19 +65,6 @@ export default function TableQRMobileTabletView({
     tableStatsMap[formatTable(row.tableNo)] ||
     tableStatsMap[formatTableId(row.tableNo)] ||
     { todayOrders: 0, totalOrders: 0 };
-
-  const bottomNavItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-    { id: 'orders', label: 'Order Manage', icon: ShoppingBag },
-    { id: 'payments', label: 'Payments', icon: CreditCard },
-    {
-      id: 'settlement',
-      label: 'Settlement',
-      icon: Coins,
-      badge: settlementDueCount > 0 ? settlementDueCount : null
-    },
-    { id: 'digital-ads', label: 'Digital Ads', icon: Megaphone }
-  ];
 
   return (
     <div className={`pm-tqr-mt ${isDark ? '' : 'pm-tqr-mt--light'}`}>
@@ -518,29 +500,6 @@ export default function TableQRMobileTabletView({
           </div>
         </div>
       )}
-
-      {/* Fixed 5-Tab Bottom Navigation Bar — Identical to Dashboard */}
-      <nav className="pm-dash-bottom-nav" aria-label="Quick access">
-        <div>
-          {bottomNavItems.map((item) => {
-            const IconComp = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className="pm-dash-nav-btn"
-                onClick={() => onNavigateTab && onNavigateTab(item.id)}
-              >
-                <span className="pm-dash-nav-icon">
-                  <IconComp size={22} />
-                  {item.badge ? <i className="pm-dash-nav-badge">{item.badge}</i> : null}
-                </span>
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </div>
   );
 }

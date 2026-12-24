@@ -10,12 +10,7 @@ import {
   ChevronRight,
   ChevronLeft,
   ChevronDown,
-  X,
-  LayoutGrid,
-  ShoppingBag,
-  CreditCard,
-  Coins,
-  Megaphone
+  X
 } from 'lucide-react';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
 import {
@@ -220,19 +215,6 @@ export default function RestaurantPaymentsMobileTabletView({
       </article>
     );
   };
-
-  const bottomNavItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-    { id: 'orders', label: 'Order Manage', icon: ShoppingBag },
-    { id: 'payments', label: 'Payments', icon: CreditCard, active: true },
-    {
-      id: 'settlement',
-      label: 'Settlement',
-      icon: Coins,
-      badge: settlementDueCount > 0 ? settlementDueCount : null
-    },
-    { id: 'digital-ads', label: 'Digital Ads', icon: Megaphone }
-  ];
 
   return (
     <div className={`pm-pay-mt ${isDark ? '' : 'pm-pay-mt--light'}`}>
@@ -690,29 +672,6 @@ export default function RestaurantPaymentsMobileTabletView({
           </div>
         </div>
       )}
-
-      {/* Fixed 5-Tab Bottom Navigation Bar — Payments Active */}
-      <nav className="pm-dash-bottom-nav" aria-label="Quick access">
-        <div>
-          {bottomNavItems.map((item) => {
-            const IconComp = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`pm-dash-nav-btn${item.active ? ' is-active' : ''}`}
-                onClick={() => onNavigateTab && onNavigateTab(item.id)}
-              >
-                <span className="pm-dash-nav-icon">
-                  <IconComp size={22} />
-                  {item.badge ? <i className="pm-dash-nav-badge">{item.badge}</i> : null}
-                </span>
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </div>
   );
 }

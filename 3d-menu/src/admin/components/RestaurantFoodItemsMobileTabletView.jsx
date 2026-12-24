@@ -18,9 +18,7 @@ import {
   CheckCircle2,
   Star,
   Utensils,
-  X,
-  Wallet,
-  Megaphone
+  X
 } from 'lucide-react';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
 import './dashboardMobileTablet.css';
@@ -107,20 +105,6 @@ export default function RestaurantFoodItemsMobileTabletView({
     if (!Array.isArray(addons) || addons.length === 0) return 'None';
     return addons.map((a) => a.label || a.name || 'Add-on').join(', ');
   };
-
-  // Exact same 5-tab bottom navigation bar as Dashboard Mobile/Tablet
-  const bottomNavItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-    { id: 'orders', label: 'Order Manage', icon: ShoppingBag },
-    { id: 'payments', label: 'Payments', icon: CreditCard },
-    {
-      id: 'settlement',
-      label: 'Settlement',
-      icon: Wallet,
-      badge: settlementDueCount > 0 ? settlementDueCount : null
-    },
-    { id: 'digital-ads', label: 'Digital Ads', icon: Megaphone }
-  ];
 
   return (
     <div className={`pm-food-mt ${isDark ? '' : 'pm-food-mt--light'}`}>
@@ -414,28 +398,6 @@ export default function RestaurantFoodItemsMobileTabletView({
           </div>
         </div>
       )}
-
-      {/* Fixed 5-Tab Bottom Navigation Bar — Identical to Dashboard */}
-      <nav className="pm-dash-bottom-nav" aria-label="Quick access">
-        <div>
-          {bottomNavItems.map((item) => {
-            const IconComp = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => onNavigateTab && onNavigateTab(item.id)}
-              >
-                <span className="pm-dash-nav-icon">
-                  <IconComp size={22} />
-                  {item.badge ? <i className="pm-dash-nav-badge">{item.badge}</i> : null}
-                </span>
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </div>
   );
 }

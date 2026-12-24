@@ -95,6 +95,7 @@ import RestaurantDashboardView from './components/RestaurantDashboardView';
 import RestaurantFoodItemsMobileTabletView from './components/RestaurantFoodItemsMobileTabletView';
 import RestaurantPaymentSetupSection from './components/RestaurantPaymentSetupSection';
 import RestaurantPaymentsView from './components/RestaurantPaymentsView';
+import RestaurantMobileBottomNav from './components/RestaurantMobileBottomNav';
 import HoursTabLocationSection from './components/HoursTabLocationSection';
 import {
   fetchRestaurantPaymentSetup,
@@ -2621,7 +2622,9 @@ export default function RestaurantPanel({
           ))}
 
         {/* Dynamic Section Content with Full Native Scrolling */}
-        <main className={`py-4 sm:py-6 flex-1 space-y-6 w-full mx-auto pb-16 ${
+        <main className={`py-4 sm:py-6 flex-1 space-y-6 w-full mx-auto ${
+          !['orders', 'settings', 'digital-ads'].includes(activeTab) ? 'pb-24 xl:pb-16' : 'pb-16'
+        } ${
           activeTab === 'table-qr' ? 'max-w-[1850px] px-3 sm:px-8' : 'max-w-none px-4 sm:px-6'
         }`}>
 
@@ -5262,6 +5265,16 @@ export default function RestaurantPanel({
           )}
 
         </main>
+
+        {/* Single Shared Mobile & Tablet Bottom Navigation Bar (All pages except Order Manage, Settings, Digital Ads) */}
+        {!['orders', 'settings', 'digital-ads'].includes(activeTab) && (
+          <RestaurantMobileBottomNav
+            activeTab={activeTab}
+            isDark={isDark}
+            settlementDueCount={settlementLifecycle.unpaidCycles.length}
+            onNavigateTab={(tabId) => setActiveTab(tabId)}
+          />
+        )}
       </div>
 
       {/* ======================================================== */}

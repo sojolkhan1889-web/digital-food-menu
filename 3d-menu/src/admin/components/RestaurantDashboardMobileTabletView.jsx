@@ -8,11 +8,7 @@ import {
   FileText,
   ClipboardList,
   ReceiptText,
-  ChevronRight,
-  LayoutGrid,
-  ShoppingBag,
-  CreditCard,
-  Megaphone
+  ChevronRight
 } from 'lucide-react';
 import {
   buildOrderPaymentLookup,
@@ -162,19 +158,6 @@ export default function RestaurantDashboardMobileTabletView({
     }
   };
 
-  const bottomNavItems = [
-    { id: 'dashboard', label: 'Dashboard', icon: LayoutGrid },
-    { id: 'orders', label: 'Order Manage', icon: ShoppingBag },
-    { id: 'payments', label: 'Payments', icon: CreditCard },
-    {
-      id: 'settlement',
-      label: 'Settlement',
-      icon: Wallet,
-      badge: settlementDueCount > 0 ? settlementDueCount : null
-    },
-    { id: 'digital-ads', label: 'Digital Ads', icon: Megaphone }
-  ];
-
   return (
     <div className={`pm-dash-mt ${isDark ? '' : 'pm-dash-mt--light'}`}>
       {/* 6 Responsive KPI Cards */}
@@ -315,37 +298,6 @@ export default function RestaurantDashboardMobileTabletView({
           </>
         )}
       </section>
-
-      {/* Fixed Bottom Navigation */}
-      <nav className="pm-dash-bottom-nav" aria-label="Quick access">
-        <div>
-          {bottomNavItems.map((item) => {
-            const IconComp = item.icon;
-            const isActive = item.id === 'dashboard';
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={isActive ? 'is-active' : ''}
-                aria-current={isActive ? 'page' : undefined}
-                onClick={() => {
-                  if (item.id === 'dashboard') {
-                    window.scrollTo({ top: 0, behavior: 'smooth' });
-                  } else if (typeof onNavigateTab === 'function') {
-                    onNavigateTab(item.id);
-                  }
-                }}
-              >
-                <span className="pm-dash-nav-icon">
-                  <IconComp size={22} />
-                  {item.badge ? <i className="pm-dash-nav-badge">{item.badge}</i> : null}
-                </span>
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </div>
-      </nav>
     </div>
   );
 }

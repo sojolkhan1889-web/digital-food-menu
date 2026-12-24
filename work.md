@@ -2054,3 +2054,17 @@ This file records all architectural specifications, resolved issues, feature imp
   - Updated `.pm-pay-selectors` grid to `repeat(auto-fit, minmax(112px, 1fr))` so 3 or 4 dropdowns fit cleanly on tablet.
 - **Verification**:
   - `npm run build` in `f:\Project Digital Menu\3d-menu` exited with code `0` (`✓ built in 6.21s`).
+
+---
+
+## Unified Shared Mobile & Tablet Bottom Navigation Bar (2026-12-25)
+- **Single Source of Truth** (`RestaurantMobileBottomNav.jsx`, `dashboardMobileTablet.css`):
+  - Created a standalone shared `<RestaurantMobileBottomNav />` component (`xl:hidden`) using the exact Dashboard bottom navigation bar layout and icons: `Dashboard` (`LayoutGrid`), `Order Manage` (`ShoppingBag`), `Payments` (`CreditCard`), `Settlement` (`Wallet` + live red due count badge), `Digital Ads` (`Megaphone`).
+  - Made `.pm-dash-bottom-nav` self-contained with its own theme variables (`.pm-dash-bottom-nav--dark` / `.pm-dash-bottom-nav--light`) so styling is 100% consistent on every page.
+  - Fixed narrow-mobile right-edge clipping (`Digital Ads`) using `width: 100%`, `padding: 0 4px`, `minmax(0, ...)` grid columns, `min-width: 0`, and responsive font/icon sizing (`9.2px` / `20px` at `<= 360px`).
+- **Global Mount in `RestaurantPanel.jsx`**:
+  - Mounted `<RestaurantMobileBottomNav />` once inside `RestaurantPanel.jsx` on ALL pages except `orders`, `settings`, and `digital-ads` (with `pb-24 xl:pb-16` bottom padding on `<main>`).
+- **Removed Duplicates**:
+  - Removed duplicate `<nav className="pm-dash-bottom-nav">` blocks, `bottomNavItems` arrays, and unused nav-only icon imports from `RestaurantDashboardMobileTabletView.jsx`, `RestaurantFoodItemsMobileTabletView.jsx`, `TableQRMobileTabletView.jsx`, and `RestaurantPaymentsMobileTabletView.jsx`.
+- **Verification**:
+  - `npm run build` in `f:\Project Digital Menu\3d-menu` exited with code `0` (`✓ built in 5.67s`).
