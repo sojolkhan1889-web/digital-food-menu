@@ -528,6 +528,7 @@ export default function RestaurantPanel({
   const [paymentProvidersDraft, setPaymentProvidersDraft] = useState([]);
   const [archivedPaymentProviderIds, setArchivedPaymentProviderIds] = useState([]);
   const [customerPayments, setCustomerPayments] = useState([]);
+  const [pendingVerifyPayment, setPendingVerifyPayment] = useState(null);
   const [paymentCapabilities, setPaymentCapabilities] = useState(null);
   const [paymentOptionSettingsDraft, setPaymentOptionSettingsDraft] = useState({});
 
@@ -5148,6 +5149,16 @@ export default function RestaurantPanel({
               isDark={isDark}
               restaurantName={activeRestaurant?.name || profileForm?.name || ''}
               hasOrderManageAccess={hasOrderManageAccess}
+              customerPayments={customerPayments}
+              settlementDueCount={settlementLifecycle.unpaidCycles.length}
+              onOpenVerifyPayment={(payRec) => {
+                if (payRec) {
+                  setPendingVerifyPayment(payRec);
+                }
+                if (hasOrderManageAccess) {
+                  setActiveTab('orders');
+                }
+              }}
               onNavigateTab={(tabId) => setActiveTab(tabId)}
             />
           )}
@@ -5167,6 +5178,8 @@ export default function RestaurantPanel({
               hasPaymentsAccess={hasPaymentsAccess}
               restaurantId={panelRestoId}
               actorName={profileForm?.name || 'Restaurant Staff'}
+              initialPaymentToVerify={pendingVerifyPayment}
+              onConsumedInitialPayment={() => setPendingVerifyPayment(null)}
               onRefreshOrders={async () => {
                 if (panelRestoId) {
                   const { data } = await supabase

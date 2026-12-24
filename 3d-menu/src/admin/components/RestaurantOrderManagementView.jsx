@@ -173,6 +173,8 @@ export default function RestaurantOrderManagementView({
   hasPaymentsAccess = false,
   restaurantId = '',
   actorName = 'Restaurant Staff',
+  initialPaymentToVerify = null,
+  onConsumedInitialPayment,
   onUpdateOrderStatus,
   onPaymentUpdated,
   onRefreshOrders
@@ -213,6 +215,15 @@ export default function RestaurantOrderManagementView({
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [selectedOrderPayments, setSelectedOrderPayments] = useState(null);
   const [selectedPayment, setSelectedPayment] = useState(null);
+
+  useEffect(() => {
+    if (initialPaymentToVerify) {
+      setSelectedPayment(initialPaymentToVerify);
+      if (typeof onConsumedInitialPayment === 'function') {
+        onConsumedInitialPayment();
+      }
+    }
+  }, [initialPaymentToVerify, onConsumedInitialPayment]);
   const [collectingPaymentId, setCollectingPaymentId] = useState(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
