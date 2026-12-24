@@ -33,6 +33,7 @@ import { supabaseTableRepository } from '../data/supabaseTableRepository.js';
 import { fetchFineDineTableStats } from '../data/dgmSessionStore.js';
 import { supabase } from '../lib/supabaseClient.js';
 import ConfirmDeleteModal from './components/ConfirmDeleteModal.jsx';
+import TableQRMobileTabletView from './components/TableQRMobileTabletView.jsx';
 import './tableQrStyles.css';
 
 const PAGE_SIZES = [10, 20, 50];
@@ -205,7 +206,9 @@ export default function TableQRManagement({
   restaurant = { id: 'resto_001', name: 'Monkey Bhai', slug: '3d-dine' },
   repository = supabaseTableRepository,
   isDark = false,
-  isSuperAdmin = false
+  isSuperAdmin = false,
+  settlementDueCount = 0,
+  onNavigateTab = null
 }) {
   const [tables, setTables] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -433,6 +436,57 @@ export default function TableQRManagement({
 
   return (
     <div className={`qr-management-page ${isDark ? 'dark dark-theme' : ''}`}>
+      {/* Mobile & Tablet (< 1280px): Approved HTML Template (Restaurant Panel only) */}
+      {!isSuperAdmin && (
+        <div className="xl:hidden">
+          <TableQRMobileTabletView
+            restaurant={restaurant}
+            stats={stats}
+            tableStatsMap={tableStatsMap}
+            visible={visible}
+            totalFiltered={filtered.length}
+            loading={loading}
+            busy={busy}
+            search={search}
+            status={status}
+            page={page}
+            pageSize={pageSize}
+            isDark={isDark}
+            settlementDueCount={settlementDueCount}
+            onSearchChange={(val) => {
+              setSearch(val);
+              setPage(1);
+            }}
+            onStatusChange={(val) => {
+              setStatus(val);
+              setPage(1);
+            }}
+            onPageChange={setPage}
+            onPageSizeChange={(n) => {
+              setPageSize(n);
+              setPage(1);
+            }}
+            onCreateTable={createTable}
+            onPreview={setPreview}
+            onDownload={download}
+            onCopyLink={copyLink}
+            onEdit={(row) => {
+              if (!isSuperAdmin) {
+                denyRestaurantAction();
+                return;
+              }
+              setEditing(row);
+              setEditValue(String(row.tableNo));
+            }}
+            onToggle={toggle}
+            onRemove={remove}
+            onNavigateTab={onNavigateTab}
+          />
+        </div>
+      )}
+
+      {/* Desktop Web (>= 1280px): Existing Table QR Management Layout Unchanged */}
+      <div className={isSuperAdmin ? '' : 'hidden xl:block'}>
       {/* 1. Header Intro Banner */}
       <section className="intro-banner" aria-labelledby="table-intro-title">
         <div className="hero-left-image" aria-hidden="true">
@@ -794,6 +848,7 @@ export default function TableQRManagement({
             setPage(1);
           }}
         />
+      </div>
       </div>
 
       {/* Toast Notification */}

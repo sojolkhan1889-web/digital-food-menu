@@ -2638,6 +2638,8 @@ export default function RestaurantPanel({
               repository={supabaseTableRepository}
               isDark={isDark}
               isSuperAdmin={false}
+              settlementDueCount={settlementLifecycle.unpaidCycles.length}
+              onNavigateTab={(tabId) => setActiveTab(tabId)}
             />
           )}
 
@@ -5252,6 +5254,8 @@ export default function RestaurantPanel({
               configuredProviders={paymentProvidersDraft}
               orders={displayOrders}
               tableCount={profileForm?.tableCount || 12}
+              settlementDueCount={settlementLifecycle.unpaidCycles.length}
+              onNavigateTab={(tabId) => setActiveTab(tabId)}
               onRefresh={refreshCustomerPayments}
             />
           )}

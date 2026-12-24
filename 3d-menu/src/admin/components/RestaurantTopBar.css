@@ -737,8 +737,13 @@
     background: rgba(255, 82, 0, 0.08);
     border: 1px solid rgba(255, 82, 0, 0.2);
     border-radius: 8px;
-    color: var(--dfm-orange);
+    color: #f35d00 !important;
     flex-shrink: 0;
+  }
+
+  .dfm-topbar__timezone svg {
+    color: #f35d00 !important;
+    opacity: 1 !important;
   }
 
   .dfm-topbar__page {
@@ -803,9 +808,24 @@
   }
 
   .dfm-topbar__timezone {
-    font-size: 20px;
+    font-size: 16px;
     line-height: 1.1;
-    padding: 3px 6px;
+    gap: 5px;
+    padding: 4px 8px;
+    color: #f35d00 !important;
+  }
+
+  .dfm-topbar__timezone .dfm-topbar__tz-pin {
+    width: 17px;
+    height: 17px;
+    color: #f35d00 !important;
+  }
+
+  .dfm-topbar__timezone .dfm-topbar__tz-chevron {
+    width: 15px;
+    height: 15px;
+    color: #f35d00 !important;
+    opacity: 1 !important;
   }
 
   .dfm-topbar__page {

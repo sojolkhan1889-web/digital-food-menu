@@ -39,6 +39,7 @@ import CustomerPaymentReviewModal, {
   PaymentStatusPill,
   formatPaymentDateTime
 } from './CustomerPaymentReviewModal';
+import RestaurantPaymentsMobileTabletView from './RestaurantPaymentsMobileTabletView';
 
 const MAX_SCREENSHOT_BYTES = 5 * 1024 * 1024;
 const ACCEPTED_SCREENSHOT_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
@@ -138,6 +139,8 @@ export default function RestaurantPaymentsView({
   configuredProviders = [],
   orders = [],
   tableCount = 12,
+  settlementDueCount = 0,
+  onNavigateTab = null,
   onRefresh
 }) {
   const [searchQuery, setSearchQuery] = useState('');
@@ -366,6 +369,43 @@ export default function RestaurantPaymentsView({
         </div>
       )}
 
+      {/* Mobile & Tablet (< 1280px): Approved HTML Template */}
+      <div className="xl:hidden">
+        <RestaurantPaymentsMobileTabletView
+          currency={currency}
+          isDark={isDark}
+          metrics={metrics}
+          paginatedRows={paginatedRows}
+          totalFiltered={filteredPayments.length}
+          filteredSummary={filteredSummary}
+          configuredProviders={configuredProviders}
+          availableMethodNames={availableMethodNames}
+          searchQuery={searchQuery}
+          methodFilter={methodFilter}
+          statusFilter={statusFilter}
+          dateRange={dateRange}
+          hasAnyActiveFilter={hasAnyActiveFilter}
+          page={currentPage}
+          pageSize={pageSize}
+          totalPages={totalPages}
+          isRefreshing={isRefreshing}
+          settlementDueCount={settlementDueCount}
+          onSearchChange={setSearchQuery}
+          onMethodChange={setMethodFilter}
+          onStatusChange={setStatusFilter}
+          onDateRangeChange={setDateRange}
+          onResetFilters={handleResetFilters}
+          onPageChange={setPage}
+          onRefresh={handleManualRefresh}
+          onExportCsv={() => exportCustomerPaymentsCsv(filteredPayments, currency)}
+          onOpenRecord={() => setIsRecordModalOpen(true)}
+          onOpenReview={setActiveReviewPayment}
+          onNavigateTab={onNavigateTab}
+        />
+      </div>
+
+      {/* Desktop Web (>= 1280px): Existing Customer Payments Layout Unchanged */}
+      <div className="hidden xl:block space-y-4">
       {/* Header Action Bar */}
       <div className={`rounded-2xl border p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4 ${surfaceCls}`}>
         <div className="flex items-center gap-3.5">
@@ -876,6 +916,7 @@ export default function RestaurantPaymentsView({
             </button>
           </div>
         </div>
+      </div>
       </div>
 
       {/* Date Range & Grouping Modal */}

@@ -2014,3 +2014,21 @@ This file records all architectural specifications, resolved issues, feature imp
 - **Responsive Food Cards:** Single-column horizontal compact cards on mobile (`< 660px`), 2-column detailed cards on tablet portrait (`660px–999px`), 3-column on tablet landscape (`1000px–1279px`), with live Search, Category Filter Chips, Food Details Bottom Sheet/Modal, Edit (`AddFoodWizard`), Publish/Unpublish toggle, and Delete confirmation.
 - **Shared Bottom Navigation:** Reuses the exact 5-tab Dashboard bottom nav bar (`Dashboard`, `Order Manage`, `Payments`, `Settlement` with live unpaid badge, `Digital Ads`).
 - Wired into [RestaurantPanel.jsx](file:///f:/Project%20Digital%20Menu/3d-menu/src/admin/RestaurantPanel.jsx).
+
+---
+
+## Table QR Management & Customer Payments Mobile/Tablet Templates + Top Bar Timezone Fix (2026-12-25)
+- **Top Bar Timezone Fix** (`RestaurantTopBar.jsx`, `RestaurantTopBar.css`):
+  - Changed mobile timezone (`Asia/Dhaka`) font size from `20px` to `16px` and set color to `#f35d00`.
+  - Scaled `MapPin` (`17px`) and `ChevronDown` (`15px`) icons proportionally in `#f35d00` and applied `#f35d00` across `<= 900px` and `<= 600px`.
+  - Widened timezone truncation limit to `max-w-[140px]` so full timezone names render cleanly.
+- **Table QR Management Mobile & Tablet (`< 1280px`)** (`tableQrMobileTablet.css`, `TableQRMobileTabletView.jsx`, `TableQRManagement.jsx`, `RestaurantPanel.jsx`):
+  - Integrated the approved `PhoneMenu_Table_QR_Management.html` layout on `< 1280px` (`xl:hidden`) while keeping Desktop Web (`>= 1280px`, `hidden xl:block`) and Super Admin view completely unchanged.
+  - Preserved live Restaurant Panel Top Bar, Hamburger Navigation Drawer, Platform Fee Overdue Banner, and the exact shared 5-tab Fixed Bottom Navigation Bar (`.pm-dash-bottom-nav`) with live `settlementDueCount` badge.
+  - Connected hero banner (`+ Create Table QR`), 3-column KPI cards (`Total Tables`, `Total QR Codes`, `Active Tables`), search + status filter sheet/select, mobile/portrait card feed (with live QR thumbnail preview, order counts, Download PNG, and bottom-sheet action menu), landscape tablet table, pagination, and shared modals (`preview`, `editing`, `ConfirmDeleteModal`) to 100% live Supabase data and existing handlers.
+- **Customer Payments & Transactions Mobile & Tablet (`< 1280px`)** (`paymentsMobileTablet.css`, `RestaurantPaymentsMobileTabletView.jsx`, `RestaurantPaymentsView.jsx`, `RestaurantPanel.jsx`):
+  - Integrated the approved `PhoneMenu_Customer_Payments_Transactions.html` layout on `< 1280px` (`xl:hidden`) while keeping Desktop Web (`>= 1280px`, `hidden xl:block`) completely unchanged.
+  - Preserved live Restaurant Panel Top Bar, Hamburger Drawer, Platform Fee Overdue Banner, and the shared 5-tab Fixed Bottom Navigation Bar with **`Payments`** active and live `settlementDueCount` badge.
+  - Connected toolbar (`Pending (N)`, `Refresh`, `Export CSV`, `+ Record Payment`), 2 summary cards (`Collected Today` & `All-Time Collected` with Cash/Online ratio bar & splits), search + mobile Payment Filters bottom sheet / inline tablet dropdowns, active scope bar, compact clickable `.pm-pay-tx` cards (`< 960px`), landscape tablet table (`>= 960px`), pagination, and shared modals (`CustomerPaymentReviewModal`, `RecordManualPaymentModal`, `linkedOrderPreview`) to live data and existing handlers.
+- **Verification**:
+  - `npm run build` in `f:\Project Digital Menu\3d-menu` exited with code `0` (`✓ built in 10.54s`).

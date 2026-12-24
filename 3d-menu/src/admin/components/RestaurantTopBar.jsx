@@ -250,9 +250,9 @@ export default function RestaurantTopBar({
             </div>
 
             <div className="dfm-topbar__timezone">
-              <MapPin size={13} className="text-orange-500 shrink-0" />
-              <span className="truncate max-w-[120px]">{currentTimeZone}</span>
-              <ChevronDown size={12} className="opacity-70 shrink-0 ml-0.5" />
+              <MapPin size={13} className="dfm-topbar__tz-pin shrink-0" />
+              <span className="truncate max-w-[140px]">{currentTimeZone}</span>
+              <ChevronDown size={12} className="dfm-topbar__tz-chevron shrink-0 ml-0.5" />
             </div>
           </div>
         </div>
