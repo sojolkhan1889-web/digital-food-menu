@@ -14,6 +14,7 @@ import {
   LayoutGrid,
   ShoppingBag,
   CreditCard,
+  Coins,
   Megaphone
 } from 'lucide-react';
 import { resolveMediaUrl } from '../../lib/mediaStorageService';
@@ -93,9 +94,10 @@ export default function RestaurantPaymentsMobileTabletView({
   totalFiltered = 0,
   filteredSummary = { amount: 0, collectedCount: 0 },
   configuredProviders = [],
-  availableMethodNames = [],
+  enabledCategories = [],
   searchQuery = '',
   methodFilter = '',
+  subMethodFilter = '',
   statusFilter = '',
   dateRange = { from: '', to: '', label: 'All Dates', group: '' },
   hasAnyActiveFilter = false,
@@ -106,6 +108,7 @@ export default function RestaurantPaymentsMobileTabletView({
   settlementDueCount = 0,
   onSearchChange,
   onMethodChange,
+  onSubMethodChange,
   onStatusChange,
   onDateRangeChange,
   onResetFilters,
@@ -121,13 +124,37 @@ export default function RestaurantPaymentsMobileTabletView({
   const [draftTo, setDraftTo] = useState(dateRange.to || '');
   const [draftPreset, setDraftPreset] = useState(detectPresetKey(dateRange));
   const [draftMethod, setDraftMethod] = useState(methodFilter);
+  const [draftSubMethod, setDraftSubMethod] = useState(subMethodFilter);
   const [draftStatus, setDraftStatus] = useState(statusFilter);
+
+  const getSubOptionsForCatId = (catId) => {
+    if (catId) {
+      const found = enabledCategories.find((c) => c.id === catId);
+      return found?.subOptions || [];
+    }
+    const seen = new Set();
+    const list = [];
+    enabledCategories.forEach((c) => {
+      (c.subOptions || []).forEach((s) => {
+        const key = String(s.name || '').trim().toLowerCase();
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          list.push(s);
+        }
+      });
+    });
+    return list;
+  };
+
+  const inlineSubOptions = getSubOptionsForCatId(methodFilter);
+  const draftSubOptions = getSubOptionsForCatId(draftMethod);
 
   const openFilterSheet = () => {
     setDraftPreset(detectPresetKey(dateRange));
     setDraftFrom(dateRange.from || '');
     setDraftTo(dateRange.to || '');
     setDraftMethod(methodFilter);
+    setDraftSubMethod(subMethodFilter);
     setDraftStatus(statusFilter);
     setFilterSheetOpen(true);
   };
@@ -145,6 +172,7 @@ export default function RestaurantPaymentsMobileTabletView({
       onDateRangeChange && onDateRangeChange(buildPresetRange(draftPreset));
     }
     onMethodChange && onMethodChange(draftMethod);
+    onSubMethodChange && onSubMethodChange(draftSubMethod);
     onStatusChange && onStatusChange(draftStatus);
     onPageChange && onPageChange(1);
     setFilterSheetOpen(false);
@@ -152,7 +180,10 @@ export default function RestaurantPaymentsMobileTabletView({
 
   const isPendingActive = statusFilter === PAYMENT_STATUS.PENDING_VERIFICATION;
   const activeFilterCount =
-    (dateRange.from || dateRange.to ? 1 : 0) + (methodFilter ? 1 : 0) + (statusFilter ? 1 : 0);
+    (dateRange.from || dateRange.to ? 1 : 0) +
+    (methodFilter ? 1 : 0) +
+    (subMethodFilter ? 1 : 0) +
+    (statusFilter ? 1 : 0);
 
   const first = totalFiltered === 0 ? 0 : (page - 1) * pageSize + 1;
   const last = Math.min(page * pageSize, totalFiltered);
@@ -197,7 +228,7 @@ export default function RestaurantPaymentsMobileTabletView({
     {
       id: 'settlement',
       label: 'Settlement',
-      icon: Wallet,
+      icon: Coins,
       badge: settlementDueCount > 0 ? settlementDueCount : null
     },
     { id: 'digital-ads', label: 'Digital Ads', icon: Megaphone }
@@ -317,20 +348,40 @@ export default function RestaurantPaymentsMobileTabletView({
                 value={methodFilter}
                 onChange={(e) => {
                   onMethodChange && onMethodChange(e.target.value);
+                  onSubMethodChange && onSubMethodChange('');
                   onPageChange && onPageChange(1);
                 }}
                 aria-label="Payment method"
               >
                 <option value="">All Methods</option>
-                <option value="__cash__">Cash Payment</option>
-                <option value="__online__">Online QR</option>
-                <option value="__direct__">Direct / POS</option>
-                {availableMethodNames.map((name) => (
-                  <option key={name} value={name}>{name}</option>
+                {enabledCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
                 ))}
               </select>
               <ChevronDown size={14} className="pm-pay-select-arrow" />
             </div>
+
+            {inlineSubOptions.length > 0 && (
+              <div className="pm-pay-select-wrap">
+                <select
+                  className="pm-pay-select"
+                  value={subMethodFilter}
+                  onChange={(e) => {
+                    onSubMethodChange && onSubMethodChange(e.target.value);
+                    onPageChange && onPageChange(1);
+                  }}
+                  aria-label="Sub-payment method"
+                >
+                  <option value="">All Sub-Methods</option>
+                  {inlineSubOptions.map((sub) => (
+                    <option key={sub.id} value={String(sub.name || '').trim().toLowerCase()}>
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown size={14} className="pm-pay-select-arrow" />
+              </div>
+            )}
 
             <div className="pm-pay-select-wrap">
               <select
@@ -569,17 +620,35 @@ export default function RestaurantPaymentsMobileTabletView({
               <select
                 className="pm-pay-field"
                 value={draftMethod}
-                onChange={(e) => setDraftMethod(e.target.value)}
+                onChange={(e) => {
+                  setDraftMethod(e.target.value);
+                  setDraftSubMethod('');
+                }}
               >
                 <option value="">All Payment Methods</option>
-                <option value="__cash__">Cash Payment</option>
-                <option value="__online__">All Online QR Methods</option>
-                <option value="__direct__">Direct / Category-Only Methods</option>
-                {availableMethodNames.map((name) => (
-                  <option key={name} value={name}>{name}</option>
+                {enabledCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>{cat.name}</option>
                 ))}
               </select>
             </label>
+
+            {draftSubOptions.length > 0 && (
+              <label>
+                Sub-Payment Method
+                <select
+                  className="pm-pay-field"
+                  value={draftSubMethod}
+                  onChange={(e) => setDraftSubMethod(e.target.value)}
+                >
+                  <option value="">All Sub-Payment Methods</option>
+                  {draftSubOptions.map((sub) => (
+                    <option key={sub.id} value={String(sub.name || '').trim().toLowerCase()}>
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <label>
               Status
@@ -606,6 +675,7 @@ export default function RestaurantPaymentsMobileTabletView({
                   setDraftFrom('');
                   setDraftTo('');
                   setDraftMethod('');
+                  setDraftSubMethod('');
                   setDraftStatus('');
                   onResetFilters && onResetFilters();
                   setFilterSheetOpen(false);
@@ -630,7 +700,7 @@ export default function RestaurantPaymentsMobileTabletView({
               <button
                 key={item.id}
                 type="button"
-                className={item.active ? 'is-active' : ''}
+                className={`pm-dash-nav-btn${item.active ? ' is-active' : ''}`}
                 onClick={() => onNavigateTab && onNavigateTab(item.id)}
               >
                 <span className="pm-dash-nav-icon">

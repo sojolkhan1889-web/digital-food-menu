@@ -129,6 +129,69 @@ function summarizeRows(rows = []) {
   return { amount, cash, online, collectedCount };
 }
 
+function getEnabledPaymentHierarchy(paymentCapabilities, configuredProviders = []) {
+  const activeProviders = (configuredProviders || []).filter(
+    (p) => p && !p.is_archived && p.is_active !== false
+  );
+
+  if (paymentCapabilities?.hasV2Permissions && Array.isArray(paymentCapabilities.authorizedCategories)) {
+    return paymentCapabilities.authorizedCategories
+      .filter((cat) => cat && cat.isEnabled)
+      .map((cat) => {
+        const subOptions = (cat.authorizedProviders || [])
+          .filter((child) => child && child.isEnabled)
+          .map((child) => {
+            const matchedProv =
+              child.merchantConfig ||
+              activeProviders.find(
+                (p) =>
+                  p.payment_option_id === child.id ||
+                  String(p.provider_name || '').trim().toLowerCase() ===
+                    String(child.name || '').trim().toLowerCase()
+              ) ||
+              null;
+            return {
+              id: child.id,
+              name: child.name,
+              logoUrl: child.logo_url || matchedProv?.logo_url || null,
+              hasGateway: Boolean(child.canConfigureGateway && matchedProv?.qr_image_url),
+              merchantConfig: matchedProv
+            };
+          });
+
+        const isCash = cat.id === 'gpo_cash' || String(cat.name || '').toLowerCase().includes('cash');
+        const isQr = cat.id === 'gpo_qr' || String(cat.name || '').toLowerCase().includes('qr');
+
+        return {
+          id: cat.id,
+          name: cat.name,
+          isCash,
+          isQr,
+          subOptions
+        };
+      });
+  }
+
+  // Fallback for legacy restaurants without V2 permission rows
+  const cats = [{ id: 'gpo_cash', name: 'Cash Payment', isCash: true, isQr: false, subOptions: [] }];
+  if (activeProviders.length > 0) {
+    cats.push({
+      id: 'gpo_qr',
+      name: 'Online QR Payment',
+      isCash: false,
+      isQr: true,
+      subOptions: activeProviders.map((p) => ({
+        id: p.payment_option_id || p.id,
+        name: p.provider_name,
+        logoUrl: p.logo_url || null,
+        hasGateway: Boolean(p.qr_image_url),
+        merchantConfig: p
+      }))
+    });
+  }
+  return cats;
+}
+
 export default function RestaurantPaymentsView({
   restaurantId = '',
   restaurantName = 'Restaurant',
@@ -137,6 +200,7 @@ export default function RestaurantPaymentsView({
   isDark = false,
   customerPayments = [],
   configuredProviders = [],
+  paymentCapabilities = null,
   orders = [],
   tableCount = 12,
   settlementDueCount = 0,
@@ -145,6 +209,7 @@ export default function RestaurantPaymentsView({
 }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [methodFilter, setMethodFilter] = useState('');
+  const [subMethodFilter, setSubMethodFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [dateRange, setDateRange] = useState({ from: '', to: '', label: 'All Dates', group: '' });
 
@@ -167,19 +232,32 @@ export default function RestaurantPaymentsView({
 
   const metrics = useMemo(() => computeCollectionMetrics(customerPayments), [customerPayments]);
 
-  // Dynamically build available method filter options from restaurant's providers + existing records
-  const availableMethodNames = useMemo(() => {
-    const names = new Set();
-    (configuredProviders || []).forEach((p) => {
-      if (p?.provider_name && !p.is_archived) names.add(String(p.provider_name).trim());
+  // Enabled payment categories & sub-methods from live Restaurant Panel settings
+  const enabledPaymentCategories = useMemo(
+    () => getEnabledPaymentHierarchy(paymentCapabilities, configuredProviders),
+    [paymentCapabilities, configuredProviders]
+  );
+
+  const selectedFilterCategory = useMemo(
+    () => enabledPaymentCategories.find((c) => c.id === methodFilter) || null,
+    [enabledPaymentCategories, methodFilter]
+  );
+
+  const filterSubOptions = useMemo(() => {
+    if (selectedFilterCategory) return selectedFilterCategory.subOptions || [];
+    const seen = new Set();
+    const list = [];
+    enabledPaymentCategories.forEach((cat) => {
+      (cat.subOptions || []).forEach((sub) => {
+        const key = String(sub.name || '').trim().toLowerCase();
+        if (key && !seen.has(key)) {
+          seen.add(key);
+          list.push(sub);
+        }
+      });
     });
-    (customerPayments || []).forEach((p) => {
-      if (p?.provider_name_snapshot && String(p.provider_name_snapshot).toLowerCase() !== 'cash') {
-        names.add(String(p.provider_name_snapshot).trim());
-      }
-    });
-    return Array.from(names);
-  }, [configuredProviders, customerPayments]);
+    return list;
+  }, [enabledPaymentCategories, selectedFilterCategory]);
 
   const filterPaymentsList = (period = dateRange) => {
     const q = searchQuery.trim().toLowerCase().replace(/[\s-]/g, '');
@@ -189,18 +267,30 @@ export default function RestaurantPaymentsView({
       if (period.to && localDate > period.to) return false;
 
       if (methodFilter) {
-        if (methodFilter === '__cash__') {
-          if (r.payment_type !== PAYMENT_TYPES.CASH) return false;
-        } else if (methodFilter === '__online__') {
-          if (r.payment_type !== PAYMENT_TYPES.ONLINE_QR) return false;
-        } else if (methodFilter === '__direct__') {
-          if (r.payment_type !== PAYMENT_TYPES.CATEGORY_ONLY) return false;
-        } else if (
-          String(r.provider_name_snapshot || '').toLowerCase() !== methodFilter.toLowerCase() &&
-          String(r.payment_category_name_snapshot || '').toLowerCase() !== methodFilter.toLowerCase()
-        ) {
-          return false;
+        const targetCat = enabledPaymentCategories.find((c) => c.id === methodFilter);
+        const catNameLower = String(r.payment_category_name_snapshot || '').trim().toLowerCase();
+        const provLower = String(r.provider_name_snapshot || '').trim().toLowerCase();
+        const actualLower = String(r.actual_payment_method || '').trim().toLowerCase();
+
+        if (targetCat) {
+          const matchesId = r.payment_category_id && r.payment_category_id === targetCat.id;
+          const matchesName = catNameLower && catNameLower === String(targetCat.name || '').trim().toLowerCase();
+          const matchesCash = targetCat.isCash && r.payment_type === PAYMENT_TYPES.CASH;
+          const matchesSub = (targetCat.subOptions || []).some((sub) => {
+            const sn = String(sub.name || '').trim().toLowerCase();
+            return provLower === sn || actualLower === sn || (r.payment_subcategory_id && r.payment_subcategory_id === sub.id);
+          });
+          const matchesDirectName = provLower === String(targetCat.name || '').trim().toLowerCase();
+          if (!matchesId && !matchesName && !matchesCash && !matchesSub && !matchesDirectName) return false;
         }
+      }
+
+      if (subMethodFilter) {
+        const needle = subMethodFilter.trim().toLowerCase();
+        const provLower = String(r.provider_name_snapshot || '').trim().toLowerCase();
+        const actualLower = String(r.actual_payment_method || '').trim().toLowerCase();
+        const subIdMatch = r.payment_subcategory_id && String(r.payment_subcategory_id).toLowerCase() === needle;
+        if (provLower !== needle && actualLower !== needle && !subIdMatch) return false;
       }
 
       if (statusFilter && String(r.payment_status || '') !== statusFilter) {
@@ -231,13 +321,13 @@ export default function RestaurantPaymentsView({
 
   const filteredPayments = useMemo(
     () => filterPaymentsList(dateRange),
-    [customerPayments, dateRange, methodFilter, statusFilter, searchQuery]
+    [customerPayments, dateRange, methodFilter, subMethodFilter, statusFilter, searchQuery, enabledPaymentCategories]
   );
 
   const filteredSummary = useMemo(() => summarizeRows(filteredPayments), [filteredPayments]);
 
   const hasAnyActiveFilter = Boolean(
-    dateRange.from || dateRange.to || dateRange.group || methodFilter || statusFilter || searchQuery.trim()
+    dateRange.from || dateRange.to || dateRange.group || methodFilter || subMethodFilter || statusFilter || searchQuery.trim()
   );
 
   const totalPages = Math.max(1, Math.ceil(filteredPayments.length / pageSize));
@@ -261,6 +351,7 @@ export default function RestaurantPaymentsView({
   const handleResetFilters = () => {
     setDateRange({ from: '', to: '', label: 'All Dates', group: '' });
     setMethodFilter('');
+    setSubMethodFilter('');
     setStatusFilter('');
     setSearchQuery('');
     setPage(1);
@@ -379,9 +470,10 @@ export default function RestaurantPaymentsView({
           totalFiltered={filteredPayments.length}
           filteredSummary={filteredSummary}
           configuredProviders={configuredProviders}
-          availableMethodNames={availableMethodNames}
+          enabledCategories={enabledPaymentCategories}
           searchQuery={searchQuery}
           methodFilter={methodFilter}
+          subMethodFilter={subMethodFilter}
           statusFilter={statusFilter}
           dateRange={dateRange}
           hasAnyActiveFilter={hasAnyActiveFilter}
@@ -391,7 +483,11 @@ export default function RestaurantPaymentsView({
           isRefreshing={isRefreshing}
           settlementDueCount={settlementDueCount}
           onSearchChange={setSearchQuery}
-          onMethodChange={setMethodFilter}
+          onMethodChange={(val) => {
+            setMethodFilter(val);
+            setSubMethodFilter('');
+          }}
+          onSubMethodChange={setSubMethodFilter}
           onStatusChange={setStatusFilter}
           onDateRangeChange={setDateRange}
           onResetFilters={handleResetFilters}
@@ -533,11 +629,12 @@ export default function RestaurantPaymentsView({
             <ChevronDown className="w-4 h-4 shrink-0" />
           </button>
 
-          {/* Method Filter */}
+          {/* Method Filter (Enabled Parent Categories Only) */}
           <select
             value={methodFilter}
             onChange={(e) => {
               setMethodFilter(e.target.value);
+              setSubMethodFilter('');
               setPage(1);
             }}
             className={`w-full px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold outline-none cursor-pointer ${
@@ -547,15 +644,35 @@ export default function RestaurantPaymentsView({
             }`}
           >
             <option value="">All Payment Methods</option>
-            <option value="__cash__">Cash Payment</option>
-            <option value="__online__">All Online QR Methods</option>
-            <option value="__direct__">Direct / Category-Only Methods</option>
-            {availableMethodNames.map((name) => (
-              <option key={name} value={name}>
-                {name}
+            {enabledPaymentCategories.map((cat) => (
+              <option key={cat.id} value={cat.id}>
+                {cat.name}
               </option>
             ))}
           </select>
+
+          {/* Sub-Payment Method Filter */}
+          {filterSubOptions.length > 0 && (
+            <select
+              value={subMethodFilter}
+              onChange={(e) => {
+                setSubMethodFilter(e.target.value);
+                setPage(1);
+              }}
+              className={`w-full px-3.5 py-2 rounded-xl border text-xs sm:text-sm font-bold outline-none cursor-pointer ${
+                isDark
+                  ? 'bg-slate-900 border-slate-700 text-white'
+                  : 'bg-white border-slate-200 text-slate-800'
+              }`}
+            >
+              <option value="">All Sub-Payment Methods</option>
+              {filterSubOptions.map((sub) => (
+                <option key={sub.id} value={String(sub.name || '').trim().toLowerCase()}>
+                  {sub.name}
+                </option>
+              ))}
+            </select>
+          )}
 
           {/* Status Filter */}
           <select
@@ -945,6 +1062,7 @@ export default function RestaurantPaymentsView({
           actorName={actorName}
           currency={currency}
           configuredProviders={configuredProviders}
+          enabledCategories={enabledPaymentCategories}
           orders={orders}
           existingPayments={customerPayments}
           tableCount={tableCount}
@@ -1283,16 +1401,17 @@ function RecordManualPaymentModal({
   actorName,
   currency,
   configuredProviders = [],
+  enabledCategories = [],
   orders = [],
   existingPayments = [],
   tableCount = 12,
   onClose,
   onSaved
 }) {
-  const activeProviders = useMemo(
-    () => (configuredProviders || []).filter((p) => p && !p.is_archived && p.is_active !== false),
-    [configuredProviders]
-  );
+  const effectiveCategories = useMemo(() => {
+    if (enabledCategories.length > 0) return enabledCategories;
+    return [{ id: 'gpo_cash', name: 'Cash Payment', isCash: true, isQr: false, subOptions: [] }];
+  }, [enabledCategories]);
 
   // Orders that have valid items and do NOT already have an active (non-rejected) payment
   const unpaidOrders = useMemo(() => {
@@ -1319,8 +1438,19 @@ function RecordManualPaymentModal({
   const [customerName, setCustomerName] = useState('');
   const [tableNumber, setTableNumber] = useState('');
 
-  const [methodKey, setMethodKey] = useState('__cash__'); // '__cash__' | provider.id | '__custom_online__'
-  const [customProviderName, setCustomProviderName] = useState('');
+  const [selectedCategoryId, setSelectedCategoryId] = useState(() => effectiveCategories[0]?.id || 'gpo_cash');
+  const selectedCategory = useMemo(
+    () => effectiveCategories.find((c) => c.id === selectedCategoryId) || effectiveCategories[0],
+    [effectiveCategories, selectedCategoryId]
+  );
+  const subOptions = selectedCategory?.subOptions || [];
+  const [selectedSubId, setSelectedSubId] = useState(() => effectiveCategories[0]?.subOptions?.[0]?.id || '');
+
+  const selectedSub = useMemo(
+    () => subOptions.find((s) => s.id === selectedSubId) || subOptions[0] || null,
+    [subOptions, selectedSubId]
+  );
+
   const [amount, setAmount] = useState('');
   const [paymentAt, setPaymentAt] = useState(() => getLocalDateTimeInputStr());
   const [customerPaymentNumber, setCustomerPaymentNumber] = useState('');
@@ -1333,11 +1463,15 @@ function RecordManualPaymentModal({
   const [errorMsg, setErrorMsg] = useState('');
   const [isSaving, setIsSaving] = useState(false);
 
-  const isCash = methodKey === '__cash__';
-  const pickedProvider = useMemo(
-    () => activeProviders.find((p) => p.id === methodKey) || null,
-    [activeProviders, methodKey]
-  );
+  const isCash = Boolean(selectedCategory?.isCash);
+  const isOnlineQr = Boolean(!isCash && (selectedCategory?.isQr || selectedSub?.hasGateway));
+  const pickedProvider = selectedSub?.merchantConfig || null;
+
+  const handleCategoryChange = (nextCatId) => {
+    setSelectedCategoryId(nextCatId);
+    const nextCat = effectiveCategories.find((c) => c.id === nextCatId);
+    setSelectedSubId(nextCat?.subOptions?.[0]?.id || '');
+  };
 
   const matchingOrders = useMemo(() => {
     const q = orderSearch.trim().toLowerCase();
@@ -1408,6 +1542,11 @@ function RecordManualPaymentModal({
     setErrorMsg('');
     setIsSaving(true);
     try {
+      const resolvedType = isCash
+        ? PAYMENT_TYPES.CASH
+        : isOnlineQr
+        ? PAYMENT_TYPES.ONLINE_QR
+        : PAYMENT_TYPES.CATEGORY_ONLY;
       const saved = await recordManualStaffPayment({
         restaurantId,
         mode,
@@ -1416,12 +1555,16 @@ function RecordManualPaymentModal({
         customerName,
         amount: mode === 'order' ? selectedOrder?.totalAmount : Number(amount),
         currency,
-        paymentType: isCash ? PAYMENT_TYPES.CASH : PAYMENT_TYPES.ONLINE_QR,
+        paymentType: resolvedType,
+        paymentCategoryId: selectedCategory?.id || null,
+        paymentCategoryName: selectedCategory?.name || '',
+        paymentSubcategoryId: selectedSub?.id || null,
+        paymentMode: isOnlineQr ? 'GATEWAY_ENABLED' : 'CATEGORY_ONLY',
         provider: pickedProvider,
-        customProviderName: methodKey === '__custom_online__' ? customProviderName : '',
-        customerPaymentNumber,
-        externalTransactionId,
-        paymentScreenshotUrl: screenshotUrl || null,
+        customProviderName: selectedSub?.name || selectedCategory?.name || '',
+        customerPaymentNumber: isOnlineQr ? customerPaymentNumber : '',
+        externalTransactionId: isOnlineQr ? externalTransactionId : '',
+        paymentScreenshotUrl: isOnlineQr ? (screenshotUrl || null) : null,
         paymentAt,
         verifiedNow,
         note,
@@ -1595,80 +1738,48 @@ function RecordManualPaymentModal({
             </div>
           </div>
 
-          {/* Payment Method Selection */}
-          <div>
-            <label className="text-xs font-bold block mb-1.5">
-              Payment Method <span className="text-[#EA580C]">*</span>
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => setMethodKey('__cash__')}
-                className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                  methodKey === '__cash__'
-                    ? 'border-[#EA580C] bg-orange-50 dark:bg-orange-950/40 text-[#EA580C]'
-                    : isDark
-                    ? 'border-slate-700 bg-slate-900 text-slate-300'
-                    : 'border-slate-200 bg-white text-slate-700'
-                }`}
-              >
-                <Banknote className="w-3.5 h-3.5" />
-                <span>Cash</span>
-              </button>
-
-              {activeProviders.map((prov) => (
-                <button
-                  key={prov.id}
-                  type="button"
-                  onClick={() => setMethodKey(prov.id)}
-                  className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                    methodKey === prov.id
-                      ? 'border-[#EA580C] bg-orange-50 dark:bg-orange-950/40 text-[#EA580C]'
-                      : isDark
-                      ? 'border-slate-700 bg-slate-900 text-slate-300'
-                      : 'border-slate-200 bg-white text-slate-700'
-                  }`}
-                >
-                  <Smartphone className="w-3.5 h-3.5" />
-                  <span>{prov.provider_name}</span>
-                </button>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => setMethodKey('__custom_online__')}
-                className={`px-3 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer ${
-                  methodKey === '__custom_online__'
-                    ? 'border-[#EA580C] bg-orange-50 dark:bg-orange-950/40 text-[#EA580C]'
-                    : isDark
-                    ? 'border-slate-700 bg-slate-900 text-slate-300'
-                    : 'border-slate-200 bg-white text-slate-700'
-                }`}
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>Other Online</span>
-              </button>
-            </div>
-          </div>
-
-          {methodKey === '__custom_online__' && (
+          {/* Payment Method Dropdown (Enabled Categories Only) */}
+          <div className="space-y-3">
             <div>
               <label className="text-xs font-bold block mb-1">
-                Online Provider Name <span className="text-[#EA580C]">*</span>
+                Payment Method <span className="text-[#EA580C]">*</span>
               </label>
-              <input
-                type="text"
-                required
-                value={customProviderName}
-                onChange={(e) => setCustomProviderName(e.target.value)}
-                placeholder="e.g. bKash, Nagad, PayPay, UPI, Card Terminal"
-                maxLength={60}
-                className={`w-full px-3 py-2 rounded-xl border text-xs font-semibold ${
-                  isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300'
+              <select
+                value={selectedCategoryId}
+                onChange={(e) => handleCategoryChange(e.target.value)}
+                className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold outline-none cursor-pointer ${
+                  isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
                 }`}
-              />
+              >
+                {effectiveCategories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
+
+            {subOptions.length > 0 && (
+              <div>
+                <label className="text-xs font-bold block mb-1">
+                  Sub-Payment Method <span className="text-[#EA580C]">*</span>
+                </label>
+                <select
+                  value={selectedSub?.id || ''}
+                  onChange={(e) => setSelectedSubId(e.target.value)}
+                  className={`w-full px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-semibold outline-none cursor-pointer ${
+                    isDark ? 'bg-slate-900 border-slate-700 text-white' : 'bg-white border-slate-300 text-slate-900'
+                  }`}
+                >
+                  {subOptions.map((sub) => (
+                    <option key={sub.id} value={sub.id}>
+                      {sub.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
 
           {/* Amount & Date */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -1707,8 +1818,8 @@ function RecordManualPaymentModal({
             </div>
           </div>
 
-          {/* Online-only details */}
-          {!isCash && (
+          {/* Online-only details (only for Online QR / Gateway payments) */}
+          {isOnlineQr && (
             <>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>

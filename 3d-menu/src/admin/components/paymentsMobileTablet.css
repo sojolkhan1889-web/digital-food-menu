@@ -36,7 +36,7 @@
   box-sizing: border-box;
 }
 
-.pm-pay-mt button {
+.pm-pay-mt button:not(.pm-dash-nav-btn) {
   font: inherit;
   color: inherit;
   cursor: pointer;
@@ -50,11 +50,11 @@
   transition: 0.15s;
 }
 
-.pm-pay-mt button:active {
+.pm-pay-mt button:not(.pm-dash-nav-btn):active {
   transform: scale(0.96);
 }
 
-.pm-pay-mt button:disabled {
+.pm-pay-mt button:not(.pm-dash-nav-btn):disabled {
   opacity: 0.38;
   cursor: default;
   transform: none;
@@ -273,9 +273,9 @@
 
 .pm-pay-selectors {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
   gap: 8px;
-  width: 58%;
+  width: 62%;
   flex-shrink: 0;
 }
 

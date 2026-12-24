@@ -21,7 +21,7 @@ import {
   LayoutGrid,
   ShoppingBag,
   CreditCard,
-  Wallet,
+  Coins,
   Megaphone
 } from 'lucide-react';
 import TableQrImage, { formatTable, formatTableId } from '../TableQrImage.jsx';
@@ -78,7 +78,7 @@ export default function TableQRMobileTabletView({
     {
       id: 'settlement',
       label: 'Settlement',
-      icon: Wallet,
+      icon: Coins,
       badge: settlementDueCount > 0 ? settlementDueCount : null
     },
     { id: 'digital-ads', label: 'Digital Ads', icon: Megaphone }
@@ -122,7 +122,7 @@ export default function TableQRMobileTabletView({
         <div className="pm-tqr-stat">
           <i><CircleCheck size={22} /></i>
           <div>
-            <b>Active Tables</b>
+            <b>Total Active QR</b>
             <strong>{stats.active}</strong>
           </div>
         </div>
@@ -214,8 +214,10 @@ export default function TableQRMobileTabletView({
                       </span>
                     </div>
                     <div className="pm-tqr-meta">
-                      {formatTableId(row.tableNo)} · {s.totalOrders} order{s.totalOrders === 1 ? '' : 's'}
-                      {s.todayOrders > 0 ? ` (${s.todayOrders} today)` : ''}
+                      <span className="pm-tqr-meta-line">{formatTableId(row.tableNo)}</span>
+                      <span className="pm-tqr-meta-line">
+                        Today {s.todayOrders ?? 0} &middot; Total {s.totalOrders ?? 0}
+                      </span>
                     </div>
                   </div>
 
@@ -526,6 +528,7 @@ export default function TableQRMobileTabletView({
               <button
                 key={item.id}
                 type="button"
+                className="pm-dash-nav-btn"
                 onClick={() => onNavigateTab && onNavigateTab(item.id)}
               >
                 <span className="pm-dash-nav-icon">

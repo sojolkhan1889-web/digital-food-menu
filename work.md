@@ -2032,3 +2032,25 @@ This file records all architectural specifications, resolved issues, feature imp
   - Connected toolbar (`Pending (N)`, `Refresh`, `Export CSV`, `+ Record Payment`), 2 summary cards (`Collected Today` & `All-Time Collected` with Cash/Online ratio bar & splits), search + mobile Payment Filters bottom sheet / inline tablet dropdowns, active scope bar, compact clickable `.pm-pay-tx` cards (`< 960px`), landscape tablet table (`>= 960px`), pagination, and shared modals (`CustomerPaymentReviewModal`, `RecordManualPaymentModal`, `linkedOrderPreview`) to live data and existing handlers.
 - **Verification**:
   - `npm run build` in `f:\Project Digital Menu\3d-menu` exited with code `0` (`✓ built in 10.54s`).
+
+---
+
+## Mobile/Tablet Bottom Nav Fix, Table QR Card Polish & Dynamic Payment Dropdowns (2026-12-25)
+- **Bottom Navigation Bar Fix** (`dashboardMobileTablet.css`, `tableQrMobileTablet.css`, `paymentsMobileTablet.css`, `TableQRMobileTabletView.jsx`, `RestaurantPaymentsMobileTabletView.jsx`):
+  - Scoped generic button rules with `:not(.pm-dash-nav-btn)` so `.pm-dash-bottom-nav button` is no longer overridden.
+  - Added `white-space: nowrap`, `min-height: 0`, `height: 100%`, consistent padding/line-height so all 5 tabs (`Dashboard`, `Order Manage`, `Payments`, `Settlement`, `Digital Ads`) stay cleanly aligned on a single line across phone & tablet widths.
+  - Switched `Settlement` bottom nav icon to `Coins` matching the approved template.
+- **Table QR Management Mobile/Tablet Exact Fidelity** (`tableQrMobileTablet.css`, `TableQRMobileTabletView.jsx`):
+  - Fixed mobile hero banner (`height: auto; min-height: 132px;`) so `Create & Manage Table QR Codes` heading and button never clip.
+  - Updated 3rd stat card label to `Total Active QR` and matched bold bright labels, large numbers, and rounded-square icon badge sizing/colors.
+  - Restructured QR record cards into exact 3 stacked lines: `Table XX` + status badge, `TBL-XXX`, and **`Today X · Total Y`** (always visible even when 0).
+- **Record Payment Modal Dynamic Parent & Sub-Payment Dropdowns** (`customerPaymentService.js`, `RestaurantPanel.jsx`, `RestaurantPaymentsView.jsx`):
+  - Passed live `paymentCapabilities` from `RestaurantPanel.jsx` to `RestaurantPaymentsView.jsx`.
+  - Replaced pill buttons in `RecordManualPaymentModal` with dynamic `Payment Method *` dropdown (showing ONLY enabled parent categories for the restaurant) and automatic `Sub-Payment Method *` dropdown when the selected category has enabled subcategories (e.g., `QR Scan Payment` -> `bKash`, `Nagad`), auto-selecting the first enabled subcategory.
+  - Updated `recordManualStaffPayment` to support `PAYMENT_TYPES.CATEGORY_ONLY`, `payment_category_id`, `payment_subcategory_id`, `payment_category_name_snapshot`, `preferred_payment_method`, `actual_payment_method`, and `payment_mode`. Online-only fields (customer payment number, Trx ID, screenshot) appear only for Online QR / gateway payments.
+- **Payment Filters Enabled Methods & Sub-Payment Method Filter** (`RestaurantPaymentsView.jsx`, `RestaurantPaymentsMobileTabletView.jsx`, `paymentsMobileTablet.css`):
+  - Removed hardcoded demo options (`__cash__`, `__online__`, `__direct__`) from `Payment Method` filter dropdowns in Mobile `Payment Filters` sheet, Tablet inline filters, and Desktop filter bar — now displays ONLY enabled parent categories from live settings.
+  - Added `Sub-Payment Method` filter dropdown (`subMethodFilter`) to narrow down by enabled subcategories/providers; changing parent category resets sub-method filter.
+  - Updated `.pm-pay-selectors` grid to `repeat(auto-fit, minmax(112px, 1fr))` so 3 or 4 dropdowns fit cleanly on tablet.
+- **Verification**:
+  - `npm run build` in `f:\Project Digital Menu\3d-menu` exited with code `0` (`✓ built in 6.21s`).

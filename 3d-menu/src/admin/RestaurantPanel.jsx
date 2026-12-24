@@ -5252,6 +5252,7 @@ export default function RestaurantPanel({
               isDark={isDark}
               customerPayments={customerPayments}
               configuredProviders={paymentProvidersDraft}
+              paymentCapabilities={paymentCapabilities}
               orders={displayOrders}
               tableCount={profileForm?.tableCount || 12}
               settlementDueCount={settlementLifecycle.unpaidCycles.length}

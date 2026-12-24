@@ -1056,6 +1056,10 @@ export async function recordManualStaffPayment({
   amount = 0,
   currency = '৳',
   paymentType = PAYMENT_TYPES.CASH,
+  paymentCategoryId = null,
+  paymentCategoryName = '',
+  paymentSubcategoryId = null,
+  paymentMode = null,
   provider = null,
   customProviderName = '',
   customerPaymentNumber = '',
@@ -1086,16 +1090,22 @@ export async function recordManualStaffPayment({
   }
 
   const isCash = paymentType === PAYMENT_TYPES.CASH;
+  const isCategoryOnly = paymentType === PAYMENT_TYPES.CATEGORY_ONLY;
+  const resolvedCategoryName = String(
+    paymentCategoryName || (isCash ? 'Cash Payment' : isCategoryOnly ? customProviderName || 'Direct Payment' : 'Online QR Payment')
+  ).trim();
   const providerName = isCash
     ? 'Cash'
-    : String(provider?.provider_name || customProviderName || 'Online QR').trim();
+    : isCategoryOnly
+    ? String(provider?.provider_name || customProviderName || resolvedCategoryName).trim()
+    : String(provider?.provider_name || customProviderName || resolvedCategoryName || 'Online QR').trim();
   const cleanTrx = isCash ? null : (String(externalTransactionId || '').trim().toUpperCase() || null);
   const cleanCustomerNum = isCash ? null : (String(customerPaymentNumber || '').trim() || null);
 
-  if (!isCash && !providerName) {
+  if (!isCash && !isCategoryOnly && !providerName) {
     throw new Error('Please select or enter an online payment provider.');
   }
-  if (!isCash && !cleanCustomerNum) {
+  if (!isCash && !isCategoryOnly && !cleanCustomerNum) {
     throw new Error('Please enter the customer payment number / account ID.');
   }
 
@@ -1115,7 +1125,7 @@ export async function recordManualStaffPayment({
     }
   }
 
-  const finalStatus = isCash
+  const finalStatus = isCash || isCategoryOnly
     ? PAYMENT_STATUS.COLLECTED
     : verifiedNow
     ? PAYMENT_STATUS.VERIFIED
@@ -1149,8 +1159,14 @@ export async function recordManualStaffPayment({
       : String(customerName || '').trim() || 'Walk-in customer',
     idempotency_key: `manual_${restaurantId}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
     payment_source: PAYMENT_SOURCES.MANUAL_ENTRY,
-    payment_type: isCash ? PAYMENT_TYPES.CASH : PAYMENT_TYPES.ONLINE_QR,
-    provider_id: isCash ? null : provider?.id || null,
+    payment_type: isCash ? PAYMENT_TYPES.CASH : isCategoryOnly ? PAYMENT_TYPES.CATEGORY_ONLY : PAYMENT_TYPES.ONLINE_QR,
+    payment_category_id: paymentCategoryId || (isCash ? 'gpo_cash' : isCategoryOnly ? null : 'gpo_qr'),
+    payment_subcategory_id: paymentSubcategoryId || (isCash ? null : provider?.payment_option_id || null),
+    payment_category_name_snapshot: resolvedCategoryName,
+    preferred_payment_method: providerName,
+    actual_payment_method: isSuccessfulCollectionStatus(finalStatus) ? providerName : null,
+    payment_mode: paymentMode || (isCategoryOnly || isCash ? 'CATEGORY_ONLY' : 'GATEWAY_ENABLED'),
+    provider_id: isCash || isCategoryOnly ? null : provider?.id || null,
     provider_name_snapshot: providerName,
     provider_logo_snapshot: isCash ? null : (String(provider?.logo_url || '').trim() || null),
     merchant_number_snapshot: isCash ? null : provider?.merchant_number || null,
