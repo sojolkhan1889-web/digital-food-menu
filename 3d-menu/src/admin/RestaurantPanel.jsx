@@ -92,6 +92,7 @@ import ConfirmDeleteModal from './components/ConfirmDeleteModal';
 import RestaurantOrderManagementView from './components/RestaurantOrderManagementView';
 import RestaurantDigitalAdsView from './components/RestaurantDigitalAdsView';
 import RestaurantDashboardView from './components/RestaurantDashboardView';
+import RestaurantFoodItemsMobileTabletView from './components/RestaurantFoodItemsMobileTabletView';
 import RestaurantPaymentSetupSection from './components/RestaurantPaymentSetupSection';
 import RestaurantPaymentsView from './components/RestaurantPaymentsView';
 import HoursTabLocationSection from './components/HoursTabLocationSection';
@@ -2644,7 +2645,42 @@ export default function RestaurantPanel({
           {/* SECTION 1: FOOD ITEMS & PUBLISH (DEFAULT LANDING TAB)  */}
           {/* ====================================================== */}
           {activeTab === 'foods' && (
-            <div className="space-y-6">
+            <>
+              {/* Mobile & Tablet (< 1280px): Approved HTML Template */}
+              <div className="xl:hidden">
+                <RestaurantFoodItemsMobileTabletView
+                  foods={foods}
+                  uniqueCategories={uniqueCategories}
+                  metrics={metrics}
+                  scansData={scansData}
+                  followersData={followersData}
+                  todayFeesAmount={todayFeesAmount}
+                  totalPayableDue={settlementLifecycle.totalPayableDue}
+                  settlementDueCount={settlementLifecycle.unpaidCycles.length}
+                  currency={currency}
+                  isDark={isDark}
+                  onAddFood={() => {
+                    setEditingFood(null);
+                    setIsWizardOpen(true);
+                  }}
+                  onEditFood={(food) => {
+                    setEditingFood(food);
+                    setIsWizardOpen(true);
+                  }}
+                  onDeleteFood={(food) => {
+                    requestPanelDelete(`Remove "${food.title}" from your menu?`, () => {
+                      onDeleteFood && onDeleteFood(food.id);
+                    });
+                  }}
+                  onToggleFoodStatus={(foodId) => {
+                    onToggleFoodStatus && onToggleFoodStatus(foodId);
+                  }}
+                  onNavigateTab={(tabId) => setActiveTab(tabId)}
+                />
+              </div>
+
+              {/* Desktop Web (>= 1280px): Existing Food Items Layout Preserved Intact */}
+              <div className="hidden xl:block space-y-6">
 
               {/* Top Banner: Live Food Menu Catalog (Exact RPDS 004 Specification with Animation) */}
               <div className={`p-6 sm:p-7 rounded-[22px] border relative overflow-hidden transition-all duration-300 ${
@@ -3273,7 +3309,8 @@ export default function RestaurantPanel({
                   </button>
                 </div>
               )}
-            </div>
+              </div>
+            </>
           )}
 
           {/* ====================================================== */}
