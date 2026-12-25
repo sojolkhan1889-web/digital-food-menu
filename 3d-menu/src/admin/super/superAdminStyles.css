@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;650;700;750;800&display=swap');
+/* Inter loads in the restaurant HTML to keep this chunk independent of external fonts. */
 
 /* Super Admin Scoped Styling - Preserves exact reference design */
 .superadmin-app {

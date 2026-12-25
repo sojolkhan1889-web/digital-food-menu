@@ -1,0 +1,358 @@
+/* Guided restaurant tour */
+.tour-head, .scene-nav, .order-line, .quantity, .tour-qr, .scene-note,
+.feed-title, .feed-venue, .reactions, .booking-title, .report-value, .bestseller,
+.venue-link, .data-flow, .booking-result, .feed-link, .included, .slots {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.tour-head, .order-line, .feed-venue, .reactions { justify-content: space-between }
+.tour-head { align-items: end }
+.route {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  margin: 40px 0 30px;
+}
+.route button {
+  position: relative;
+  font-weight: 650;
+  font-size: 15px;
+  color: var(--sub);
+}
+.route button::before {
+  content: "";
+  position: absolute;
+  height: 2px;
+  background: var(--line);
+  top: 25px;
+  left: -50%;
+  width: 100%;
+}
+.route button:first-child::before { display: none }
+.route button span {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  margin: 0 auto 10px;
+  border: 1px solid var(--line);
+  border-radius: 50%;
+  background: white;
+  z-index: 1;
+  transition: background .25s, color .25s;
+}
+.route button:is(:hover, [aria-current], .past) { color: var(--rust) }
+.route button.past span { background: #ffe8d9; border-color: #ffceb0 }
+.route button[aria-current] span, .route button:hover span {
+  background: var(--orange);
+  color: white;
+  border-color: var(--orange);
+  box-shadow: 0 0 0 6px #ffe5d5;
+}
+.route button:is(.past, [aria-current])::before { background: #ff9868 }
+.scene, .benefit, .discovery-layout {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  align-items: center;
+}
+.scene {
+  border-radius: 34px;
+  overflow: hidden;
+  background: white;
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow);
+}
+.scene-photo, .venue-photo {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  background: #443121;
+}
+.scene-photo { align-self: stretch; min-height: clamp(520px, 43vw, 610px) }
+.scene-photo > img, .venue-photo > img {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.scene-photo > img { animation: close-up 7s ease-out both }
+@keyframes close-up {
+  from { opacity: .6; transform: scale(1) }
+  10% { opacity: 1 }
+  to { transform: scale(1.08) }
+}
+.scene-note, .venue-link, .booking-sample {
+  position: absolute;
+  inset: auto 6% 6%;
+  padding: 16px 20px;
+  border-radius: 20px;
+  background: rgb(255 255 255 / .96);
+  box-shadow: 0 12px 40px #2e12032b;
+}
+.scene-note { width: fit-content; animation: rise .5s .2s both }
+.scene-note span, .circle, .quantity button {
+  display: grid;
+  place-items: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  color: var(--rust);
+  background: #ffeee2;
+}
+.scene-note small, .venue-link small, .bestseller small, .feed-venue small { display: block; margin-top: 3px }
+.timer { position: absolute; bottom: 0; height: 5px; width: 100%; background: var(--orange); transform-origin: left; animation: elapsed 7s linear }
+@keyframes elapsed { from { transform: scaleX(0) } }
+.scene-body { padding: 40px 10% }
+.scene-copy, .channel-copy, .feed-content, .alert-preview { animation: rise .4s ease-out }
+.scene-copy h3, .channel-copy h3 { font-size: clamp(30px, 3vw, 46px); text-wrap: balance }
+.scene-copy p, .channel-copy p, .benefit-text p { font-size: clamp(16px, 1.27vw, 19px); margin-top: 18px }
+.scene-nav { margin: 28px 0 12px }
+.circle { background: white; color: var(--ink); border: 1px solid var(--line); width: 52px; height: 52px }
+.circle:hover, .quantity button:hover { background: #ffe0cc }
+.tour-qr, .order-example { margin-top: 22px; padding: 16px; border-radius: 18px; background: var(--paper); font-size: 15px }
+.tour-qr { width: fit-content; font-weight: 650 }
+.order-line + .order-line { margin-top: 8px }
+.order-line .inline { margin: 0 }
+.order-line select { font: inherit; padding: 8px; background: white; border: 1px solid var(--line); border-radius: 10px; min-height: 44px }
+.quantity { gap: 5px }
+.quantity button { width: 40px; height: 40px }
+.quantity svg { width: 18px }
+
+/* Social campaigns */
+.discovery { background: #211e1b; color: white }
+.discovery .kicker { color: #ffac7e }
+.discovery em { color: #ff743b }
+.discovery-layout { gap: 8%; margin-top: 44px }
+.channel-list { margin-bottom: 32px }
+.channel-list button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  gap: 16px;
+  min-height: 62px;
+  padding: 10px 16px;
+  color: #e1d9d2;
+  border-bottom: 1px solid #ffffff20;
+  font-weight: 650;
+  font-size: 19px;
+}
+.channel-list button svg:last-child { margin-left: auto }
+.channel-list button:hover { color: #ffab79 }
+.channel-list button[aria-pressed=true] { background: #fff0de; color: var(--ink); border-radius: 14px }
+.channel-list button[aria-pressed=true] svg { color: var(--rust) }
+.channel-copy p { color: #e2dbd6 }
+.channel-copy .btn, .slots { margin-top: 20px }
+.slots button { display: flex; align-items: center; gap: 7px; border: 1px solid #ffffff60; border-radius: 24px; padding: 10px 18px }
+.slots button[aria-pressed=true] { color: #ffaf86; border-color: currentColor }
+.feed-stage, .reports-stage {
+  display: grid;
+  place-items: center;
+  border-radius: 32px;
+  padding: 40px 7%;
+}
+.feed-stage {
+  min-height: 570px;
+  background: repeating-radial-gradient(circle at 15% 25%, transparent 0 44px, #fff4 45px 46px), linear-gradient(135deg,#ffcc83,#f96025);
+}
+.feed, .report {
+  background: white;
+  color: var(--ink);
+  border-radius: 26px;
+  width: min(100%, 375px);
+  padding: 22px;
+  box-shadow: 0 20px 44px #51190033;
+}
+.feed-title, .booking-title { font-weight: 800; font-size: 19px; letter-spacing: -.04em }
+.feed-title svg, .booking-title svg, .data-flow svg { color: var(--orange) }
+.feed-title small, .booking-title small { margin-left: auto; font-weight: 500; letter-spacing: normal }
+.feed-venue { margin: 18px 0 12px }
+.feed-venue button { font-size: 14px; font-weight: 700; padding: 10px 13px; background: #ffede4; border-radius: 24px; color: var(--rust) }
+.feed-venue button[aria-pressed=true] { background: #ddf8e9; color: #116645 }
+.feed-photo, .alert-preview { position: relative; border-radius: 16px; overflow: hidden }
+.feed-photo img { width: 100%; aspect-ratio: 1.39; object-fit: cover; display: block }
+.feed-photo div { position: absolute; inset: auto 0 0; background: linear-gradient(transparent,#170b05ed); color: white; padding: 55px 16px 15px }
+.feed-photo strong { font-size: 24px; display: block }
+.feed-photo span { font-size: 14px }
+.reactions button, .reactions span { display: flex; align-items: center; gap: 6px; min-height: 52px; font-size: 14px; font-weight: 650 }
+.reactions svg { width: 19px }
+.reactions button[aria-pressed=true] { color: #d32752 }
+.feed-link { justify-content: center; background: var(--ink); color: white; border-radius: 14px; min-height: 44px; width: 100%; font-weight: 650; font-size: 15px }
+.feed-link:hover { background: #473832 }
+.feed-content > small { font-size: 12px; display: block; margin-top: 10px; text-align: center; overflow-wrap: anywhere }
+.feed-picks, .times { display: flex; gap: 6px; margin: 16px 0 }
+.feed-picks button, .times button {
+  flex: 1;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  min-height: 44px;
+  font-size: 14px;
+  font-weight: 650;
+}
+.feed-picks button[aria-pressed=true], .times button[aria-pressed=true] { background: #fff1e6; color: var(--rust); border-color: #ff946b }
+.feed-picks img { width: 29px; height: 29px; border-radius: 50%; vertical-align: middle; margin-right: 6px }
+.alert-preview {
+  min-height: 380px;
+  padding: 36px 14px;
+  margin-top: 16px;
+  background: linear-gradient(#21120980,#25120066),url(/phone-menu/pizza-night.webp) center/cover;
+}
+.phone-time { font-size: 68px; font-weight: 650; text-align: center; color: white; letter-spacing: -.06em }
+.alert-preview button { padding: 18px; text-align: left; border-radius: 18px; background: #fffef6f5; width: 100%; animation: notify .45s both }
+.alert-preview span { display: block; font-size: 14px; font-weight: 650 }
+.alert-preview img { width: 24px; vertical-align: middle; margin-right: 6px }
+.alert-preview strong { display: block; margin: 10px 0; font-size: 18px }
+.alert-preview span:last-child { color: var(--rust) }
+.included { margin-top: 40px; font-size: 18px; font-weight: 600; line-height: 1.5 }
+.included svg { background: #ff8655; color: var(--ink); border-radius: 50%; padding: 4px }
+
+/* Website, reservations and reporting */
+.benefits { display: grid; gap: clamp(70px, 9vw, 144px) }
+.benefit { gap: 9% }
+.venue-photo, .reports-stage { aspect-ratio: 1; border-radius: 30px }
+.reverse .venue-photo { width: 100%; min-height: 450px }
+.booking-sample select {
+  font: inherit;
+  color: inherit;
+  border: none;
+  background: transparent;
+  min-height: 40px;
+  max-width: 46%;
+}
+.booking-sample .booking-options { display: flex; align-items: center; gap: 6px; margin-top: 6px }
+.booking-options svg { color: var(--rust) }
+.booking-sample .times { margin-top: 4px }
+.booking-sample > small { display: block; margin: 8px 0 12px; font-size: 13px }
+.discovery-intro { max-width: 760px; color: #e6ddd5; font-size: 18px; margin-top: 20px }
+.scene-play {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  color: white;
+  background: #1d140ec9;
+}
+.scene { scroll-margin-top: 12px }
+.also-nearby {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  width: 100%;
+  margin-top: 14px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.also-nearby img { width: 48px; height: 48px; border-radius: 10px }
+.also-nearby small, .also-nearby strong { display: block; font-size: 13px }
+.also-nearby svg { margin-left: auto }
+.reverse .venue-photo { order: 2 }
+.venue-link > svg:first-child { color: var(--rust) }
+.venue-link > svg:last-child { margin-left: auto }
+.venue-photo img { transition: transform .8s }
+.venue-photo:hover img { transform: scale(1.04) }
+.booking-sample { padding: 22px; max-width: 360px; margin-inline: auto }
+.booking-sample p { margin-top: 12px }
+.booking-result { margin: 16px 0; min-height: 44px; color: #116645; font-weight: 650 }
+.reports-stage { background: #fbe3c7; aspect-ratio: auto; min-height: 480px }
+.report { width: min(100%, 440px); box-shadow: 0 14px 45px #6023001a }
+.report-value strong { font-size: 38px }
+.report-value span { color: #10603b; background: #e0f6e7; border-radius: 16px; padding: 3px 9px; font-size: 14px; font-weight: bold }
+.bars { display: flex; height: 146px; margin-block: 20px; gap: 2%; border-bottom: 1px solid var(--line); padding-bottom: 12px }
+.bars div { flex: 1; display: flex; justify-content: end; flex-direction: column; align-items: center; font-size: 12px; color: var(--sub) }
+.bars i { display: block; width: 100%; background: #ffb48b; border-radius: 5px 5px 0 0; transform-origin: bottom; animation: grow-bar .5s both }
+.bars div:last-child i { background: var(--orange) }
+@keyframes grow-bar { from { transform: scaleY(0) } }
+.bestseller img { width: 58px }
+.bestseller span { margin-left: auto }
+.data-flow { margin-top: 26px; font-weight: 700 }
+.ending { background: #ffe9d4; width: 100%; max-width: none; padding-inline: 6% }
+.ending p { max-width: 650px; margin-inline: auto }
+
+@media (max-width: 1190px) {
+  nav { gap: 18px }
+  nav a { font-size: 14px }
+  .scene-body { padding: 28px 7% }
+  .discovery-layout, .benefit { gap: 5% }
+  .booking-sample { padding: 16px }
+}
+@media (min-width: 801px) and (max-width: 960px) {
+  .scene-photo { min-height: 470px }
+  .scene-body { padding: 24px }
+  .feed-stage, .reports-stage { padding: 24px 15px }
+  .scene-nav .btn { font-size: 13px }
+  .venue-photo { aspect-ratio: .8 }
+  .channel-copy .btn { font-size: 14px }
+  .data-flow { font-size: 14px; gap: 8px }
+}
+@media (max-width: 800px) {
+  .tour-head { flex-wrap: wrap; align-items: center; gap: 18px }
+  .tour-head .btn { min-height: 44px }
+  .route { margin: 24px 0; row-gap: 12px; grid-template-columns: repeat(4, 1fr) }
+  .route button { font-size: 13px }
+  .route button span { width: 40px; height: 40px; margin-bottom: 6px }
+  .route button span svg { width: 19px }
+  .route button::before { top: 20px }
+  .route button:nth-child(5)::before { display: none }
+  .scene, .benefit, .discovery-layout { grid-template-columns: minmax(0, 1fr) }
+  .scene-photo { min-height: 0; aspect-ratio: 1.38 }
+  .scene-photo > img { object-position: 50% 40% }
+  .scene-body { padding: 26px }
+  .scene-nav { margin-top: 20px }
+  .scene-note { padding: 10px 14px; gap: 10px; border-radius: 14px; left: 4%; bottom: 5% }
+  .scene-note span { width: 36px; height: 36px }
+  .scene-note svg { width: 19px }
+  .scene-note strong { font-size: 15px }
+  .scene-note small { font-size: 12px; margin-top: 0 }
+  .benefit, .discovery-layout { gap: 28px }
+  .benefit-text { order: -1 }
+  .reverse .venue-photo { order: initial; width: 100%; min-height: 450px; aspect-ratio: auto }
+  .benefit-text p, .channel-copy p, .scene-copy p { margin-top: 12px }
+  .channel-list button { font-size: 17px; min-height: 54px }
+  .feed-stage, .reports-stage { min-height: 0; padding: 26px 5%; border-radius: 22px }
+  .included { font-size: 16px; margin-top: 24px; align-items: flex-start }
+  .feed, .report { padding: 18px }
+  .data-flow { font-size: 15px; gap: 8px }
+  .venue-link { padding: 14px }
+  .venue-link small { font-size: 12px }
+  .tour, .benefits, .discovery .wrap { max-width: 580px }
+}
+@media (max-width: 440px) {
+  .scene { border-radius: 22px }
+  .scene-body { padding: 20px 16px }
+  .scene-body > small { font-size: 12px }
+  .scene-copy h3 { font-size: 27px }
+  .scene-copy .kicker { font-size: 11px; letter-spacing: .07em }
+  .circle { height: 44px; width: 44px }
+  .scene-nav { gap: 8px }
+  .scene-nav .btn { font-size: 13px; padding: 0 12px; gap: 6px; min-height: 46px }
+  .order-example, .tour-qr { padding: 10px; font-size: 13px; gap: 8px }
+  .order-line, .order-line .inline { gap: 4px }
+  .order-line .inline, .order-line select { font-size: 13px }
+  .order-line select { padding: 4px }
+  .feed, .report { padding: 14px }
+  .feed-title, .booking-title { font-size: 16px; gap: 6px }
+  .feed-venue { gap: 4px }
+  .feed-venue button { font-size: 12px; padding: 10px }
+  .feed-photo strong { font-size: 20px }
+  .feed-photo span, .feed-venue small, .reactions button, .reactions span, .times button { font-size: 12px }
+  .reactions { gap: 2px }
+  .reactions button, .reactions span { gap: 4px }
+  .reactions svg { width: 16px }
+  .feed-picks img { width: 22px; height: 22px; margin-right: 3px }
+  .booking-sample { inset: auto 4% 4%; padding: 14px }
+  .booking-sample p, .data-flow, .bestseller { font-size: 13px }
+  .booking-options svg { width: 15px }
+  .booking-sample .booking-options { gap: 3px }
+  .data-flow svg { width: 19px }
+  .bestseller { gap: 6px }
+  .bestseller img { width: 42px }
+  .report-value strong { font-size: 32px }
+  .scene-photo { aspect-ratio: 1.18 }
+}

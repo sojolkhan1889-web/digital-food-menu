@@ -3,10 +3,9 @@
   "outputDirectory": "3d-menu/dist",
   "framework": "vite",
   "rewrites": [
-    {
-      "source": "/(.*)",
-      "destination": "/index.html"
-    }
+    { "source": "/", "destination": "/index.html" },
+    { "source": "/:page(pricing|contact|terms|refund-policy|privacy-policy)", "destination": "/:page.html" },
+    { "source": "/(.*)", "destination": "/restaurant-app.html" }
   ]
 }
 

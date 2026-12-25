@@ -16,6 +16,7 @@ dist
 dist-ssr
 3d-menu/dist
 3d-menu/dist-ssr
+/Phone Menu Website/PhoneMenu-production.zip
 
 # Environment files
 .env
