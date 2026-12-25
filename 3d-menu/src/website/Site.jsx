@@ -166,7 +166,7 @@ function Hero({ show }) {
       <div className="art">
         <div className="halo" />
         <button className="product" aria-label="Explore loaded fries in 3D" onClick={() => show('model')}>
-          <img src="/phone-menu/hero.webp" width="1200" height="1200" fetchPriority="high" alt="Smash burger popping out of a digital restaurant menu" />
+          <img src="/phone-menu/hero.webp?v=a3762760" width="1200" height="1200" fetchPriority="high" alt="Smash burger popping out of a digital restaurant menu" />
         </button>
         <button className="rotate" onClick={() => show('model')} aria-label="Open 3D food preview">
           <span>View in 3D</span>
