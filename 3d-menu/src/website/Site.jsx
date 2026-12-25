@@ -21,8 +21,7 @@ const nav = [['/', 'Home'], ['/#how-it-works', 'How it works'], ['/#social', 'So
 
 function Brand() {
   return <a className="brand" href="/" aria-label="Phone Menu home">
-    <img src="/phone-menu/mark.svg" width="42" height="42" alt="" />
-    <span>Phone<b>Menu</b></span>
+    <img src="/phone-menu/phonemenu-wordmark.webp" width="640" height="146" alt="PhoneMenu" />
   </a>
 }
 

@@ -10,21 +10,22 @@ button,a{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 :focus-visible{outline:3px solid #1274c4;outline-offset:4px}
 svg{flex:none;vertical-align:middle}
 h1,h2,h3,p{margin:0}
-h1,h2,h3,strong,.brand{letter-spacing:-.045em;line-height:1.12}
+h1,h2,h3,strong{letter-spacing:-.045em;line-height:1.12}
 h1,h2{font-weight:800;text-wrap:balance}
 h1{font-size:clamp(44px,5.5vw,80px);letter-spacing:-.06em}
 h2{font-size:clamp(38px,4.2vw,62px)}
 h3{font-size:23px}
 strong{font-weight:750;letter-spacing:-.025em}
 p{color:var(--sub);line-height:1.62}
-em,.brand b{font-style:normal;color:var(--orange);font-weight:inherit}
+em{font-style:normal;color:var(--orange);font-weight:inherit}
 small{font-size:14px;color:var(--sub)}
 .wrap{width:min(86%,1260px);margin-inline:auto}
 header{position:sticky;top:0;background:rgb(255 251 245 / .95);backdrop-filter:blur(16px);z-index:10;border-bottom:1px solid #51372212}
 .top,.brand,nav,.actions,.perks,.perks span,.btn,.eyebrow,.toast,.highlights button,.inline,.password,.plan p{display:flex;align-items:center}
 .top{justify-content:space-between}
 .top{height:84px}
-.brand{gap:10px;font-size:28px;letter-spacing:-.066em;font-weight:850;width:fit-content}
+.brand { width: 202px; flex-shrink: 0; min-height: 44px }
+.brand img { display: block; width: 100%; height: auto }
 nav{gap:clamp(21px,2.8vw,46px)}
 nav a{font-size:15px;letter-spacing:-.015em;font-weight:600;position:relative;padding:12px 0;transition:color .2s}
 nav a:hover,nav a[aria-current]{color:#e5480d}
@@ -104,7 +105,13 @@ nav a[aria-current]:after{content:"";position:absolute;bottom:4px;height:3px;wid
 
 footer{background:#211e1b;color:white;padding:64px 0 34px}
 .columns{display:grid;grid-template-columns:1.4fr .8fr 1fr 1.25fr;gap:36px}
-.columns .brand{margin-bottom:20px}
+.columns .brand {
+  margin-bottom: 20px;
+  padding: 9px 13px;
+  background: var(--paper);
+  border-radius: 12px;
+  max-width: 100%;
+}
 .columns h3{font-size:18px;margin-bottom:18px}
 .columns a:not(.brand),.columns p,address,.copyright{display:block;font-style:normal;color:#d3ccc6;line-height:1.6;font-size:15px}
 .columns a:not(.brand){padding-block:5px}
@@ -249,8 +256,7 @@ p a{color:var(--rust);text-decoration:underline;overflow-wrap:anywhere}
   .btn{font-size:15px;min-height:52px;padding-inline:21px}
   .start{min-height:46px;font-size:14px}
   nav{gap:22px}
-  .brand{font-size:25px}
-  .brand img{width:38px;height:auto}
+  .top .brand { width: 174px }
   .toast{right:-1%}
   .rotate{right:-1%;top:3%}
   .columns{gap:22px}
@@ -313,8 +319,7 @@ p a{color:var(--rust);text-decoration:underline;overflow-wrap:anywhere}
 }
 @media(max-width:520px){
   .top{gap:6px;height:66px;width:93%}
-  .brand{font-size:21px;gap:6px}
-  .brand img{width:32px}
+  .top .brand { width: min(42vw, 168px) }
   .start{padding:0 13px;font-size:12px;min-height:42px;gap:4px}
   .start svg{width:16px}
   .toggle{width:36px}
@@ -322,8 +327,7 @@ p a{color:var(--rust);text-decoration:underline;overflow-wrap:anywhere}
 }
 @media(max-width:390px){
   .top{gap:3px;width:95%}
-  .brand{font-size:19px}
-  .brand img{width:29px}
+  .top .brand { width: 41vw }
   .start{padding-inline:10px}
   .actions .btn{font-size:13px;padding-inline:12px}
   .perks{gap:12px}

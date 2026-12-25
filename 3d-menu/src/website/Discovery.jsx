@@ -116,7 +116,7 @@ export default function Discovery({ followed, setFollowed }) {
             {notice ? <div className="alert-preview">
               <div className="phone-time">6:30</div>
               <button onClick={() => setNotice(false)}>
-                <span><img src="/phone-menu/mark.svg" alt="" /> PhoneMenu · {channel === 1 ? slot + ' ad' : 'Following'}</span>
+                <span><img src="/phone-menu/fork-p.png" alt="" /> PhoneMenu · {channel === 1 ? slot + ' ad' : 'Following'}</span>
                 <strong>Monkey Bhai · {offer.title}</strong>
                 <span>Open offer <ArrowRight size={16} /></span>
               </button>
